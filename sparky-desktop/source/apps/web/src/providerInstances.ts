@@ -307,6 +307,21 @@ export function resolveProviderDriverKindForInstanceSelection(
 }
 
 /**
+ * Instance a new composer should use when nothing is selected yet. Sparky is
+ * preferred, but only when it actually has models; otherwise the first enabled,
+ * available instance that does (for example a connected Claude Code). Returns
+ * undefined when no instance has models, so callers keep their own fallback.
+ */
+export function pickDefaultComposerInstance(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): ProviderInstanceEntry | undefined {
+  const usable = entries.filter(
+    (entry) => isProviderInstanceModelListAvailable(entry) && entry.models.length > 0,
+  );
+  return usable.find((entry) => entry.driverKind === "sparky") ?? usable[0];
+}
+
+/**
  * Native runtimes that keep their own provider rail beside Sparky's aggregated
  * catalogs. Claude Code uses its own CLI login and transcripts, so its models
  * are not part of any Sparky catalog section.

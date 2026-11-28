@@ -6,6 +6,7 @@ import {
   isProviderInstanceModelListAvailable,
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,
+  pickDefaultComposerInstance,
   resolveSelectableProviderInstance,
   resolveProviderDriverKindForInstanceSelection,
   selectModelPickerRailInstances,
@@ -267,5 +268,61 @@ describe("selectModelPickerRailInstances", () => {
       { sparkyCatalogsShown: false },
     );
     expect(rail.map((item) => item.instanceId)).toEqual(["sparky", "claudeAgent"]);
+  });
+});
+
+describe("pickDefaultComposerInstance", () => {
+  const model = { slug: "m", name: "M", isCustom: false, capabilities: { optionDescriptors: [] } };
+
+  it("prefers Sparky when it has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+      provider({
+        provider: ProviderDriverKind.make("sparky"),
+        instanceId: "sparky",
+        models: [model],
+      }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)?.instanceId).toBe("sparky");
+  });
+
+  it("falls back to a configured Claude Code instance when Sparky has no models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)?.instanceId).toBe("claudeAgent");
+  });
+
+  it("skips disabled instances even if they have models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("sparky"),
+        instanceId: "sparky",
+        enabled: false,
+        models: [model],
+      }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)?.instanceId).toBe("claudeAgent");
+  });
+
+  it("returns undefined when no instance has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)).toBeUndefined();
   });
 });

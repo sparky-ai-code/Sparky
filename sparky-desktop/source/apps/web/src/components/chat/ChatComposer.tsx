@@ -122,6 +122,7 @@ import { getProviderDisplayName, getProviderInteractionModeToggle } from "../../
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
+  pickDefaultComposerInstance,
   resolveProviderDriverKindForInstanceSelection,
   sortProviderInstanceEntries,
   type ProviderInstanceEntry,
@@ -674,12 +675,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     null;
   const explicitSelectedInstanceId = selectedProviderByThreadId ?? threadProvider;
 
+  // With no explicit selection, default to an instance that has models: Sparky
+  // when connected, otherwise e.g. a configured Claude Code instance.
   const unlockedSelectedProvider =
     resolveProviderDriverKindForInstanceSelection(
       providerInstanceEntries,
       providerStatuses,
       explicitSelectedInstanceId,
-    ) ?? ProviderDriverKind.make("sparky");
+    ) ??
+    pickDefaultComposerInstance(providerInstanceEntries)?.driverKind ??
+    ProviderDriverKind.make("sparky");
   const selectedProvider: ProviderDriverKind = lockedProvider ?? unlockedSelectedProvider;
   const lockedContinuationGroupKey = useMemo((): string | null => {
     if (!lockedProvider || !activeThread) return null;

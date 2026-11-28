@@ -324,7 +324,12 @@ describe("MessagesTimeline", () => {
       ["sparky_thread_create", "Create thread", "file-plus-corner"],
       ["sparky_thread_message", "Message thread", "message-circle"],
       ["sparky_thread_steer", "Steer thread", "zap"],
+      ["sparky_subagent_spawn", "Spawn subagent", "git-fork"],
+      ["sparky_subagents_list", "List subagents", "users"],
+      ["sparky_subagent_stop", "Stop subagent", "octagon-x"],
     ] as const;
+
+    expect(new Set(tools.map(([, , icon]) => icon)).size).toBe(tools.length);
 
     for (const [name, label, icon] of tools) {
       const markup = renderToStaticMarkup(

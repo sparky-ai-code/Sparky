@@ -55,13 +55,16 @@ import {
   FolderIcon,
   FolderSearchIcon,
   GlobeIcon,
+  GitForkIcon,
   GitPullRequestIcon,
   HammerIcon,
   KeyboardIcon,
   ListChecksIcon,
+  OctagonXIcon,
   Maximize2Icon,
   MessageCircleIcon,
   MessagesSquareIcon,
+  UsersIcon,
   MousePointerClickIcon,
   PaintbrushIcon,
   PauseCircleIcon,
@@ -2032,6 +2035,9 @@ type WorkEntryIconName =
   | "message-circle"
   | "messages-square"
   | "mcp"
+  | "git-fork"
+  | "octagon-x"
+  | "users"
   | "plug-zap"
   | "mouse-pointer-click"
   | "pause-circle"
@@ -2153,6 +2159,12 @@ function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; classN
       return <MessagesSquareIcon className={className} aria-hidden />;
     case "mcp":
       return <McpIcon className={className} />;
+    case "git-fork":
+      return <GitForkIcon className={className} aria-hidden />;
+    case "octagon-x":
+      return <OctagonXIcon className={className} aria-hidden />;
+    case "users":
+      return <UsersIcon className={className} aria-hidden />;
     case "plug-zap":
       return <PlugZapIcon className={className} aria-hidden />;
     case "mouse-pointer-click":
@@ -2520,6 +2532,12 @@ export function resolveWorkEntryToolIconName(
       return "message-circle";
     case "sparky_thread_steer":
       return "zap";
+    case "sparky_subagent_spawn":
+      return "git-fork";
+    case "sparky_subagents_list":
+      return "users";
+    case "sparky_subagent_stop":
+      return "octagon-x";
     case "sparky_mcp_list_tools":
       return "list-checks";
     case "sparky_mcp_setup_server":
@@ -2644,6 +2662,12 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
       return "Message thread";
     case "sparky_thread_steer":
       return "Steer thread";
+    case "sparky_subagent_spawn":
+      return "Spawn subagent";
+    case "sparky_subagents_list":
+      return "List subagents";
+    case "sparky_subagent_stop":
+      return "Stop subagent";
   }
   if (workEntry.toolName === "sparky_mcp_setup_server") return "Set up MCP server";
   if (workEntry.toolName === "sparky_mcp_list_tools") return "Discover MCP tools";

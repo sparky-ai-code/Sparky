@@ -4,6 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   CLAUDE_NO_WORKSPACE_ARGS,
+  claudeCliModel,
+  claudeEffortArgs,
   claudeSessionArgs,
   readClaudeCursor,
 } from "./ClaudeCodeAdapter.ts";
@@ -148,5 +150,29 @@ describe("claudeResultError", () => {
     expect(claudeResultError({ type: "result", subtype: "error", is_error: true })).toMatch(
       /Check its installation and sign-in/u,
     );
+  });
+});
+
+describe("claudeCliModel", () => {
+  it("adds the [1m] suffix only when the 1M window is selected", () => {
+    expect(claudeCliModel("claude-opus-5-5", "1m")).toBe("claude-opus-5-5[1m]");
+    expect(claudeCliModel("claude-opus-5-5", "default")).toBe("claude-opus-5-5");
+    expect(claudeCliModel("claude-opus-5-5", undefined)).toBe("claude-opus-5-5");
+  });
+
+  it("does not double the suffix for custom models that already include it", () => {
+    expect(claudeCliModel("sonnet[1m]", "1m")).toBe("sonnet[1m]");
+  });
+});
+
+describe("claudeEffortArgs", () => {
+  it("passes an accepted effort level to the CLI", () => {
+    expect(claudeEffortArgs("high")).toEqual(["--effort", "high"]);
+    expect(claudeEffortArgs("max")).toEqual(["--effort", "max"]);
+  });
+
+  it("omits missing or unknown effort values", () => {
+    expect(claudeEffortArgs(undefined)).toEqual([]);
+    expect(claudeEffortArgs("ultra")).toEqual([]);
   });
 });

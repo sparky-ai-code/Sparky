@@ -9,6 +9,6 @@ describe("built-in providers", () => {
   });
 
   it("includes Fable in the Claude Code model choices", () => {
-    expect(CLAUDE_CODE_STOCK_MODELS.map((model) => model.slug)).toContain("fable");
+    expect(CLAUDE_CODE_STOCK_MODELS.map((model) => model.slug)).toContain("claude-fable-5-2");
   });
 });

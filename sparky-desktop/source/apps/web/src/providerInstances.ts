@@ -322,6 +322,28 @@ export function pickDefaultComposerInstance(
 }
 
 /**
+ * Instance an unstarted thread should route to when its model selection was
+ * inherited rather than picked by the user (a draft's seeded selection, the
+ * project default, the text-generation setting). An inherited instance that is
+ * enabled and has models is kept; one with no models (for example a Sparky
+ * with nothing connected) yields to `pickDefaultComposerInstance` so a ready
+ * Claude Code is used instead. When no instance has models, the inherited one
+ * is returned unchanged so the "connect a model" guidance still applies.
+ */
+export function resolveInheritedComposerInstanceId(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  inheritedInstanceId: ProviderInstanceId | null | undefined,
+): ProviderInstanceId | null {
+  const inherited = inheritedInstanceId
+    ? entries.find((entry) => entry.instanceId === inheritedInstanceId)
+    : undefined;
+  if (inherited && isProviderInstanceModelListAvailable(inherited) && inherited.models.length > 0) {
+    return inherited.instanceId;
+  }
+  return pickDefaultComposerInstance(entries)?.instanceId ?? inheritedInstanceId ?? null;
+}
+
+/**
  * Native runtimes that keep their own provider rail beside Sparky's aggregated
  * catalogs. Claude Code uses its own CLI login and transcripts, so its models
  * are not part of any Sparky catalog section.

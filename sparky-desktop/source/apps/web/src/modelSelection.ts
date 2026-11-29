@@ -305,8 +305,14 @@ export function resolveAppModelSelectionState(
     model: DEFAULT_GIT_TEXT_GENERATION_MODEL,
   };
   const entries = deriveProviderInstanceEntries(providers);
+  // An instance with no models (for example a Sparky with nothing connected)
+  // cannot serve the selection, so it yields to one that can.
   const selectedEntry = entries.find(
-    (entry) => entry.instanceId === selection.instanceId && entry.enabled && entry.isAvailable,
+    (entry) =>
+      entry.instanceId === selection.instanceId &&
+      entry.enabled &&
+      entry.isAvailable &&
+      entry.models.length > 0,
   );
   const entry =
     selectedEntry ??

@@ -7,6 +7,7 @@ import {
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,
   pickDefaultComposerInstance,
+  resolveInheritedComposerInstanceId,
   resolveSelectableProviderInstance,
   resolveProviderDriverKindForInstanceSelection,
   selectModelPickerRailInstances,
@@ -324,5 +325,66 @@ describe("pickDefaultComposerInstance", () => {
       provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
     ]);
     expect(pickDefaultComposerInstance(entries)).toBeUndefined();
+  });
+});
+
+describe("resolveInheritedComposerInstanceId", () => {
+  const model = { slug: "m", name: "M", isCustom: false, capabilities: { optionDescriptors: [] } };
+  const sparky = ProviderInstanceId.make("sparky");
+  const claude = ProviderInstanceId.make("claudeAgent");
+
+  it("moves an inherited Sparky with no models to a ready Claude Code", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(claude);
+    expect(resolveInheritedComposerInstanceId(entries, null)).toBe(claude);
+  });
+
+  it("keeps the inherited instance when it has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("sparky"),
+        instanceId: "sparky",
+        models: [model],
+      }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, claude)).toBe(claude);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(sparky);
+  });
+
+  it("does not treat a disabled Claude Code as a replacement", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        enabled: false,
+        models: [model],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(sparky);
+  });
+
+  it("keeps the inherited Sparky when no instance has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(sparky);
   });
 });

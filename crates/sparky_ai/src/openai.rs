@@ -90,8 +90,8 @@ impl OpenAiProvider {
             .map(|timestamp| format!("sparky-{timestamp}"))
     }
 
-    fn apply_prompt_cache_key(&self, body: &mut Value, messages: &[Message]) {
-        if !self.supports_prompt_cache_key() {
+    fn apply_prompt_cache_key(&self, body: &mut Value, messages: &[Message], enabled: bool) {
+        if !enabled || !self.supports_prompt_cache_key() {
             return;
         }
         if let Some(cache_key) = Self::prompt_cache_key(messages) {
@@ -131,7 +131,7 @@ impl LlmProvider for OpenAiProvider {
         if !options.tools.is_empty() {
             body["tools"] = json!(openai_tools(&options.tools));
         }
-        self.apply_prompt_cache_key(&mut body, messages);
+        self.apply_prompt_cache_key(&mut body, messages, options.prompt_cache);
 
         let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
         let resp = send_with_retry(self.provider_name, || async {
@@ -219,7 +219,7 @@ impl LlmProvider for OpenAiProvider {
         if !options.tools.is_empty() {
             body["tools"] = json!(openai_tools(&options.tools));
         }
-        self.apply_prompt_cache_key(&mut body, messages);
+        self.apply_prompt_cache_key(&mut body, messages, options.prompt_cache);
 
         let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
         let resp = send_with_retry(self.provider_name, || async {
@@ -305,16 +305,24 @@ mod tests {
     fn official_openai_requests_get_cache_affinity() {
         let provider = OpenAiProvider::new("test-key", None);
         let mut body = json!({ "model": "gpt-5.6-sol" });
-        provider.apply_prompt_cache_key(&mut body, &cache_test_messages());
+        provider.apply_prompt_cache_key(&mut body, &cache_test_messages(), true);
 
         assert_eq!(body["prompt_cache_key"], "sparky-1725000000123");
+    }
+
+    #[test]
+    fn prompt_cache_can_be_disabled() {
+        let provider = OpenAiProvider::new("test-key", None);
+        let mut body = json!({ "model": "gpt-5.6-sol" });
+        provider.apply_prompt_cache_key(&mut body, &cache_test_messages(), false);
+        assert!(body.get("prompt_cache_key").is_none());
     }
 
     #[test]
     fn custom_compatible_endpoints_do_not_receive_openai_only_cache_fields() {
         let provider = OpenAiProvider::new("test-key", Some("http://localhost:1234/v1".into()));
         let mut body = json!({ "model": "local-model" });
-        provider.apply_prompt_cache_key(&mut body, &cache_test_messages());
+        provider.apply_prompt_cache_key(&mut body, &cache_test_messages(), true);
 
         assert!(body.get("prompt_cache_key").is_none());
     }

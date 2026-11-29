@@ -33,6 +33,24 @@ impl AnthropicProvider {
     fn supports_request_gzip(&self) -> bool {
         self.base_url.trim_end_matches('/') == "https://api.anthropic.com/v1"
     }
+
+    fn apply_prompt_cache(&self, body: &mut Value, enabled: bool) {
+        if !enabled || !self.supports_request_gzip() {
+            return;
+        }
+        if let Some(system) = body["system"].as_str().map(str::to_owned) {
+            body["system"] = json!([{
+                "type": "text",
+                "text": system,
+                "cache_control": { "type": "ephemeral" }
+            }]);
+        }
+        if let Some(tools) = body["tools"].as_array_mut() {
+            if let Some(last) = tools.last_mut() {
+                last["cache_control"] = json!({ "type": "ephemeral" });
+            }
+        }
+    }
 }
 
 #[async_trait]
@@ -65,6 +83,7 @@ impl LlmProvider for AnthropicProvider {
         if let Some(effort) = options.reasoning_effort.as_deref() {
             body["output_config"] = json!({ "effort": effort });
         }
+        self.apply_prompt_cache(&mut body, options.prompt_cache);
 
         let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
         let resp = send_with_retry("anthropic", || async {
@@ -154,6 +173,7 @@ impl LlmProvider for AnthropicProvider {
         if let Some(effort) = options.reasoning_effort.as_deref() {
             body["output_config"] = json!({ "effort": effort });
         }
+        self.apply_prompt_cache(&mut body, options.prompt_cache);
 
         let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
         let resp = send_with_retry("anthropic", || async {
@@ -188,6 +208,24 @@ impl LlmProvider for AnthropicProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_cache_hint_is_added_only_when_enabled_on_official_endpoint() {
+        let provider = AnthropicProvider::new("test-key", None);
+        let mut body = json!({ "system": "stable system prefix", "tools": [{"name":"read"}] });
+        provider.apply_prompt_cache(&mut body, true);
+        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+        assert_eq!(body["tools"][0]["cache_control"]["type"], "ephemeral");
+
+        let mut disabled = json!({ "system": "stable system prefix" });
+        provider.apply_prompt_cache(&mut disabled, false);
+        assert!(disabled["system"].is_string());
+
+        let custom = AnthropicProvider::new("test-key", Some("https://gateway.example/v1".into()));
+        let mut custom_body = json!({ "system": "stable system prefix" });
+        custom.apply_prompt_cache(&mut custom_body, true);
+        assert!(custom_body["system"].is_string());
+    }
 
     #[test]
     fn request_gzip_is_limited_to_the_canonical_anthropic_endpoint() {

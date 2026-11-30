@@ -16,11 +16,19 @@ export interface ElectronNotificationInput {
   readonly threadRef?: ScopedThreadRef;
 }
 
+// Bounds on in-memory bookkeeping. Electron does not guarantee a `close` event
+// for every notification, so the retention set is capped rather than trusted
+// to drain on its own.
+export const MAX_LIVE_NOTIFICATIONS = 50;
+export const MAX_PENDING_ACTIVATIONS = 20;
+
 export class ElectronNotification extends Context.Service<
   ElectronNotification,
   {
     readonly show: (input: ElectronNotificationInput) => Effect.Effect<void>;
     readonly setBadge: (input: DesktopAppBadgeInput) => Effect.Effect<void>;
+    /** Thread notifications clicked since the renderer last asked. Drains the queue. */
+    readonly takePendingActivations: Effect.Effect<ReadonlyArray<ScopedThreadRef>>;
   }
 >()("@sparky/desktop/electron/ElectronNotification") {}
 
@@ -30,16 +38,34 @@ export const make = Effect.gen(function* () {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
 
   // Native notifications are garbage-collected unless something holds them,
-  // which silently drops their click handler. Hold each one until it closes.
+  // which silently drops their click handler. Hold each one until it closes,
+  // fails, or is clicked, and evict the oldest if the set grows past the cap.
   const liveNotifications = new Set<Electron.Notification>();
+  const retainNotification = (notification: Electron.Notification) => {
+    liveNotifications.add(notification);
+    if (liveNotifications.size > MAX_LIVE_NOTIFICATIONS) {
+      const oldest = liveNotifications.values().next().value;
+      if (oldest !== undefined) liveNotifications.delete(oldest);
+    }
+  };
+
+  // Activations are queued, not broadcast. A click can arrive while no window
+  // exists or while the renderer is reloading, and the next renderer to mount
+  // drains the queue, so the click still opens its thread.
+  const pendingActivations: Array<ScopedThreadRef> = [];
 
   const activateThread = (threadRef: ScopedThreadRef) =>
     Effect.gen(function* () {
+      pendingActivations.push(threadRef);
+      if (pendingActivations.length > MAX_PENDING_ACTIVATIONS) {
+        pendingActivations.splice(0, pendingActivations.length - MAX_PENDING_ACTIVATIONS);
+      }
       const main = yield* electronWindow.currentMainOrFirst;
       if (Option.isSome(main)) {
         yield* electronWindow.reveal(main.value);
+        // Nudge only: the renderer reads the queue itself.
+        yield* electronWindow.sendAll(NOTIFICATION_ACTIVATED_CHANNEL);
       }
-      yield* electronWindow.sendAll(NOTIFICATION_ACTIVATED_CHANNEL, threadRef);
     });
 
   return ElectronNotification.of({
@@ -52,11 +78,12 @@ export const make = Effect.gen(function* () {
           title: input.title,
           body: input.body,
         });
-        liveNotifications.add(notification);
+        retainNotification(notification);
         const release = () => {
           liveNotifications.delete(notification);
         };
         notification.once("close", release);
+        notification.once("failed", release);
         const threadRef = input.threadRef;
         if (threadRef !== undefined) {
           notification.once("click", () => {
@@ -87,6 +114,7 @@ export const make = Effect.gen(function* () {
         main.value.setOverlayIcon(overlay, input.count === 0 ? "" : `${input.count} unread`);
       });
     }),
+    takePendingActivations: Effect.sync(() => pendingActivations.splice(0)),
   });
 });
 

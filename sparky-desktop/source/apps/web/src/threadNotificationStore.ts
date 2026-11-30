@@ -2,8 +2,8 @@ import type { TurnId } from "@sparky/contracts";
 import { create } from "zustand";
 
 // Unread thread notifications behind the app badge. A thread counts as unread
-// from the moment its finished-turn notification is raised until the user
-// views it in a focused window. The set lives in memory, so it resets on restart.
+// from the moment its turn finishes until the user views it in a focused
+// window. The set lives in memory, so it resets on restart.
 
 function isDocumentFocused(): boolean {
   return typeof document !== "undefined" && document.hasFocus();
@@ -12,13 +12,14 @@ function isDocumentFocused(): boolean {
 interface ThreadNotificationState {
   readonly pendingThreadKeys: ReadonlySet<string>;
   readonly viewedThreadKey: string | null;
-  // Threads whose turn completed and are waiting for the final reply text to load.
-  readonly awaitingReplyByThreadKey: Readonly<Record<string, TurnId>>;
+  // Finished turns whose final reply text has not been claimed yet. A thread
+  // can have several at once if turns finish faster than replies load.
+  readonly awaitingReplyTurnIdsByThreadKey: Readonly<Record<string, ReadonlyArray<TurnId>>>;
   readonly recordFinishedThread: (threadKey: string) => void;
   readonly setViewedThreadKey: (threadKey: string | null) => void;
   readonly acknowledgeViewedThread: () => void;
-  readonly setAwaitingReply: (threadKey: string, turnId: TurnId) => void;
-  /** Returns true only for the first caller that claims the pending reply for this turn. */
+  readonly addAwaitingReply: (threadKey: string, turnId: TurnId) => void;
+  /** Returns true only for the first caller that claims this turn's pending reply. */
   readonly claimAwaitingReply: (threadKey: string, turnId: TurnId) => boolean;
 }
 
@@ -32,7 +33,7 @@ function withoutKey(keys: ReadonlySet<string>, key: string): ReadonlySet<string>
 export const useThreadNotificationStore = create<ThreadNotificationState>()((set, get) => ({
   pendingThreadKeys: new Set<string>(),
   viewedThreadKey: null,
-  awaitingReplyByThreadKey: {},
+  awaitingReplyTurnIdsByThreadKey: {},
   recordFinishedThread: (threadKey) => {
     // A thread the user is already looking at, in a focused window, is not unread.
     if (get().viewedThreadKey === threadKey && isDocumentFocused()) return;
@@ -50,14 +51,27 @@ export const useThreadNotificationStore = create<ThreadNotificationState>()((set
     if (viewed === null) return;
     set({ pendingThreadKeys: withoutKey(get().pendingThreadKeys, viewed) });
   },
-  setAwaitingReply: (threadKey, turnId) => {
-    set({ awaitingReplyByThreadKey: { ...get().awaitingReplyByThreadKey, [threadKey]: turnId } });
+  addAwaitingReply: (threadKey, turnId) => {
+    const current = get().awaitingReplyTurnIdsByThreadKey[threadKey] ?? [];
+    if (current.includes(turnId)) return;
+    set({
+      awaitingReplyTurnIdsByThreadKey: {
+        ...get().awaitingReplyTurnIdsByThreadKey,
+        [threadKey]: [...current, turnId],
+      },
+    });
   },
   claimAwaitingReply: (threadKey, turnId) => {
-    const awaiting = get().awaitingReplyByThreadKey;
-    if (awaiting[threadKey] !== turnId) return false;
-    const { [threadKey]: _claimed, ...rest } = awaiting;
-    set({ awaitingReplyByThreadKey: rest });
+    const current = get().awaitingReplyTurnIdsByThreadKey[threadKey] ?? [];
+    if (!current.includes(turnId)) return false;
+    const remaining = current.filter((id) => id !== turnId);
+    const next = { ...get().awaitingReplyTurnIdsByThreadKey };
+    if (remaining.length === 0) {
+      delete next[threadKey];
+    } else {
+      next[threadKey] = remaining;
+    }
+    set({ awaitingReplyTurnIdsByThreadKey: next });
     return true;
   },
 }));

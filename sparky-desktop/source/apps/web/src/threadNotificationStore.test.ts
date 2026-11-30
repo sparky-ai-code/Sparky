@@ -10,7 +10,7 @@ describe("useThreadNotificationStore", () => {
     useThreadNotificationStore.setState({
       pendingThreadKeys: new Set<string>(),
       viewedThreadKey: null,
-      awaitingReplyByThreadKey: {},
+      awaitingReplyTurnIdsByThreadKey: {},
     });
   });
 
@@ -35,12 +35,20 @@ describe("useThreadNotificationStore", () => {
     expect(useThreadNotificationStore.getState().pendingThreadKeys.has("env:thread-a")).toBe(true);
   });
 
-  it("claims a pending reply exactly once for the matching turn", () => {
+  it("claims each pending reply exactly once for its own turn", () => {
     const store = useThreadNotificationStore.getState();
-    store.setAwaitingReply("env:thread-a", turn("turn-1"));
+    store.addAwaitingReply("env:thread-a", turn("turn-1"));
+    store.addAwaitingReply("env:thread-a", turn("turn-2"));
+    store.addAwaitingReply("env:thread-a", turn("turn-2"));
 
-    expect(store.claimAwaitingReply("env:thread-a", turn("turn-2"))).toBe(false);
+    // A later turn finishing must not cancel an earlier turn's claim.
+    expect(useThreadNotificationStore.getState().awaitingReplyTurnIdsByThreadKey).toEqual({
+      "env:thread-a": [turn("turn-1"), turn("turn-2")],
+    });
+    expect(store.claimAwaitingReply("env:thread-a", turn("turn-3"))).toBe(false);
     expect(store.claimAwaitingReply("env:thread-a", turn("turn-1"))).toBe(true);
     expect(store.claimAwaitingReply("env:thread-a", turn("turn-1"))).toBe(false);
+    expect(store.claimAwaitingReply("env:thread-a", turn("turn-2"))).toBe(true);
+    expect(useThreadNotificationStore.getState().awaitingReplyTurnIdsByThreadKey).toEqual({});
   });
 });

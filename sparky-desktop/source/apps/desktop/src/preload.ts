@@ -282,11 +282,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   showNotification: (input) => ipcRenderer.invoke(IpcChannels.SHOW_NOTIFICATION_CHANNEL, input),
   setAppBadge: (input) => ipcRenderer.invoke(IpcChannels.SET_APP_BADGE_CHANNEL, input),
+  takeNotificationActivations: () =>
+    ipcRenderer.invoke(IpcChannels.TAKE_NOTIFICATION_ACTIVATIONS_CHANNEL),
   onNotificationActivated: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, threadRef: unknown) => {
-      if (typeof threadRef !== "object" || threadRef === null) return;
-      listener(threadRef as Parameters<typeof listener>[0]);
-    };
+    // Nudge only: the renderer calls takeNotificationActivations for the threads.
+    const wrappedListener = () => listener();
     ipcRenderer.on(IpcChannels.NOTIFICATION_ACTIVATED_CHANNEL, wrappedListener);
     return () =>
       ipcRenderer.removeListener(IpcChannels.NOTIFICATION_ACTIVATED_CHANNEL, wrappedListener);

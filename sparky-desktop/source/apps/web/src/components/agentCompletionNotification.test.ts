@@ -90,10 +90,44 @@ describe("buildAgentNotificationBody", () => {
       Array.from({ length: 80 }, (_, index) => `word${index}`).join(" "),
     );
     expect(body.endsWith("…")).toBe(true);
-    expect(body.length).toBeLessThanOrEqual(AGENT_NOTIFICATION_MAX_CHARS + 1);
+    expect(body.length).toBeLessThanOrEqual(AGENT_NOTIFICATION_MAX_CHARS);
     // Every kept word is whole, so the cut never lands mid-word.
     const keptWords = body.slice(0, -1).split(" ");
     expect(keptWords.every((word) => /^word\d+$/u.test(word))).toBe(true);
+  });
+
+  it("counts the ellipsis toward the cap for an unbroken run of text", () => {
+    const body = buildAgentNotificationBody("x".repeat(AGENT_NOTIFICATION_MAX_CHARS + 1));
+    expect(body.endsWith("…")).toBe(true);
+    expect(body.length).toBe(AGENT_NOTIFICATION_MAX_CHARS);
+  });
+
+  it("keeps a reply exactly at the cap intact", () => {
+    const text = "a".repeat(AGENT_NOTIFICATION_MAX_CHARS);
+    expect(buildAgentNotificationBody(text)).toBe(text);
+  });
+});
+
+describe("markdown edge cases", () => {
+  it("keeps link destinations with balanced parentheses intact", () => {
+    expect(markdownToPlainText("See [docs](https://example.com/Foo(bar)) for details.")).toBe(
+      "See docs for details.",
+    );
+  });
+
+  it("keeps inline code contents literal, including tag-shaped text", () => {
+    expect(markdownToPlainText("Set `<TOKEN>` before retrying.")).toBe(
+      "Set <TOKEN> before retrying.",
+    );
+    expect(markdownToPlainText("Returns `Promise<Result>` on success.")).toBe(
+      "Returns Promise<Result> on success.",
+    );
+  });
+
+  it("only closes a fence with the same marker and at least the same length", () => {
+    expect(markdownToPlainText("Example:\n````md\n~~~\nstill code\n````\nDone.")).toBe(
+      "Example:\n~~~\nstill code\nDone.",
+    );
   });
 });
 

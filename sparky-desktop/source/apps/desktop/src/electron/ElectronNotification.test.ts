@@ -63,28 +63,33 @@ const mainWindow = {
 const revealed: Array<unknown> = [];
 const sent: Array<{ readonly channel: string; readonly args: ReadonlyArray<unknown> }> = [];
 
-const windowLayer = Layer.succeed(ElectronWindow.ElectronWindow, {
-  create: () => Effect.die("unexpected BrowserWindow creation"),
-  main: Effect.succeed(Option.none()),
-  currentMainOrFirst: Effect.succeed(Option.some(mainWindow as unknown as Electron.BrowserWindow)),
-  focusedMainOrFirst: Effect.succeed(Option.none()),
-  setMain: () => Effect.void,
-  clearMain: () => Effect.void,
-  reveal: (window) =>
-    Effect.sync(() => {
-      revealed.push(window);
-    }),
-  sendAll: (channel, ...args) =>
-    Effect.sync(() => {
-      sent.push({ channel, args });
-    }),
-  destroyAll: Effect.void,
-  syncAllAppearance: () => Effect.void,
-} satisfies ElectronWindow.ElectronWindow["Service"]);
+const makeWindowLayer = (hasMainWindow: boolean) =>
+  Layer.succeed(ElectronWindow.ElectronWindow, {
+    create: () => Effect.die("unexpected BrowserWindow creation"),
+    main: Effect.succeed(Option.none()),
+    currentMainOrFirst: Effect.succeed(
+      hasMainWindow ? Option.some(mainWindow as unknown as Electron.BrowserWindow) : Option.none(),
+    ),
+    focusedMainOrFirst: Effect.succeed(Option.none()),
+    setMain: () => Effect.void,
+    clearMain: () => Effect.void,
+    reveal: (window) =>
+      Effect.sync(() => {
+        revealed.push(window);
+      }),
+    sendAll: (channel, ...args) =>
+      Effect.sync(() => {
+        sent.push({ channel, args });
+      }),
+    destroyAll: Effect.void,
+    syncAllAppearance: () => Effect.void,
+  } satisfies ElectronWindow.ElectronWindow["Service"]);
 
-const makeTestLayer = (platform: "win32" | "darwin") =>
+const makeTestLayer = (platform: "win32" | "darwin", hasMainWindow = true) =>
   ElectronNotification.layer.pipe(
-    Layer.provide(Layer.mergeAll(windowLayer, Layer.succeed(HostProcessPlatform, platform))),
+    Layer.provide(
+      Layer.mergeAll(makeWindowLayer(hasMainWindow), Layer.succeed(HostProcessPlatform, platform)),
+    ),
   );
 
 // The click handler forks its work, so yield once to let that fiber run.
@@ -134,7 +139,34 @@ describe("ElectronNotification", () => {
       yield* waitForQueuedEffects;
 
       assert.equal(revealed.length, 1);
-      assert.deepEqual(sent, [{ channel: NOTIFICATION_ACTIVATED_CHANNEL, args: [threadRef] }]);
+      // The window is nudged to drain the queue; the thread itself is queued.
+      assert.deepEqual(sent, [{ channel: NOTIFICATION_ACTIVATED_CHANNEL, args: [] }]);
+      assert.deepEqual(yield* notification.takePendingActivations, [threadRef]);
+      assert.deepEqual(yield* notification.takePendingActivations, []);
+    }).pipe(Effect.provide(makeTestLayer("win32"))),
+  );
+
+  it.effect("queues a click that arrives while no window exists, without nudging", () =>
+    Effect.gen(function* () {
+      const notification = yield* ElectronNotification.ElectronNotification;
+      yield* notification.show({ title: "Sparky", body: "Done", threadRef });
+
+      mocks.notifications[0]?.listeners.get("click")?.();
+      yield* waitForQueuedEffects;
+
+      assert.equal(revealed.length, 0);
+      assert.deepEqual(sent, []);
+      // The next renderer to mount drains the queue and opens the thread.
+      assert.deepEqual(yield* notification.takePendingActivations, [threadRef]);
+    }).pipe(Effect.provide(makeTestLayer("win32", false))),
+  );
+
+  it.effect("releases a notification once the OS reports it failed", () =>
+    Effect.gen(function* () {
+      const notification = yield* ElectronNotification.ElectronNotification;
+      yield* notification.show({ title: "Sparky", body: "Done", threadRef });
+
+      assert.equal(typeof mocks.notifications[0]?.listeners.get("failed"), "function");
     }).pipe(Effect.provide(makeTestLayer("win32"))),
   );
 

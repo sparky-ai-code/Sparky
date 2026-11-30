@@ -2,6 +2,7 @@ import {
   ContextMenuItemSchema,
   DesktopAppBadgeInputSchema,
   DesktopAppBrandingSchema,
+  ScopedThreadRef,
   DesktopEnvironmentBootstrapSchema,
   DesktopNotificationInputSchema,
   DesktopThemeSchema,
@@ -294,6 +295,16 @@ export const showNotification = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.showNotification")(function* (input) {
     const notification = yield* ElectronNotification.ElectronNotification;
     yield* notification.show(input);
+  }),
+});
+
+export const takeNotificationActivations = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.TAKE_NOTIFICATION_ACTIVATIONS_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Array(ScopedThreadRef),
+  handler: Effect.fn("desktop.ipc.window.takeNotificationActivations")(function* () {
+    const notification = yield* ElectronNotification.ElectronNotification;
+    return yield* notification.takePendingActivations;
   }),
 });
 

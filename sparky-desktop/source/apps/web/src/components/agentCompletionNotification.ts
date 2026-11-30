@@ -5,20 +5,35 @@ export const AGENT_NOTIFICATION_MAX_CHARS = 280;
 export const AGENT_NOTIFICATION_FALLBACK_BODY = "Task completed.";
 export const AGENT_NOTIFICATION_FAILURE_FALLBACK = "The run stopped with an error.";
 
-const FENCE_PATTERN = /^(```|~~~)/;
+const OPEN_FENCE_PATTERN = /^(`{3,}|~{3,})/;
+const CLOSE_FENCE_PATTERN = /^(`{3,}|~{3,})\s*$/;
 const HORIZONTAL_RULE_PATTERN = /^([-*_])(\s*\1){2,}$/;
 const TABLE_SEPARATOR_PATTERN = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/;
 const HEADING_PATTERN = /^#{1,6}\s+/;
 const BULLET_PATTERN = /^[-*+]\s+/;
 const ORDERED_PATTERN = /^(\d+)[.)]\s+/;
 
-/** Turns inline markdown into the text a reader would see: links keep their label, emphasis markers go. */
+// A link destination may contain one level of balanced parentheses, e.g.
+// https://en.wikipedia.org/wiki/Foo_(bar).
+const LINK_DESTINATION = String.raw`\((?:[^()]|\([^()]*\))*\)`;
+const IMAGE_PATTERN = new RegExp(String.raw`!\[([^\]]*)\]${LINK_DESTINATION}`, "g");
+const LINK_PATTERN = new RegExp(String.raw`\[([^\]]+)\]${LINK_DESTINATION}`, "g");
+
+/**
+ * Turns inline markdown into the text a reader would see: links keep their
+ * label, emphasis markers go. Code spans are held out of every other rule so
+ * their contents stay literal, including things like `Promise<Result>`.
+ */
 function inlineMarkdownToPlain(text: string): string {
-  return text
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+  const codeSpans: Array<string> = [];
+  const withPlaceholders = text.replace(/`([^`]+)`/g, (_match, code: string) => {
+    codeSpans.push(code);
+    return `\u0000${codeSpans.length - 1}\u0000`;
+  });
+  return withPlaceholders
+    .replace(IMAGE_PATTERN, "$1")
+    .replace(LINK_PATTERN, "$1")
     .replace(/<(https?:\/\/[^>\s]+)>/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/__(.+?)__/g, "$1")
     .replace(/~~(.+?)~~/g, "$1")
@@ -26,6 +41,7 @@ function inlineMarkdownToPlain(text: string): string {
     .replace(/(^|[\s(])_(?!\s)(.+?)_(?=[\s).,;:!?]|$)/g, "$1$2")
     .replace(/<\/?[a-zA-Z][^>]*>/g, "")
     .replace(/\\([\\`*_{}[\]()#+\-.!|~])/g, "$1")
+    .replace(/\u0000(\d+)\u0000/g, (_match, index: string) => codeSpans[Number(index)] ?? "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -46,20 +62,28 @@ interface PlainLine {
  */
 export function markdownToPlainText(markdown: string): string {
   const lines: Array<PlainLine> = [];
-  let inFence = false;
+  // An open fence closes only on a fence of the same marker and at least the same length.
+  let fence: { readonly marker: string; readonly length: number } | null = null;
   // True when the last line is a paragraph that a following plain line continues.
   let continuable = false;
 
   for (const rawLine of markdown.replace(/\r\n?/g, "\n").split("\n")) {
     const line = rawLine.trim();
 
-    if (FENCE_PATTERN.test(line)) {
-      inFence = !inFence;
-      continuable = false;
+    if (fence !== null) {
+      const closing = CLOSE_FENCE_PATTERN.exec(line)?.[1];
+      if (closing !== undefined && closing[0] === fence.marker && closing.length >= fence.length) {
+        fence = null;
+        continuable = false;
+        continue;
+      }
+      if (line.length > 0) lines.push({ prefix: "", text: line, plain: true });
       continue;
     }
-    if (inFence) {
-      if (line.length > 0) lines.push({ prefix: "", text: line, plain: true });
+
+    const opening = OPEN_FENCE_PATTERN.exec(line)?.[1];
+    if (opening !== undefined) {
+      fence = { marker: opening[0] ?? "", length: opening.length };
       continuable = false;
       continue;
     }
@@ -128,11 +152,14 @@ export function markdownToPlainText(markdown: string): string {
     .join("\n");
 }
 
+/** Cuts text to at most maxChars, ending with an ellipsis that counts toward the limit. */
 function truncateAtWordBoundary(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
-  const cut = text.slice(0, maxChars);
+  // One character is reserved for the ellipsis so the result never exceeds maxChars.
+  const budget = maxChars - 1;
+  const cut = text.slice(0, budget);
   const lastSpace = cut.lastIndexOf(" ");
-  const base = lastSpace > maxChars * 0.6 ? cut.slice(0, lastSpace) : cut;
+  const base = lastSpace > budget * 0.6 ? cut.slice(0, lastSpace) : cut;
   return `${base.replace(/[\s.,;:]+$/, "")}…`;
 }
 

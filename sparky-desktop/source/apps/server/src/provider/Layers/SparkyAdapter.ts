@@ -236,12 +236,12 @@ interface PendingPersistentTurn {
   fail?: ((cause: unknown) => void) | undefined;
 }
 
-interface PersistentSparkyProcess {
+export interface PersistentSparkyProcess {
   readonly child: SparkyChildProcess;
   signature: string;
   prewarmed?: boolean | undefined;
   stderr: string;
-  pending?: PendingPersistentTurn;
+  pending?: PendingPersistentTurn | undefined;
 }
 
 export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
@@ -1252,6 +1252,64 @@ function runPersistentSparky(input: {
   });
 }
 
+/**
+ * Asks a live persistent process to compact its in-memory session while the
+ * thread is idle, so the next turn starts from the already-compacted context.
+ *
+ * The request uses the same stdin/stdout channel as turns, and the runtime
+ * handles requests in order, so it cannot interleave with a turn. The process
+ * must already route stdout into `pending.decoder`, which `runPersistentSparky`
+ * installs when it creates or adopts a process. A failure discards the process:
+ * the runtime may have partly rewritten its session, and the next turn then
+ * reloads the durable transcript instead.
+ */
+export function requestIdleSparkyCompaction(
+  processState: PersistentSparkyProcess,
+  onFailure: () => void,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const finish = (outcome: { readonly response: string } | { readonly cause: unknown }) => {
+      if (settled) return;
+      settled = true;
+      processState.pending = undefined;
+      if ("cause" in outcome) {
+        reject(outcome.cause);
+        onFailure();
+        return;
+      }
+      resolve(outcome.response);
+    };
+    const decoder = makeSparkyStreamDecoder({
+      onResult: () => {
+        try {
+          finish({ response: decoder.finish().response });
+        } catch (cause) {
+          finish({ cause });
+        }
+      },
+      onError: (message) => finish({ cause: new Error(message) }),
+    });
+    processState.pending = {
+      decoder,
+      resolve: (result) => finish({ response: result.response }),
+      reject: (cause) => finish({ cause }),
+      childKey: "idle-compaction",
+      fail: (cause) => finish({ cause }),
+    };
+    const stdin = processState.child.stdin;
+    if (!stdin) {
+      finish({ cause: new Error("Sparky process has no stdin; skipping idle compaction") });
+      return;
+    }
+    try {
+      stdin.write(`${JSON.stringify({ idleCompaction: true })}\n`, "utf8");
+    } catch (cause) {
+      finish({ cause });
+    }
+  });
+}
+
 export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
   Effect.gen(function* () {
     const adapterScope = yield* Scope.Scope;
@@ -1304,6 +1362,46 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
       });
     };
     ensurePrewarmedProcess();
+    // In-flight idle compactions by thread. A turn waits on its entry before it
+    // writes to the same process, so the two never share the stdout channel.
+    const idleCompactions = new Map<string, Promise<void>>();
+    const scheduleIdleCompaction = (threadKey: string) => {
+      const processState = persistentProcesses.get(threadKey);
+      if (
+        !processState ||
+        processState.prewarmed ||
+        processState.pending ||
+        processState.child.exitCode !== null ||
+        idleCompactions.has(threadKey)
+      ) {
+        return;
+      }
+      const run = requestIdleSparkyCompaction(processState, () => {
+        if (persistentProcesses.get(threadKey) === processState) {
+          persistentProcesses.delete(threadKey);
+        }
+        processState.child.kill();
+      })
+        .then(
+          (message) => {
+            runEffectSync(
+              Effect.logDebug("idle Sparky compaction finished", { threadKey, message }),
+            );
+          },
+          (cause) => {
+            runEffectSync(
+              Effect.logWarning(
+                "idle Sparky compaction failed; the next turn reloads the durable transcript",
+                { threadKey, cause },
+              ),
+            );
+          },
+        )
+        .finally(() => {
+          idleCompactions.delete(threadKey);
+        });
+      idleCompactions.set(threadKey, run);
+    };
     const activeFibers = new Map<string, Fiber.Fiber<void>>();
     const cancelledTurnKeys = new Set<string>();
 
@@ -1744,6 +1842,12 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               });
             }),
           );
+        // An idle compaction shares this thread's process and stdin. Let it
+        // finish first so the turn never interleaves with the summary request.
+        const inFlightIdleCompaction = idleCompactions.get(String(threadId));
+        if (inFlightIdleCompaction) {
+          yield* Effect.promise(() => inFlightIdleCompaction);
+        }
         const result = yield* runWithReconnect(0);
         // `interruptTurn` owns the terminal interrupted event. If the child
         // also reports a process failure while it is being killed, do not
@@ -1801,6 +1905,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               : {}),
           },
         });
+        // The thread is now idle. Compact in the background so a long context
+        // is already summarized by the time the next message arrives.
+        scheduleIdleCompaction(String(threadId));
       }).pipe(
         Effect.catch((error) =>
           Effect.gen(function* () {

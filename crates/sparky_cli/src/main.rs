@@ -425,7 +425,12 @@ async fn run_prompt(
 
 #[derive(Deserialize)]
 struct PersistentTurnRequest {
+    #[serde(default)]
     prompt: String,
+    /// Host-initiated request that compacts the in-memory session while no turn
+    /// is running. It carries no prompt and produces no assistant output.
+    #[serde(default, rename = "idleCompaction")]
+    idle_compaction: bool,
     #[serde(default, rename = "imagePaths")]
     image_paths: Vec<String>,
     #[serde(default, rename = "imageMimeTypes")]
@@ -539,6 +544,20 @@ async fn run_persistent_json_stream(
                 }
             }
         };
+        if request.idle_compaction {
+            let result = agent_loop
+                .precompact_session_when_idle(session)
+                .await
+                .map(|compacted| {
+                    if compacted {
+                        "Context compacted while idle.".to_string()
+                    } else {
+                        "Context did not need compaction.".to_string()
+                    }
+                });
+            finish_persistent_request(cli, session, result).await?;
+            continue;
+        }
         if request.prompt.trim().is_empty() {
             write_json_line(serde_json::json!({
                 "type": "error",
@@ -586,25 +605,35 @@ async fn run_persistent_json_stream(
                 Err(error) => Err(error),
             }
         };
-        session.save().await?;
-        match result {
-            Ok(response) => write_result(cli, &response, session.session_id()),
-            Err(error) => {
-                // Tracing is not initialised in --json-stream mode, so surface the
-                // cause in the message itself instead of pointing at logs that
-                // were never written.
-                let detail: String = format!("{error:#}").chars().take(600).collect();
-                tracing::error!("Persistent Sparky turn failed: {detail}");
-                eprintln!("Persistent Sparky turn failed: {detail}");
-                write_json_line(serde_json::json!({
-                    "type": "error",
-                    "message": format!("Sparky could not complete this turn: {detail}"),
-                    "sessionId": session.session_id(),
-                }));
-            }
-        }
+        finish_persistent_request(cli, session, result).await?;
     }
     session.save().await?;
+    Ok(())
+}
+
+/// Persist the session, then report the outcome of one persistent-stream request.
+async fn finish_persistent_request(
+    cli: &Cli,
+    session: &mut SessionManager,
+    result: anyhow::Result<String>,
+) -> anyhow::Result<()> {
+    session.save().await?;
+    match result {
+        Ok(response) => write_result(cli, &response, session.session_id()),
+        Err(error) => {
+            // Tracing is not initialised in --json-stream mode, so surface the
+            // cause in the message itself instead of pointing at logs that
+            // were never written.
+            let detail: String = format!("{error:#}").chars().take(600).collect();
+            tracing::error!("Persistent Sparky turn failed: {detail}");
+            eprintln!("Persistent Sparky turn failed: {detail}");
+            write_json_line(serde_json::json!({
+                "type": "error",
+                "message": format!("Sparky could not complete this turn: {detail}"),
+                "sessionId": session.session_id(),
+            }));
+        }
+    }
     Ok(())
 }
 

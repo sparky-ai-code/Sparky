@@ -455,15 +455,47 @@ export const McpServerConnectionStatus = Schema.Struct({
 });
 export type McpServerConnectionStatus = typeof McpServerConnectionStatus.Type;
 
+export const McpServerTransport = Schema.Literals(["http", "stdio"]);
+export type McpServerTransport = typeof McpServerTransport.Type;
+
 export const McpServerConfig = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
-  url: Schema.String.check(Schema.isPattern(/^https?:\/\//u)),
+  // Streamable HTTP servers use `url`; local stdio servers use `command` and `args`.
+  transport: McpServerTransport.pipe(Schema.withDecodingDefault(Effect.succeed("http" as const))),
+  url: Schema.String.check(Schema.isPattern(/^(https?:\/\/.*)?$/u)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  command: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   authorizationToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  authorizationTokenRedacted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  authorizationTokenRedacted: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
+
+// Sparky's own UI, customised at runtime by the agent (via the sparky_ui_* tools)
+// or by the user. `css` is injected as a stylesheet and `js` runs once per revision
+// as an inline script with a `sparky` helper object. The previous version is kept so
+// a change can be reverted.
+export const UiCustomization = Schema.Struct({
+  css: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  js: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  revision: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  previousCss: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  previousJs: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type UiCustomization = typeof UiCustomization.Type;
+
+const UiCustomizationPatch = Schema.Struct({
+  css: Schema.optionalKey(Schema.String),
+  js: Schema.optionalKey(Schema.String),
+  revision: Schema.optionalKey(Schema.Number),
+  previousCss: Schema.optionalKey(Schema.String),
+  previousJs: Schema.optionalKey(Schema.String),
+});
 
 export const ComputerUseSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -475,6 +507,7 @@ export type ComputerUseSettings = typeof ComputerUseSettings.Type;
 export const ServerSettings = Schema.Struct({
   mcpServers: Schema.Array(McpServerConfig).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   computerUse: ComputerUseSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  uiCustomization: UiCustomization.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   customInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sparkyPersonality: SparkyPersonality.pipe(
     Schema.withDecodingDefault(Effect.succeed("coding" as const)),
@@ -645,6 +678,7 @@ const CheckpointSettingsPatch = Schema.Struct({
 export const ServerSettingsPatch = Schema.Struct({
   mcpServers: Schema.optionalKey(Schema.Array(McpServerConfig)),
   computerUse: Schema.optionalKey(ComputerUseSettingsPatch),
+  uiCustomization: Schema.optionalKey(UiCustomizationPatch),
   // Server settings
   customInstructions: Schema.optionalKey(TrimmedString),
   sparkyPersonality: Schema.optionalKey(SparkyPersonality),

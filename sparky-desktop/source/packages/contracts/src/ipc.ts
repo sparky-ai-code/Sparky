@@ -1029,7 +1029,10 @@ export interface DesktopBridge {
   openExternal: (url: string) => Promise<boolean>;
   onClerkCallback?: (listener: (url: string) => void) => () => void;
   showNotification: (input: DesktopNotificationInput) => Promise<void>;
-  onNotificationActivated?: (listener: (threadRef: ScopedThreadRef) => void) => () => void;
+  // Fires when a notification was clicked and activations are queued. Call
+  // takeNotificationActivations to receive them.
+  onNotificationActivated?: (listener: () => void) => () => void;
+  takeNotificationActivations?: () => Promise<ReadonlyArray<ScopedThreadRef>>;
   setAppBadge?: (input: DesktopAppBadgeInput) => Promise<void>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   getWindowFullscreenState: () => boolean;

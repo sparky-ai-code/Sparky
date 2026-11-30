@@ -19,11 +19,22 @@ const BoundedUrl = Schema.String.check(Schema.isTrimmed())
     }),
   )
   .check(Schema.isMaxLength(2048));
-const OptionalTimeoutMs = Schema.optional(
-  Schema.Int.check(Schema.isGreaterThan(0))
-    .check(Schema.isLessThanOrEqualTo(60_000))
-    .annotate({ description: "Maximum wait in milliseconds. Defaults to 60000; maximum 60000." }),
-).annotate({ description: "Maximum wait in milliseconds. Defaults to 60000; maximum 60000." });
+const TIMEOUT_DESCRIPTION =
+  "Maximum wait in milliseconds before the tool call fails. Defaults to 60000; maximum 60000.";
+const TAB_DESCRIPTION =
+  "Exact collaborative browser tab to target. Omit to use this agent session's current tab.";
+
+/**
+ * Optional fields need their description both on the value schema and on the
+ * optional wrapper so every provider's JSON-schema export keeps the text.
+ */
+const describedOptional = <S extends Schema.Top>(schema: S, description: string) =>
+  Schema.optional(schema.annotate({ description })).annotate({ description });
+
+const OptionalTimeoutMs = describedOptional(
+  Schema.Int.check(Schema.isGreaterThan(0)).check(Schema.isLessThanOrEqualTo(60_000)),
+  TIMEOUT_DESCRIPTION,
+);
 
 /** Operations understood by desktop hosts predating viewport resizing. */
 export const PREVIEW_AUTOMATION_V1_OPERATIONS = [
@@ -52,19 +63,13 @@ export const PREVIEW_AUTOMATION_OPERATIONS = [
 export const PreviewAutomationOperation = Schema.Literals(PREVIEW_AUTOMATION_OPERATIONS);
 export type PreviewAutomationOperation = typeof PreviewAutomationOperation.Type;
 
-const PreviewAutomationTabTargetFields = {
-  tabId: Schema.optional(
-    PreviewTabId.annotate({
-      description:
-        "Exact collaborative browser tab to target. Omit to use this agent session's current tab.",
-    }),
-  ).annotate({
-    description:
-      "Exact collaborative browser tab to target. Omit to use this agent session's current tab.",
-  }),
+/** Fields accepted by every browser tool: which tab to act on and how long to wait. */
+const PreviewAutomationCommonFields = {
+  tabId: describedOptional(PreviewTabId, TAB_DESCRIPTION),
+  timeoutMs: OptionalTimeoutMs,
 };
 
-export const PreviewAutomationTabTargetInput = Schema.Struct(PreviewAutomationTabTargetFields);
+export const PreviewAutomationTabTargetInput = Schema.Struct(PreviewAutomationCommonFields);
 export type PreviewAutomationTabTargetInput = typeof PreviewAutomationTabTargetInput.Type;
 
 export const PreviewAutomationStatus = Schema.Struct({
@@ -82,7 +87,7 @@ export const PreviewAutomationStatus = Schema.Struct({
 export type PreviewAutomationStatus = typeof PreviewAutomationStatus.Type;
 
 export const PreviewAutomationOpenInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
+  ...PreviewAutomationCommonFields,
   url: Schema.optional(BoundedUrl).annotate({
     description:
       "Optional initial page URL, for example https://t3.chat or localhost:5173. Omit to open a blank tab.",
@@ -143,7 +148,7 @@ export const BrowserNavigationTarget = Schema.Union([
 export type BrowserNavigationTarget = typeof BrowserNavigationTarget.Type;
 
 export const PreviewAutomationNavigateInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
+  ...PreviewAutomationCommonFields,
   url: Schema.optional(BoundedUrl).annotate({
     description:
       "Website URL, for example https://t3.chat. Use this for public pages and directly reachable URLs.",
@@ -166,7 +171,6 @@ export const PreviewAutomationNavigateInput = Schema.Struct({
     description:
       "Readiness milestone before returning. 'domContentLoaded' is the default; use 'load' to wait for all loading to stop, or 'none' to return immediately.",
   }),
-  timeoutMs: OptionalTimeoutMs,
 })
   .check(
     Schema.makeFilter(
@@ -182,7 +186,7 @@ export const PreviewAutomationNavigateInput = Schema.Struct({
 export type PreviewAutomationNavigateInput = typeof PreviewAutomationNavigateInput.Type;
 
 export const PreviewAutomationResizeInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
+  ...PreviewAutomationCommonFields,
   mode: Schema.Literals(["fill", "freeform", "preset"]).annotate({
     description:
       "Viewport mode: fill follows the preview panel, freeform uses exact independently resizable dimensions, and preset uses a named device size.",
@@ -217,7 +221,6 @@ export const PreviewAutomationResizeInput = Schema.Struct({
     description:
       "Orientation for a named device preset. It is not accepted in fill or freeform mode.",
   }),
-  timeoutMs: OptionalTimeoutMs,
 })
   .check(
     Schema.makeFilter((input) => {
@@ -256,26 +259,31 @@ export const PreviewAutomationResizeResult = Schema.Struct({
 });
 export type PreviewAutomationResizeResult = typeof PreviewAutomationResizeResult.Type;
 
-const Locator = TrimmedNonEmptyString.annotate({
-  description:
-    "Playwright selector, preferably role/text based, for example role=button[name='Send'] or text=Continue. Use snapshot first to inspect the page.",
+/**
+ * Element targeting shared by click, type, scroll, and wait_for. `locator` is
+ * the preferred Playwright selector; `selector` is the legacy CSS escape hatch.
+ */
+const targetFields = (subject: string, locatorExample: string) => ({
+  locator: describedOptional(
+    TrimmedNonEmptyString,
+    `Playwright selector for ${subject}, preferably role/text based, for example ${locatorExample}. Use snapshot first to inspect the page.`,
+  ),
+  selector: describedOptional(
+    TrimmedNonEmptyString,
+    `Legacy CSS selector for ${subject}, such as button[type='submit']. Prefer locator for resilient role/text targeting.`,
+  ),
 });
 
-const LegacySelector = TrimmedNonEmptyString.annotate({
-  description:
-    "Legacy CSS selector such as button[type='submit']. Prefer locator for resilient role/text targeting.",
-});
+const AT_MOST_ONE_TARGET = "Provide at most one of selector or locator.";
+
+const hasBothSelectors = (input: {
+  readonly selector?: string | undefined;
+  readonly locator?: string | undefined;
+}): boolean => input.selector !== undefined && input.locator !== undefined;
 
 export const PreviewAutomationClickInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
-  selector: Schema.optional(LegacySelector).annotate({
-    description:
-      "Legacy CSS selector such as button[type='submit']. Prefer locator for resilient role/text targeting.",
-  }),
-  locator: Schema.optional(Locator).annotate({
-    description:
-      "Playwright selector, preferably role/text based, for example role=button[name='Send'] or text=Continue. Use snapshot first to inspect the page.",
-  }),
+  ...PreviewAutomationCommonFields,
+  ...targetFields("the element to click", "role=button[name='Send'] or text=Continue"),
   x: Schema.optional(
     Schema.Finite.annotate({
       description: "Viewport-relative X coordinate in CSS pixels. Must be paired with y.",
@@ -286,7 +294,6 @@ export const PreviewAutomationClickInput = Schema.Struct({
       description: "Viewport-relative Y coordinate in CSS pixels. Must be paired with x.",
     }),
   ),
-  timeoutMs: OptionalTimeoutMs,
 })
   .check(
     Schema.makeFilter((input) => {
@@ -306,29 +313,16 @@ export const PreviewAutomationClickInput = Schema.Struct({
 export type PreviewAutomationClickInput = typeof PreviewAutomationClickInput.Type;
 
 export const PreviewAutomationTypeInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
+  ...PreviewAutomationCommonFields,
   text: Schema.String.annotate({ description: "Literal text to insert." }),
-  selector: Schema.optional(LegacySelector).annotate({
-    description: "Legacy CSS selector for the input. Prefer locator.",
-  }),
-  locator: Schema.optional(Locator).annotate({
-    description:
-      "Playwright selector for the input, for example role=textbox[name='Message'] or textarea[placeholder*='Message'].",
-  }),
+  ...targetFields("the input", "role=textbox[name='Message'] or textarea[placeholder*='Message']"),
   clear: Schema.optional(
     Schema.Boolean.annotate({
       description: "Clear the existing input value before inserting text. Defaults to false.",
     }),
   ),
-  timeoutMs: OptionalTimeoutMs,
 })
-  .check(
-    Schema.makeFilter(
-      (input) =>
-        !(input.selector !== undefined && input.locator !== undefined) ||
-        "Provide at most one of selector or locator.",
-    ),
-  )
+  .check(Schema.makeFilter((input) => !hasBothSelectors(input) || AT_MOST_ONE_TARGET))
   .annotate({
     description:
       "Types into locator/selector, or into the currently focused element when neither target is provided.",
@@ -336,7 +330,7 @@ export const PreviewAutomationTypeInput = Schema.Struct({
 export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;
 
 export const PreviewAutomationPressInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
+  ...PreviewAutomationCommonFields,
   key: Schema.String.check(Schema.isTrimmed())
     .check(
       Schema.isNonEmpty({
@@ -357,7 +351,7 @@ export const PreviewAutomationPressInput = Schema.Struct({
 export type PreviewAutomationPressInput = typeof PreviewAutomationPressInput.Type;
 
 export const PreviewAutomationScrollInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
+  ...PreviewAutomationCommonFields,
   deltaX: Schema.optional(
     Schema.Finite.annotate({
       description: "Horizontal scroll delta in CSS pixels. Positive scrolls right. Defaults to 0.",
@@ -368,18 +362,14 @@ export const PreviewAutomationScrollInput = Schema.Struct({
       description: "Vertical scroll delta in CSS pixels. Positive scrolls down. Defaults to 0.",
     }),
   ),
-  selector: Schema.optional(LegacySelector).annotate({
-    description: "Legacy CSS selector for a scrollable container. Omit to scroll the viewport.",
-  }),
-  locator: Schema.optional(Locator).annotate({
-    description: "Playwright selector for a scrollable container. Omit to scroll the viewport.",
-  }),
+  ...targetFields(
+    "a scrollable container (omit both to scroll the viewport)",
+    "role=main or css=.results",
+  ),
 })
   .check(
     Schema.makeFilter((input) => {
-      if (input.selector !== undefined && input.locator !== undefined) {
-        return "Provide at most one of selector or locator.";
-      }
+      if (hasBothSelectors(input)) return AT_MOST_ONE_TARGET;
       return (
         input.deltaX !== undefined || input.deltaY !== undefined || "Provide deltaX or deltaY."
       );
@@ -392,7 +382,7 @@ export const PreviewAutomationScrollInput = Schema.Struct({
 export type PreviewAutomationScrollInput = typeof PreviewAutomationScrollInput.Type;
 
 export const PreviewAutomationEvaluateInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
+  ...PreviewAutomationCommonFields,
   expression: Schema.String.check(Schema.isTrimmed())
     .check(
       Schema.isNonEmpty({
@@ -421,14 +411,8 @@ export const PreviewAutomationEvaluateInput = Schema.Struct({
 export type PreviewAutomationEvaluateInput = typeof PreviewAutomationEvaluateInput.Type;
 
 export const PreviewAutomationWaitForInput = Schema.Struct({
-  ...PreviewAutomationTabTargetFields,
-  selector: Schema.optional(LegacySelector).annotate({
-    description: "Legacy CSS selector that must match an element. Prefer locator.",
-  }),
-  locator: Schema.optional(Locator).annotate({
-    description:
-      "Playwright selector that must match an element, for example role=button[name='Send'].",
-  }),
+  ...PreviewAutomationCommonFields,
+  ...targetFields("an element that must match", "role=button[name='Send']"),
   text: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description: "Case-sensitive substring that must appear in visible document text.",
@@ -441,13 +425,10 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
       description: "Substring that must appear in the current absolute URL.",
     }),
   ).annotate({ description: "Substring that must appear in the current absolute URL." }),
-  timeoutMs: OptionalTimeoutMs,
 })
   .check(
     Schema.makeFilter((input) => {
-      if (input.selector !== undefined && input.locator !== undefined) {
-        return "Provide at most one of selector or locator.";
-      }
+      if (hasBothSelectors(input)) return AT_MOST_ONE_TARGET;
       return (
         input.selector !== undefined ||
         input.locator !== undefined ||

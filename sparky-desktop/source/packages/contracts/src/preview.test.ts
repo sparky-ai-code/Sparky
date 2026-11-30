@@ -11,10 +11,17 @@ import {
 import {
   PreviewAutomationHost,
   PreviewAutomationError,
+  PreviewAutomationClickInput,
+  PreviewAutomationEvaluateInput,
   PreviewAutomationOpenInput,
+  PreviewAutomationPressInput,
   PreviewAutomationResizeInput,
   PreviewAutomationResizeResult,
+  PreviewAutomationScrollInput,
   PreviewAutomationStatus,
+  PreviewAutomationTabTargetInput,
+  PreviewAutomationTypeInput,
+  PreviewAutomationWaitForInput,
 } from "./previewAutomation.ts";
 
 const decodePreviewEvent = Schema.decodeUnknownSync(PreviewEvent);
@@ -322,5 +329,44 @@ describe("DiscoveredLocalServer", () => {
         terminal: null,
       }),
     ).toThrow();
+  });
+});
+
+describe("shared browser tool input fields", () => {
+  const decoders = {
+    status: Schema.decodeUnknownSync(PreviewAutomationTabTargetInput),
+    click: Schema.decodeUnknownSync(PreviewAutomationClickInput),
+    type: Schema.decodeUnknownSync(PreviewAutomationTypeInput),
+    press: Schema.decodeUnknownSync(PreviewAutomationPressInput),
+    scroll: Schema.decodeUnknownSync(PreviewAutomationScrollInput),
+    evaluate: Schema.decodeUnknownSync(PreviewAutomationEvaluateInput),
+    waitFor: Schema.decodeUnknownSync(PreviewAutomationWaitForInput),
+  };
+  const minimalInputs = {
+    status: {},
+    click: { locator: "text=Go" },
+    type: { text: "hi" },
+    press: { key: "Enter" },
+    scroll: { deltaY: 10 },
+    evaluate: { expression: "document.title" },
+    waitFor: { text: "Done" },
+  } as const;
+
+  it.each(Object.keys(decoders) as Array<keyof typeof decoders>)(
+    "%s accepts a tabId and a bounded timeoutMs",
+    (name) => {
+      const input = { ...minimalInputs[name], tabId: "preview-tab", timeoutMs: 5_000 };
+      expect(decoders[name](input)).toMatchObject({ tabId: "preview-tab", timeoutMs: 5_000 });
+      expect(() => decoders[name]({ ...input, timeoutMs: 60_001 })).toThrow();
+      expect(() => decoders[name]({ ...input, timeoutMs: 0 })).toThrow();
+    },
+  );
+
+  it("rejects locator and selector together for every element-targeting tool", () => {
+    const both = { locator: "text=Go", selector: "button" };
+    expect(() => decoders.click({ ...both })).toThrow();
+    expect(() => decoders.type({ text: "hi", ...both })).toThrow();
+    expect(() => decoders.scroll({ deltaY: 1, ...both })).toThrow();
+    expect(() => decoders.waitFor({ ...both })).toThrow();
   });
 });

@@ -281,6 +281,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.CLERK_CALLBACK_CHANNEL, wrappedListener);
   },
   showNotification: (input) => ipcRenderer.invoke(IpcChannels.SHOW_NOTIFICATION_CHANNEL, input),
+  setAppBadge: (input) => ipcRenderer.invoke(IpcChannels.SET_APP_BADGE_CHANNEL, input),
+  onNotificationActivated: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, threadRef: unknown) => {
+      if (typeof threadRef !== "object" || threadRef === null) return;
+      listener(threadRef as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.NOTIFICATION_ACTIVATED_CHANNEL, wrappedListener);
+    return () =>
+      ipcRenderer.removeListener(IpcChannels.NOTIFICATION_ACTIVATED_CHANNEL, wrappedListener);
+  },
   onMenuAction: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, action: unknown) => {
       if (typeof action !== "string") return;

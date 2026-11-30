@@ -1,5 +1,6 @@
 import {
   ContextMenuItemSchema,
+  DesktopAppBadgeInputSchema,
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopNotificationInputSchema,
@@ -293,5 +294,15 @@ export const showNotification = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.showNotification")(function* (input) {
     const notification = yield* ElectronNotification.ElectronNotification;
     yield* notification.show(input);
+  }),
+});
+
+export const setAppBadge = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_APP_BADGE_CHANNEL,
+  payload: DesktopAppBadgeInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setAppBadge")(function* (input) {
+    const notification = yield* ElectronNotification.ElectronNotification;
+    yield* notification.setBadge(input);
   }),
 });

@@ -215,6 +215,33 @@ describe("makeClaudeTextSegments", () => {
     expect(log.at(-1)).toBe("done claude-assistant-turn-1-1 Second");
   });
 
+  it("keeps one item id for every delta of a segment and never reuses an id in a turn", () => {
+    const { log, segments } = record();
+    for (const text of ["a", "b", "c"]) {
+      segments.delta(`${text}1`);
+      segments.delta(`${text}2`);
+      segments.close();
+    }
+    const idOf = (entry: string) => entry.split(" ")[1]!;
+    const idsFor = (prefix: string) =>
+      new Set(
+        log
+          .filter(
+            (entry) =>
+              entry.startsWith("delta ") &&
+              (entry.endsWith(`${prefix}1`) || entry.endsWith(`${prefix}2`)),
+          )
+          .map(idOf),
+      );
+    const segmentIds = ["a", "b", "c"].map((text) => {
+      const ids = idsFor(text);
+      expect(ids.size).toBe(1);
+      return [...ids][0];
+    });
+    expect(new Set(segmentIds).size).toBe(3);
+    expect(log.filter((entry) => entry.startsWith("done ")).map(idOf)).toEqual(segmentIds);
+  });
+
   it("ignores empty deltas and closing with no open segment", () => {
     const { log, segments } = record();
     segments.delta("");

@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
 import type { ChatAttachment } from "@sparky/contracts";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
@@ -14,7 +15,11 @@ export type ClaudeInputBlock =
   | { readonly type: "text"; readonly text: string }
   | {
       readonly type: "image";
-      readonly source: { readonly type: "base64"; readonly media_type: string; readonly data: string };
+      readonly source: {
+        readonly type: "base64";
+        readonly media_type: string;
+        readonly data: string;
+      };
     };
 
 export interface ClaudeExecutable {
@@ -34,7 +39,9 @@ export function findClaudeExecutable(
     .map((entry) => entry.trim().replace(/^"|"$/gu, ""))
     .filter(Boolean);
   const binaryNames = platform === "win32" ? ["claude.exe"] : ["claude"];
-  const candidates = pathEntries.flatMap((entry) => binaryNames.map((name) => pathApi.join(entry, name)));
+  const candidates = pathEntries.flatMap((entry) =>
+    binaryNames.map((name) => pathApi.join(entry, name)),
+  );
   const localData = environment.LOCALAPPDATA?.trim();
   candidates.push(
     ...(platform === "win32"
@@ -43,7 +50,10 @@ export function findClaudeExecutable(
           pathApi.join(home, ".claude", "local", "claude.exe"),
           ...(localData ? [pathApi.join(localData, "Programs", "Claude Code", "claude.exe")] : []),
         ]
-      : [pathApi.join(home, ".local", "bin", "claude"), pathApi.join(home, ".claude", "local", "claude")]),
+      : [
+          pathApi.join(home, ".local", "bin", "claude"),
+          pathApi.join(home, ".claude", "local", "claude"),
+        ]),
   );
   const seen = new Set<string>();
   return candidates.find((candidate) => {
@@ -71,9 +81,8 @@ export function resolveClaudeExecutablePath(
   home = environment.USERPROFILE?.trim() || environment.HOME?.trim() || homedir(),
 ): string | undefined {
   const command = configuredBinary.trim().toLowerCase();
-  const isDefaultAlias = platform === "win32"
-    ? command === "claude" || command === "claude.exe"
-    : command === "claude";
+  const isDefaultAlias =
+    platform === "win32" ? command === "claude" || command === "claude.exe" : command === "claude";
   return isDefaultAlias ? findClaudeExecutable(environment, platform, home) : undefined;
 }
 
@@ -106,7 +115,8 @@ export function parseClaudeLaunchArgs(value: string): ReadonlyArray<string> {
       started = true;
     }
   }
-  if (escaped || quote) throw new Error("Claude Code launch arguments contain an unmatched quote or escape.");
+  if (escaped || quote)
+    throw new Error("Claude Code launch arguments contain an unmatched quote or escape.");
   if (started) args.push(token);
   return args;
 }
@@ -140,43 +150,193 @@ export async function loadClaudeInput(
 }
 
 export function makeClaudeUserMessage(content: ReadonlyArray<ClaudeInputBlock>, sessionId = "") {
-  return { type: "user", session_id: sessionId, parent_tool_use_id: null, message: { role: "user", content } };
+  return {
+    type: "user",
+    session_id: sessionId,
+    parent_tool_use_id: null,
+    message: { role: "user", content },
+  };
 }
 
-export function probeClaude(executable: ClaudeExecutable, args: ReadonlyArray<string>, cwd: string, signal: AbortSignal) {
+export function probeClaude(
+  executable: ClaudeExecutable,
+  args: ReadonlyArray<string>,
+  cwd: string,
+  signal: AbortSignal,
+) {
   return new Promise<{ readonly stdout: string; readonly ok: boolean }>((resolve) => {
-    execFile(executable.binaryPath, [...args], {
-      cwd,
-      env: executable.environment,
-      encoding: "utf8",
-      timeout: 5_000,
-      maxBuffer: 128 * 1024,
-      windowsHide: true,
-      signal,
-    }, (error, stdout) => resolve({ stdout, ok: error === null }));
+    execFile(
+      executable.binaryPath,
+      [...args],
+      {
+        cwd,
+        env: executable.environment,
+        encoding: "utf8",
+        timeout: 5_000,
+        maxBuffer: 128 * 1024,
+        windowsHide: true,
+        signal,
+      },
+      (error, stdout) => resolve({ stdout, ok: error === null }),
+    );
   });
 }
 
-/** Claude Code's native JSONL protocol. `result`, not process exit, settles a turn. */
-export function runClaudeProcess(options: ClaudeExecutable & {
-  readonly cwd: string;
-  readonly args: ReadonlyArray<string>;
-  readonly content: ReadonlyArray<ClaudeInputBlock>;
-  readonly sessionId?: string;
-  readonly signal: AbortSignal;
-  readonly onFrame?: (frame: ClaudeJson, write: (value: ClaudeJson) => void) => void;
-}): Promise<ClaudeJson> {
+/** The slice of a child process the session process relies on. Injectable for tests. */
+export interface ClaudeChildProcess {
+  readonly stdin: Writable;
+  readonly stdout: Readable;
+  readonly stderr: Readable;
+  readonly exitCode: number | null;
+  readonly signalCode: NodeJS.Signals | null;
+  kill(): boolean;
+  once(event: "error", listener: (error: Error) => void): unknown;
+  once(event: "close", listener: (code: number | null) => void): unknown;
+}
+
+export type ClaudeSpawn = (
+  command: string,
+  args: ReadonlyArray<string>,
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+) => ClaudeChildProcess;
+
+const spawnClaudeChild: ClaudeSpawn = (command, args, options) =>
+  spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+
+export interface ClaudeSessionProcess {
+  /** Writes one JSONL frame to stdin. Returns false when the process can no longer take input. */
+  readonly write: (value: ClaudeJson) => boolean;
+  readonly isAlive: () => boolean;
+  /** Stops the process. `onExit` is not called for a process stopped this way. */
+  readonly kill: () => void;
+}
+
+/**
+ * A long-lived Claude Code process for one conversation. Stdin stays open so
+ * every user message, including one sent while Claude is still working, is
+ * written to the same process. Every stdout frame is passed to `onFrame`,
+ * including `result` frames: a `result` settles a turn but does not end the
+ * process, and later frames (for example a background job reporting back) keep
+ * arriving. `onExit` runs once if the process exits, fails to launch, or
+ * produces unreadable output while it was not stopped through `kill`.
+ */
+export function startClaudeSessionProcess(
+  options: ClaudeExecutable & {
+    readonly cwd: string;
+    readonly args: ReadonlyArray<string>;
+    readonly spawnProcess?: ClaudeSpawn | undefined;
+    readonly onFrame: (frame: ClaudeJson, write: (value: ClaudeJson) => boolean) => void;
+    readonly onExit: (error: Error) => void;
+  },
+): ClaudeSessionProcess {
+  const child = (options.spawnProcess ?? spawnClaudeChild)(
+    options.binaryPath,
+    [
+      "--print",
+      "--verbose",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      ...options.args,
+    ],
+    { cwd: options.cwd, env: options.environment },
+  );
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  let alive = true;
+  let stderr = "";
+  const shutdown = () => {
+    alive = false;
+    lines.close();
+    child.stdin.destroy();
+    child.stdout.destroy();
+    child.stderr.destroy();
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  };
+  const fail = (error: Error) => {
+    if (!alive) return;
+    shutdown();
+    options.onExit(error);
+  };
+  const write = (value: ClaudeJson) => {
+    if (!alive || !child.stdin.writable) return false;
+    child.stdin.write(`${JSON.stringify(value)}\n`);
+    return true;
+  };
+  child.once("error", (error) => fail(new Error(`Could not launch Claude Code: ${error.message}`)));
+  child.stdin.on("error", (error) => fail(error));
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr = (stderr + chunk).slice(-2_048);
+  });
+  child.once("close", (code) =>
+    fail(
+      new Error(
+        `Claude Code exited unexpectedly (${code ?? "signal"}).${stderr.trim() ? ` ${stderr.trim()}` : ""}`,
+      ),
+    ),
+  );
+  lines.on("line", (line) => {
+    if (!alive || !line.trim()) return;
+    try {
+      const frame = asClaudeJson(JSON.parse(line));
+      if (frame) options.onFrame(frame, write);
+    } catch (error) {
+      fail(new Error("Invalid Claude Code stream frame.", { cause: error }));
+    }
+  });
+  write({
+    type: "control_request",
+    request: { subtype: "initialize", request_id: "sparky-init", sdk_mcp_servers: [] },
+  });
+  return {
+    write,
+    isAlive: () => alive,
+    kill: () => {
+      if (alive) shutdown();
+    },
+  };
+}
+
+/**
+ * One-shot run of Claude Code's native JSONL protocol: the first `result` settles
+ * it and the process is stopped. Used for text generation. Conversations use
+ * `startClaudeSessionProcess`, which keeps the process alive across results.
+ */
+export function runClaudeProcess(
+  options: ClaudeExecutable & {
+    readonly cwd: string;
+    readonly args: ReadonlyArray<string>;
+    readonly content: ReadonlyArray<ClaudeInputBlock>;
+    readonly sessionId?: string;
+    readonly signal: AbortSignal;
+    readonly onFrame?: (frame: ClaudeJson, write: (value: ClaudeJson) => void) => void;
+  },
+): Promise<ClaudeJson> {
   return new Promise((resolve, reject) => {
     if (options.signal.aborted) return reject(new Error("Claude Code was interrupted."));
-    const child = spawn(options.binaryPath, [
-      "--print", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
-      ...options.args,
-    ], {
-      cwd: options.cwd,
-      env: options.environment,
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawn(
+      options.binaryPath,
+      [
+        "--print",
+        "--verbose",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        ...options.args,
+      ],
+      {
+        cwd: options.cwd,
+        env: options.environment,
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     let settled = false;
     let stderr = "";
@@ -197,14 +357,20 @@ export function runClaudeProcess(options: ClaudeExecutable & {
       if (!settled && child.stdin.writable) child.stdin.write(`${JSON.stringify(value)}\n`);
     };
     options.signal.addEventListener("abort", abort, { once: true });
-    child.once("error", (error) => finish(new Error(`Could not launch Claude Code: ${error.message}`)));
+    child.once("error", (error) =>
+      finish(new Error(`Could not launch Claude Code: ${error.message}`)),
+    );
     child.stdin.on("error", (error) => finish(error));
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(-2_048);
     });
-    child.once("close", (code) => finish(new Error(
-      `Claude Code exited without a result (${code ?? "signal"}).${stderr.trim() ? ` ${stderr.trim()}` : ""}`,
-    )));
+    child.once("close", (code) =>
+      finish(
+        new Error(
+          `Claude Code exited without a result (${code ?? "signal"}).${stderr.trim() ? ` ${stderr.trim()}` : ""}`,
+        ),
+      ),
+    );
     lines.on("line", (line) => {
       if (settled || !line.trim()) return;
       try {
@@ -230,6 +396,9 @@ export function claudeResultError(frame: ClaudeJson): string | undefined {
   const errors = Array.isArray(frame.errors)
     ? frame.errors.filter((value): value is string => typeof value === "string").join("\n")
     : "";
-  return errors.trim() || (typeof frame.result === "string" ? frame.result.trim() : "") ||
-    "Claude Code could not complete the turn. Check its installation and sign-in.";
+  return (
+    errors.trim() ||
+    (typeof frame.result === "string" ? frame.result.trim() : "") ||
+    "Claude Code could not complete the turn. Check its installation and sign-in."
+  );
 }

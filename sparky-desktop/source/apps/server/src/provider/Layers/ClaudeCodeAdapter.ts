@@ -17,7 +17,6 @@ import {
 import { getProviderOptionStringSelectionValue } from "@sparky/shared/model";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
-import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import {
@@ -30,9 +29,12 @@ import {
   asClaudeJson,
   claudeResultError,
   loadClaudeInput,
-  runClaudeProcess,
+  makeClaudeUserMessage,
+  startClaudeSessionProcess,
   type ClaudeExecutable,
   type ClaudeJson,
+  type ClaudeSessionProcess,
+  type ClaudeSpawn,
 } from "./claudeCodeProcess.ts";
 
 export const CLAUDE_CODE_DRIVER = ProviderDriverKind.make("claudeAgent");
@@ -148,14 +150,38 @@ interface Approval {
 }
 interface ActiveTurn {
   readonly id: TurnId;
-  readonly controller: AbortController;
   readonly approvals: Map<string, Approval>;
+  readonly segments: ReturnType<typeof makeClaudeTextSegments>;
+  /** Tool call item id to tool name, for tool calls that have not returned yet. */
+  readonly toolItems: Map<string, string>;
+  /** Every tool call id this turn has announced, so a repeated frame never reopens one. */
+  readonly startedTools: Set<string>;
+  readonly interactionMode: string | undefined;
+  /** Partial text streamed for the current Claude API message. */
+  streamed: string;
 }
 interface SessionState {
   session: ProviderSession;
   readonly cwd: string;
   cursor: ClaudeCursor | undefined;
   active: ActiveTurn | undefined;
+  /**
+   * The long-lived Claude Code process for this thread. It outlives turns:
+   * a `result` settles the turn but not the process. It is killed when the
+   * session stops, is reaped, is replaced, or is interrupted.
+   */
+  process: ClaudeSessionProcess | undefined;
+  /** Launch arguments (without session args) the live process was started with. */
+  processSignature: string | undefined;
+  /** Interaction mode the live process was started with. Used for turns that start on their own. */
+  processInteractionMode: string | undefined;
+}
+
+/** Frames that mean Claude is doing new work, as opposed to bookkeeping such as `system`. */
+function startsClaudeWork(frame: ClaudeJson): boolean {
+  return (
+    frame.type === "stream_event" || frame.type === "assistant" || frame.type === "control_request"
+  );
 }
 
 function requestError(method: string, detail: string) {
@@ -168,10 +194,11 @@ export const makeClaudeCodeAdapter = (
     readonly attachmentsDir: string;
     readonly privateWorkspaceDir: string;
     readonly launchArgs?: ReadonlyArray<string>;
+    /** Replaces `child_process.spawn`. Tests inject a fake process. */
+    readonly spawnProcess?: ClaudeSpawn;
   },
 ) =>
   Effect.gen(function* () {
-    const scope = yield* Scope.Scope;
     const events = yield* PubSub.unbounded<ProviderRuntimeEvent>();
     const sessions = new Map<ThreadId, SessionState>();
     const stamp = (threadId: ThreadId, turnId: TurnId) => ({
@@ -231,15 +258,316 @@ export const makeClaudeCodeAdapter = (
           },
         });
       });
+    const killProcess = (state: SessionState) => {
+      const live = state.process;
+      state.process = undefined;
+      state.processSignature = undefined;
+      state.processInteractionMode = undefined;
+      live?.kill();
+    };
+    const emit = (event: ProviderRuntimeEvent) => Effect.runSync(publish(event));
+    const base = (state: SessionState, active: ActiveTurn) =>
+      stamp(state.session.threadId, active.id);
+    /** Opens a turn: either one the user started or Claude's own follow-up work. */
+    const beginTurn = (
+      state: SessionState,
+      model: string,
+      interactionMode: string | undefined,
+    ): ActiveTurn => {
+      const id = TurnId.make(randomUUID());
+      const threadId = state.session.threadId;
+      const segments = makeClaudeTextSegments(id, {
+        started: (itemId) =>
+          emit({
+            ...stamp(threadId, id),
+            type: "item.started",
+            itemId,
+            payload: { itemType: "assistant_message", status: "inProgress" },
+          }),
+        delta: (itemId, value) =>
+          emit({
+            ...stamp(threadId, id),
+            type: "content.delta",
+            itemId,
+            payload: { streamKind: "assistant_text", delta: value },
+          }),
+        completed: (itemId, text) =>
+          emit({
+            ...stamp(threadId, id),
+            type: "item.completed",
+            itemId,
+            payload: {
+              itemType: "assistant_message",
+              status: "completed",
+              ...(text.trim() ? { detail: text } : {}),
+            },
+          }),
+      });
+      const active: ActiveTurn = {
+        id,
+        approvals: new Map(),
+        segments,
+        toolItems: new Map(),
+        startedTools: new Set(),
+        interactionMode,
+        streamed: "",
+      };
+      state.active = active;
+      state.session = {
+        ...state.session,
+        model,
+        status: "running",
+        activeTurnId: id,
+        updatedAt: new Date().toISOString(),
+      };
+      emit({ ...stamp(threadId, id), type: "turn.started", payload: { model } });
+      return active;
+    };
+    /** Settles a turn on Claude's `result` frame, or on a failure (`error` set). */
+    const settleTurn = (
+      state: SessionState,
+      active: ActiveTurn,
+      error: string | undefined,
+      result?: ClaudeJson,
+    ) => {
+      if (state.active !== active) return;
+      if (!error && !active.segments.hasText && typeof result?.result === "string")
+        active.segments.delta(result.result);
+      active.segments.close();
+      for (const [id, title] of active.toolItems) {
+        emit({
+          ...base(state, active),
+          type: "item.completed",
+          itemId: RuntimeItemId.make(id),
+          payload: {
+            itemType: "dynamic_tool_call",
+            status: error ? "failed" : "completed",
+            title,
+          },
+        });
+      }
+      active.toolItems.clear();
+      Effect.runSync(finishTurn(state, active, error ? "failed" : "completed", error));
+    };
+    const handleExit = (state: SessionState, proc: ClaudeSessionProcess, error: Error) => {
+      if (state.process !== proc) return;
+      state.process = undefined;
+      state.processSignature = undefined;
+      state.processInteractionMode = undefined;
+      // The next message starts a new process with --resume.
+      if (state.active) settleTurn(state, state.active, error.message);
+    };
+    const handleFrame = (
+      state: SessionState,
+      proc: ClaudeSessionProcess,
+      frame: ClaudeJson,
+      write: (value: ClaudeJson) => boolean,
+    ) => {
+      if (state.process !== proc || frame.parent_tool_use_id) return;
+      if (frame.type === "result") {
+        // A result settles the turn but the process keeps running: Claude may
+        // still report on background work afterwards.
+        const active = state.active;
+        if (!active) return;
+        const failure = claudeResultError(frame);
+        settleTurn(
+          state,
+          active,
+          failure ??
+            (frame.session_id !== state.cursor?.claudeSessionId
+              ? "Claude Code returned a different session ID; the conversation was not rebound."
+              : undefined),
+          frame,
+        );
+        return;
+      }
+      // Output with no turn open is Claude working on its own, such as a
+      // background job finishing. Show it as a new turn instead of dropping it.
+      const active =
+        state.active ??
+        (startsClaudeWork(frame)
+          ? beginTurn(
+              state,
+              state.session.model ?? CLAUDE_CODE_DEFAULT_MODEL,
+              state.processInteractionMode,
+            )
+          : undefined);
+      if (active) applyFrame(state, active, frame, write);
+    };
+    const applyFrame = (
+      state: SessionState,
+      active: ActiveTurn,
+      frame: ClaudeJson,
+      write: (value: ClaudeJson) => boolean,
+    ) => {
+      const { segments, toolItems, startedTools } = active;
+      const b = () => base(state, active);
+      /**
+       * A tool call ends the text before it: complete that segment, then show
+       * the call. The call is announced as soon as Claude begins it, not when
+       * its input has finished streaming. A large Write or Edit can take
+       * seconds to stream, and until the tool item exists the timeline sees a
+       * finished assistant message at the tail and treats the turn as over.
+       */
+      const startTool = (id: string | undefined, name: string | undefined) => {
+        segments.close();
+        if (!id || !name || startedTools.has(id)) return;
+        startedTools.add(id);
+        toolItems.set(id, name);
+        emit({
+          ...b(),
+          type: "item.started",
+          itemId: RuntimeItemId.make(id),
+          payload: { itemType: "dynamic_tool_call", status: "inProgress", title: name },
+        });
+      };
+      if (frame.type === "stream_event") {
+        const event = asClaudeJson(frame.event);
+        if (event?.type === "message_start") active.streamed = "";
+        const started = asClaudeJson(event?.content_block);
+        if (event?.type === "content_block_start" && started?.type === "tool_use")
+          startTool(
+            typeof started.id === "string" ? started.id : undefined,
+            typeof started.name === "string" ? started.name : undefined,
+          );
+        const block = asClaudeJson(event?.delta);
+        if (
+          event?.type === "content_block_delta" &&
+          block?.type === "text_delta" &&
+          typeof block.text === "string"
+        ) {
+          // Accumulate partial text per Claude API message. Its finalized
+          // assistant frame repeats those deltas, but sometimes contains text
+          // that was not streamed.
+          active.streamed += block.text;
+          segments.delta(block.text);
+        }
+      } else if (frame.type === "assistant") {
+        const message = asClaudeJson(frame.message);
+        if (!Array.isArray(message?.content)) return;
+        let messageText = "";
+        const toolBlocks: Array<{
+          readonly id: string | undefined;
+          readonly name: string | undefined;
+        }> = [];
+        for (const value of message.content) {
+          const block = asClaudeJson(value);
+          if (block?.type === "text" && typeof block.text === "string") messageText += block.text;
+          if (block?.type === "tool_use")
+            toolBlocks.push({
+              id: typeof block.id === "string" ? block.id : undefined,
+              name: typeof block.name === "string" ? block.name : undefined,
+            });
+        }
+        if (messageText.startsWith(active.streamed))
+          segments.delta(messageText.slice(active.streamed.length));
+        active.streamed = "";
+        for (const { id, name } of toolBlocks) startTool(id, name);
+      } else if (frame.type === "user") {
+        const content = asClaudeJson(frame.message)?.content;
+        if (!Array.isArray(content)) return;
+        for (const value of content) {
+          const block = asClaudeJson(value);
+          if (block?.type !== "tool_result" || typeof block.tool_use_id !== "string") continue;
+          const title = toolItems.get(block.tool_use_id);
+          if (!title) continue;
+          toolItems.delete(block.tool_use_id);
+          emit({
+            ...b(),
+            type: "item.completed",
+            itemId: RuntimeItemId.make(block.tool_use_id),
+            payload: {
+              itemType: "dynamic_tool_call",
+              status: block.is_error ? "failed" : "completed",
+              title,
+            },
+          });
+        }
+      } else if (frame.type === "control_cancel_request" && typeof frame.request_id === "string") {
+        const approval = active.approvals.get(frame.request_id);
+        if (!approval) return;
+        active.approvals.delete(frame.request_id);
+        emit({
+          ...b(),
+          type: "request.resolved",
+          requestId: RuntimeRequestId.make(frame.request_id),
+          payload: { requestType: approval.requestType, decision: "cancel" },
+        });
+      } else if (frame.type === "control_request" && typeof frame.request_id === "string") {
+        const id = frame.request_id;
+        const request = asClaudeJson(frame.request);
+        const tool = request?.tool_name;
+        const args = asClaudeJson(request?.input) ?? {};
+        const respond = (allow: boolean, message = "Tool use declined in Sparky.") => {
+          write({
+            type: "control_response",
+            response: {
+              subtype: "success",
+              request_id: id,
+              response: {
+                ...(allow
+                  ? { behavior: "allow", updatedInput: args }
+                  : { behavior: "deny", message }),
+                ...(typeof request?.tool_use_id === "string"
+                  ? { toolUseID: request.tool_use_id }
+                  : {}),
+              },
+            },
+          });
+        };
+        if (request?.subtype !== "can_use_tool" || typeof tool !== "string" || !tool.trim()) {
+          write({
+            type: "control_response",
+            response: {
+              subtype: "error",
+              request_id: id,
+              error: "Unsupported Claude Code control request.",
+            },
+          });
+          return;
+        }
+        if (tool === "AskUserQuestion") {
+          respond(false, "Ask the user directly in the Claude Code chat instead.");
+          return;
+        }
+        if (tool === "ExitPlanMode" && active.interactionMode === "plan") {
+          respond(false, "Present your plan in chat. Do not leave plan mode this turn.");
+          return;
+        }
+        const requestType: RequestType =
+          tool === "Bash"
+            ? "command_execution_approval"
+            : tool === "Edit" || tool === "Write" || tool === "NotebookEdit"
+              ? "file_change_approval"
+              : "dynamic_tool_call";
+        const detail =
+          typeof args.command === "string" && args.command.trim()
+            ? args.command
+            : typeof args.file_path === "string"
+              ? `${tool}: ${args.file_path}`
+              : `Allow Claude Code to use ${tool}?`;
+        active.approvals.set(id, { requestType, respond });
+        emit({
+          ...b(),
+          type: "request.opened",
+          requestId: RuntimeRequestId.make(id),
+          payload: { requestType, detail },
+        });
+      }
+    };
     const interrupt = (state: SessionState, active: ActiveTurn) =>
       Effect.gen(function* () {
-        active.controller.abort();
+        // Assumption: --print stream-json has no verified way to cancel only the
+        // current turn, so the process is killed. The next message starts a new
+        // one with --resume.
+        killProcess(state);
         yield* finishTurn(state, active, "interrupted");
       });
     const stopAll = () =>
       Effect.gen(function* () {
         for (const state of sessions.values()) {
           if (state.active) yield* interrupt(state, state.active);
+          killProcess(state);
         }
         sessions.clear();
       });
@@ -284,7 +612,19 @@ export const makeClaudeCodeAdapter = (
               createdAt: now,
               updatedAt: now,
             };
-            sessions.set(input.threadId, { session, cwd, cursor, active: undefined });
+            // A restarted session replaces the old one; stop its process so it
+            // does not leak. The next message resumes through the cursor.
+            const previous = sessions.get(input.threadId);
+            if (previous) killProcess(previous);
+            sessions.set(input.threadId, {
+              session,
+              cwd,
+              cursor,
+              active: undefined,
+              process: undefined,
+              processSignature: undefined,
+              processInteractionMode: undefined,
+            });
             return session;
           },
           catch: (error) => requestError("startSession", String(error)),
@@ -299,8 +639,6 @@ export const makeClaudeCodeAdapter = (
               "This thread is locked to its original Claude Code instance.",
             );
           }
-          if (state.active)
-            return yield* requestError("sendTurn", "Claude Code is already working on this turn.");
           const content = yield* Effect.tryPromise({
             try: () =>
               loadClaudeInput(input.input ?? "", input.attachments ?? [], options.attachmentsDir),
@@ -308,293 +646,110 @@ export const makeClaudeCodeAdapter = (
           });
           if (content.length === 0)
             return yield* requestError("sendTurn", "Send a prompt or an image.");
-          if (sessions.get(input.threadId) !== state || state.active) {
+          if (sessions.get(input.threadId) !== state) {
             return yield* requestError(
               "sendTurn",
               "The Claude Code session changed while preparing the prompt.",
             );
           }
+          const { threadId } = input;
           const model =
             input.modelSelection?.model ?? state.session.model ?? CLAUDE_CODE_DEFAULT_MODEL;
           const resume = state.cursor !== undefined;
           const cursor = state.cursor ?? {
             claudeSessionId: randomUUID(),
-            threadId: input.threadId,
+            threadId,
             cwd: state.cwd,
           };
-          const active: ActiveTurn = {
-            id: TurnId.make(randomUUID()),
-            controller: new AbortController(),
-            approvals: new Map(),
+          const processArgs = (resumeSession: boolean): ReadonlyArray<string> => [
+            ...(options.launchArgs ?? []),
+            "--model",
+            claudeCliModel(
+              model,
+              getProviderOptionStringSelectionValue(input.modelSelection?.options, "contextWindow"),
+            ),
+            ...claudeEffortArgs(
+              getProviderOptionStringSelectionValue(
+                input.modelSelection?.options,
+                "reasoningEffort",
+              ),
+            ),
+            ...claudeSessionArgs(cursor, resumeSession),
+            "--include-partial-messages",
+            "--permission-prompts",
+            "host",
+            "--permission-prompt-tool",
+            "stdio",
+            "--permission-mode",
+            input.interactionMode === "plan"
+              ? "plan"
+              : state.session.runtimeMode === "full-access"
+                ? "bypassPermissions"
+                : state.session.runtimeMode === "auto-accept-edits"
+                  ? "acceptEdits"
+                  : "default",
+            ...(state.session.workspaceContext === "none" ? CLAUDE_NO_WORKSPACE_ARGS : []),
+          ];
+          // Model, effort, workspace and permission mode are fixed when the
+          // process starts. A signature that differs from the live process's
+          // replaces it (with --resume) when Claude is idle.
+          const signature = processArgs(true).join(" ");
+          const steering = state.active !== undefined;
+
+          const launch = (resumeSession: boolean) => {
+            const holder: { process?: ClaudeSessionProcess } = {};
+            const launched = startClaudeSessionProcess({
+              binaryPath: options.binaryPath,
+              environment: options.environment,
+              ...(options.spawnProcess ? { spawnProcess: options.spawnProcess } : {}),
+              cwd: state.cwd,
+              args: processArgs(resumeSession),
+              onFrame: (frame, write) => {
+                if (holder.process) handleFrame(state, holder.process, frame, write);
+              },
+              onExit: (error) => {
+                if (holder.process) handleExit(state, holder.process, error);
+              },
+            });
+            holder.process = launched;
+            state.process = launched;
+            state.processSignature = signature;
+            state.processInteractionMode = input.interactionMode;
+            return launched;
           };
-          state.active = active;
+          const message = makeClaudeUserMessage(content, cursor.claudeSessionId);
+          const sent = yield* Effect.try({
+            try: () => {
+              let live = state.process?.isAlive() ? state.process : undefined;
+              // Idle and launched with different settings: replace it. The
+              // conversation continues through --resume.
+              if (live && !steering && state.processSignature !== signature) {
+                killProcess(state);
+                live = undefined;
+              }
+              if (!live) {
+                killProcess(state);
+                // A process that was started earlier means the session exists.
+                return launch(resume).write(message);
+              }
+              if (live.write(message)) return true;
+              // The process died since its last frame. Replace it and resume.
+              killProcess(state);
+              return launch(true).write(message);
+            },
+            catch: (error) =>
+              requestError("sendTurn", error instanceof Error ? error.message : String(error)),
+          });
+          if (!sent) {
+            killProcess(state);
+            return yield* requestError("sendTurn", "Could not send the message to Claude Code.");
+          }
           state.cursor = cursor;
-          state.session = {
-            ...state.session,
-            model,
-            status: "running",
-            activeTurnId: active.id,
-            resumeCursor: cursor,
-            updatedAt: new Date().toISOString(),
-          };
-          const { threadId } = input;
-          const emit = (event: ProviderRuntimeEvent) => Effect.runSync(publish(event));
-          const base = () => stamp(threadId, active.id);
-          const segments = makeClaudeTextSegments(active.id, {
-            started: (itemId) =>
-              emit({
-                ...base(),
-                type: "item.started",
-                itemId,
-                payload: { itemType: "assistant_message", status: "inProgress" },
-              }),
-            delta: (itemId, value) =>
-              emit({
-                ...base(),
-                type: "content.delta",
-                itemId,
-                payload: { streamKind: "assistant_text", delta: value },
-              }),
-            completed: (itemId, text) =>
-              emit({
-                ...base(),
-                type: "item.completed",
-                itemId,
-                payload: {
-                  itemType: "assistant_message",
-                  status: "completed",
-                  ...(text.trim() ? { detail: text } : {}),
-                },
-              }),
-          });
-          const delta = (value: string) => {
-            if (state.active !== active) return;
-            segments.delta(value);
-          };
-          const toolItems = new Map<string, string>();
-          // Accumulate partial text per Claude API message. Its finalized assistant
-          // frame repeats those deltas, but sometimes contains text not streamed.
-          let streamed = "";
-          const onFrame = (frame: ClaudeJson, write: (value: ClaudeJson) => void) => {
-            if (state.active !== active || frame.parent_tool_use_id) return;
-            if (frame.type === "stream_event") {
-              const event = asClaudeJson(frame.event);
-              if (event?.type === "message_start") streamed = "";
-              // A tool call ends the text before it; complete that segment now so
-              // its text is shown while the tool runs.
-              if (
-                event?.type === "content_block_start" &&
-                asClaudeJson(event.content_block)?.type === "tool_use"
-              )
-                segments.close();
-              const block = asClaudeJson(event?.delta);
-              if (
-                event?.type === "content_block_delta" &&
-                block?.type === "text_delta" &&
-                typeof block.text === "string"
-              ) {
-                streamed += block.text;
-                delta(block.text);
-              }
-            } else if (frame.type === "assistant") {
-              const message = asClaudeJson(frame.message);
-              if (!Array.isArray(message?.content)) return;
-              let messageText = "";
-              const toolBlocks: Array<{ readonly id: string; readonly name: string }> = [];
-              for (const value of message.content) {
-                const block = asClaudeJson(value);
-                if (block?.type === "text" && typeof block.text === "string")
-                  messageText += block.text;
-                if (
-                  block?.type === "tool_use" &&
-                  typeof block.id === "string" &&
-                  typeof block.name === "string"
-                )
-                  toolBlocks.push({ id: block.id, name: block.name });
-              }
-              if (messageText.startsWith(streamed)) delta(messageText.slice(streamed.length));
-              streamed = "";
-              if (toolBlocks.length > 0) segments.close();
-              for (const { id, name } of toolBlocks) {
-                toolItems.set(id, name);
-                emit({
-                  ...base(),
-                  type: "item.started",
-                  itemId: RuntimeItemId.make(id),
-                  payload: {
-                    itemType: "dynamic_tool_call",
-                    status: "inProgress",
-                    title: name,
-                  },
-                });
-              }
-            } else if (frame.type === "user") {
-              const content = asClaudeJson(frame.message)?.content;
-              if (!Array.isArray(content)) return;
-              for (const value of content) {
-                const block = asClaudeJson(value);
-                if (block?.type !== "tool_result" || typeof block.tool_use_id !== "string")
-                  continue;
-                const title = toolItems.get(block.tool_use_id);
-                if (!title) continue;
-                toolItems.delete(block.tool_use_id);
-                emit({
-                  ...base(),
-                  type: "item.completed",
-                  itemId: RuntimeItemId.make(block.tool_use_id),
-                  payload: {
-                    itemType: "dynamic_tool_call",
-                    status: block.is_error ? "failed" : "completed",
-                    title,
-                  },
-                });
-              }
-            } else if (
-              frame.type === "control_cancel_request" &&
-              typeof frame.request_id === "string"
-            ) {
-              const approval = active.approvals.get(frame.request_id);
-              if (!approval) return;
-              active.approvals.delete(frame.request_id);
-              emit({
-                ...base(),
-                type: "request.resolved",
-                requestId: RuntimeRequestId.make(frame.request_id),
-                payload: { requestType: approval.requestType, decision: "cancel" },
-              });
-            } else if (frame.type === "control_request" && typeof frame.request_id === "string") {
-              const id = frame.request_id;
-              const request = asClaudeJson(frame.request);
-              const tool = request?.tool_name;
-              const args = asClaudeJson(request?.input) ?? {};
-              const respond = (allow: boolean, message = "Tool use declined in Sparky.") =>
-                write({
-                  type: "control_response",
-                  response: {
-                    subtype: "success",
-                    request_id: id,
-                    response: {
-                      ...(allow
-                        ? { behavior: "allow", updatedInput: args }
-                        : { behavior: "deny", message }),
-                      ...(typeof request?.tool_use_id === "string"
-                        ? { toolUseID: request.tool_use_id }
-                        : {}),
-                    },
-                  },
-                });
-              if (request?.subtype !== "can_use_tool" || typeof tool !== "string" || !tool.trim()) {
-                write({
-                  type: "control_response",
-                  response: {
-                    subtype: "error",
-                    request_id: id,
-                    error: "Unsupported Claude Code control request.",
-                  },
-                });
-                return;
-              }
-              if (tool === "AskUserQuestion") {
-                respond(false, "Ask the user directly in the Claude Code chat instead.");
-                return;
-              }
-              if (tool === "ExitPlanMode" && input.interactionMode === "plan") {
-                respond(false, "Present your plan in chat. Do not leave plan mode this turn.");
-                return;
-              }
-              const requestType: RequestType =
-                tool === "Bash"
-                  ? "command_execution_approval"
-                  : tool === "Edit" || tool === "Write" || tool === "NotebookEdit"
-                    ? "file_change_approval"
-                    : "dynamic_tool_call";
-              const detail =
-                typeof args.command === "string" && args.command.trim()
-                  ? args.command
-                  : typeof args.file_path === "string"
-                    ? `${tool}: ${args.file_path}`
-                    : `Allow Claude Code to use ${tool}?`;
-              active.approvals.set(id, { requestType, respond });
-              emit({
-                ...base(),
-                type: "request.opened",
-                requestId: RuntimeRequestId.make(id),
-                payload: { requestType, detail },
-              });
-            }
-          };
-          const play = Effect.gen(function* () {
-            yield* publish({ ...base(), type: "turn.started", payload: { model } });
-            const result = yield* Effect.tryPromise({
-              try: () =>
-                runClaudeProcess({
-                  ...options,
-                  cwd: state.cwd,
-                  signal: active.controller.signal,
-                  content,
-                  sessionId: cursor.claudeSessionId,
-                  onFrame,
-                  args: [
-                    ...(options.launchArgs ?? []),
-                    "--model",
-                    claudeCliModel(
-                      model,
-                      getProviderOptionStringSelectionValue(
-                        input.modelSelection?.options,
-                        "contextWindow",
-                      ),
-                    ),
-                    ...claudeEffortArgs(
-                      getProviderOptionStringSelectionValue(
-                        input.modelSelection?.options,
-                        "reasoningEffort",
-                      ),
-                    ),
-                    ...claudeSessionArgs(cursor, resume),
-                    "--include-partial-messages",
-                    "--permission-prompts",
-                    "host",
-                    "--permission-prompt-tool",
-                    "stdio",
-                    "--permission-mode",
-                    input.interactionMode === "plan"
-                      ? "plan"
-                      : state.session.runtimeMode === "full-access"
-                        ? "bypassPermissions"
-                        : state.session.runtimeMode === "auto-accept-edits"
-                          ? "acceptEdits"
-                          : "default",
-                    ...(state.session.workspaceContext === "none" ? CLAUDE_NO_WORKSPACE_ARGS : []),
-                  ],
-                }),
-              catch: (error) => (error instanceof Error ? error.message : String(error)),
-            }).pipe(Effect.result);
-            if (state.active !== active) return;
-            const frame = result._tag === "Success" ? result.success : undefined;
-            const error =
-              result._tag === "Failure"
-                ? result.failure
-                : frame?.session_id !== cursor.claudeSessionId && !claudeResultError(result.success)
-                  ? "Claude Code returned a different session ID; the conversation was not rebound."
-                  : claudeResultError(result.success);
-            if (!error && !segments.hasText && typeof frame?.result === "string")
-              delta(frame.result);
-            segments.close();
-            for (const [id, title] of toolItems) {
-              yield* publish({
-                ...base(),
-                type: "item.completed",
-                itemId: RuntimeItemId.make(id),
-                payload: {
-                  itemType: "dynamic_tool_call",
-                  status: error ? "failed" : "completed",
-                  title,
-                },
-              });
-            }
-            yield* finishTurn(state, active, error ? "failed" : "completed", error);
-          });
-          yield* play.pipe(Effect.forkIn(scope));
+          // A message sent while Claude is working steers the turn that is
+          // already running; it is queued on the same process, not a new turn.
+          const active =
+            state.active ?? beginTurn(state, model, input.interactionMode ?? undefined);
+          state.session = { ...state.session, resumeCursor: cursor };
           return { threadId, turnId: active.id, resumeCursor: cursor };
         }),
       interruptTurn: (threadId, turnId) =>
@@ -627,6 +782,9 @@ export const makeClaudeCodeAdapter = (
         Effect.gen(function* () {
           const state = sessions.get(threadId);
           if (state?.active) yield* interrupt(state, state.active);
+          // Also covers an idle session whose process is still alive, such as
+          // one the reaper stops after its inactivity threshold.
+          if (state) killProcess(state);
           sessions.delete(threadId);
         }),
       stopAll,

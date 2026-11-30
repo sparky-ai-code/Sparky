@@ -79,6 +79,55 @@ export function readClaudeCursor(value: unknown, threadId: ThreadId, cwd: string
   return { claudeSessionId: cursor.claudeSessionId, threadId, cwd };
 }
 
+/**
+ * Splits one Claude turn's assistant text into segments. Claude interleaves
+ * text with tool calls; each segment is its own `assistant_message` item and is
+ * completed when a tool call starts. Completing it is what makes the ingestion
+ * layer flush its buffered deltas. Without that, text after the first streamed
+ * token stays buffered until the whole turn ends, so the reply looks stuck at
+ * its first word while tools run.
+ */
+export function makeClaudeTextSegments(
+  turnKey: string,
+  sink: {
+    readonly started: (itemId: RuntimeItemId) => void;
+    readonly delta: (itemId: RuntimeItemId, value: string) => void;
+    readonly completed: (itemId: RuntimeItemId, text: string) => void;
+  },
+) {
+  let index = 0;
+  let current: { readonly itemId: RuntimeItemId; text: string } | undefined;
+  let hasText = false;
+  return {
+    delta(value: string) {
+      if (!value) return;
+      if (!current) {
+        current = {
+          itemId: RuntimeItemId.make(
+            `claude-assistant-${turnKey}${index === 0 ? "" : `-${index}`}`,
+          ),
+          text: "",
+        };
+        index += 1;
+        sink.started(current.itemId);
+      }
+      current.text += value;
+      hasText = true;
+      sink.delta(current.itemId, value);
+    },
+    /** Complete the open segment, if any. The next text starts a new item. */
+    close() {
+      if (!current) return;
+      const { itemId, text } = current;
+      current = undefined;
+      sink.completed(itemId, text);
+    },
+    get hasText() {
+      return hasText;
+    },
+  };
+}
+
 export function claudeSessionArgs(cursor: ClaudeCursor, resume: boolean): ReadonlyArray<string> {
   return [resume ? "--resume" : "--session-id", cursor.claudeSessionId];
 }
@@ -291,24 +340,36 @@ export const makeClaudeCodeAdapter = (
           const { threadId } = input;
           const emit = (event: ProviderRuntimeEvent) => Effect.runSync(publish(event));
           const base = () => stamp(threadId, active.id);
-          const itemId = RuntimeItemId.make(`claude-assistant-${active.id}`);
-          let text = "";
-          const delta = (value: string) => {
-            if (!value || state.active !== active) return;
-            if (!text)
+          const segments = makeClaudeTextSegments(active.id, {
+            started: (itemId) =>
               emit({
                 ...base(),
                 type: "item.started",
                 itemId,
                 payload: { itemType: "assistant_message", status: "inProgress" },
-              });
-            text += value;
-            emit({
-              ...base(),
-              type: "content.delta",
-              itemId,
-              payload: { streamKind: "assistant_text", delta: value },
-            });
+              }),
+            delta: (itemId, value) =>
+              emit({
+                ...base(),
+                type: "content.delta",
+                itemId,
+                payload: { streamKind: "assistant_text", delta: value },
+              }),
+            completed: (itemId, text) =>
+              emit({
+                ...base(),
+                type: "item.completed",
+                itemId,
+                payload: {
+                  itemType: "assistant_message",
+                  status: "completed",
+                  ...(text.trim() ? { detail: text } : {}),
+                },
+              }),
+          });
+          const delta = (value: string) => {
+            if (state.active !== active) return;
+            segments.delta(value);
           };
           const toolItems = new Map<string, string>();
           // Accumulate partial text per Claude API message. Its finalized assistant
@@ -319,6 +380,13 @@ export const makeClaudeCodeAdapter = (
             if (frame.type === "stream_event") {
               const event = asClaudeJson(frame.event);
               if (event?.type === "message_start") streamed = "";
+              // A tool call ends the text before it; complete that segment now so
+              // its text is shown while the tool runs.
+              if (
+                event?.type === "content_block_start" &&
+                asClaudeJson(event.content_block)?.type === "tool_use"
+              )
+                segments.close();
               const block = asClaudeJson(event?.delta);
               if (
                 event?.type === "content_block_delta" &&
@@ -332,30 +400,34 @@ export const makeClaudeCodeAdapter = (
               const message = asClaudeJson(frame.message);
               if (!Array.isArray(message?.content)) return;
               let messageText = "";
+              const toolBlocks: Array<{ readonly id: string; readonly name: string }> = [];
               for (const value of message.content) {
                 const block = asClaudeJson(value);
                 if (block?.type === "text" && typeof block.text === "string")
                   messageText += block.text;
                 if (
-                  block?.type !== "tool_use" ||
-                  typeof block.id !== "string" ||
-                  typeof block.name !== "string"
+                  block?.type === "tool_use" &&
+                  typeof block.id === "string" &&
+                  typeof block.name === "string"
                 )
-                  continue;
-                toolItems.set(block.id, block.name);
-                emit({
-                  ...base(),
-                  type: "item.started",
-                  itemId: RuntimeItemId.make(block.id),
-                  payload: {
-                    itemType: "dynamic_tool_call",
-                    status: "inProgress",
-                    title: block.name,
-                  },
-                });
+                  toolBlocks.push({ id: block.id, name: block.name });
               }
               if (messageText.startsWith(streamed)) delta(messageText.slice(streamed.length));
               streamed = "";
+              if (toolBlocks.length > 0) segments.close();
+              for (const { id, name } of toolBlocks) {
+                toolItems.set(id, name);
+                emit({
+                  ...base(),
+                  type: "item.started",
+                  itemId: RuntimeItemId.make(id),
+                  payload: {
+                    itemType: "dynamic_tool_call",
+                    status: "inProgress",
+                    title: name,
+                  },
+                });
+              }
             } else if (frame.type === "user") {
               const content = asClaudeJson(frame.message)?.content;
               if (!Array.isArray(content)) return;
@@ -505,18 +577,9 @@ export const makeClaudeCodeAdapter = (
                 : frame?.session_id !== cursor.claudeSessionId && !claudeResultError(result.success)
                   ? "Claude Code returned a different session ID; the conversation was not rebound."
                   : claudeResultError(result.success);
-            if (!error && !text && typeof frame?.result === "string") delta(frame.result);
-            if (text)
-              yield* publish({
-                ...base(),
-                type: "item.completed",
-                itemId,
-                payload: {
-                  itemType: "assistant_message",
-                  status: "completed",
-                  ...(text.trim() ? { detail: text } : {}),
-                },
-              });
+            if (!error && !segments.hasText && typeof frame?.result === "string")
+              delta(frame.result);
+            segments.close();
             for (const [id, title] of toolItems) {
               yield* publish({
                 ...base(),

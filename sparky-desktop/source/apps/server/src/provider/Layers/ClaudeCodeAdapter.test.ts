@@ -7,6 +7,7 @@ import {
   claudeCliModel,
   claudeEffortArgs,
   claudeSessionArgs,
+  makeClaudeTextSegments,
   readClaudeCursor,
 } from "./ClaudeCodeAdapter.ts";
 import { claudeResultError, parseClaudeLaunchArgs } from "./claudeCodeProcess.ts";
@@ -174,5 +175,56 @@ describe("claudeEffortArgs", () => {
   it("omits missing or unknown effort values", () => {
     expect(claudeEffortArgs(undefined)).toEqual([]);
     expect(claudeEffortArgs("ultra")).toEqual([]);
+  });
+});
+
+describe("makeClaudeTextSegments", () => {
+  const record = () => {
+    const log: string[] = [];
+    const segments = makeClaudeTextSegments("turn-1", {
+      started: (id) => log.push(`start ${id}`),
+      delta: (id, value) => log.push(`delta ${id} ${value}`),
+      completed: (id, text) => log.push(`done ${id} ${text}`),
+    });
+    return { log, segments };
+  };
+
+  it("completes the text before a tool call so its buffered deltas are flushed", () => {
+    const { log, segments } = record();
+    segments.delta("I");
+    segments.delta("'ll look");
+    segments.close();
+    expect(log).toEqual([
+      "start claude-assistant-turn-1",
+      "delta claude-assistant-turn-1 I",
+      "delta claude-assistant-turn-1 'll look",
+      "done claude-assistant-turn-1 I'll look",
+    ]);
+  });
+
+  it("starts a new item for text after a tool call", () => {
+    const { log, segments } = record();
+    segments.delta("First");
+    segments.close();
+    segments.delta("Second");
+    segments.close();
+    expect(log.filter((entry) => entry.startsWith("start "))).toEqual([
+      "start claude-assistant-turn-1",
+      "start claude-assistant-turn-1-1",
+    ]);
+    expect(log.at(-1)).toBe("done claude-assistant-turn-1-1 Second");
+  });
+
+  it("ignores empty deltas and closing with no open segment", () => {
+    const { log, segments } = record();
+    segments.delta("");
+    segments.close();
+    expect(log).toEqual([]);
+    expect(segments.hasText).toBe(false);
+    segments.delta("hi");
+    segments.close();
+    segments.close();
+    expect(segments.hasText).toBe(true);
+    expect(log.filter((entry) => entry.startsWith("done "))).toHaveLength(1);
   });
 });

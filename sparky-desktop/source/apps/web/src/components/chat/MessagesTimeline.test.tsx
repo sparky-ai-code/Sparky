@@ -445,6 +445,36 @@ describe("MessagesTimeline", () => {
     expect(resolveWorkEntryToolIconName("sparky_mcp_setup_server")).toBe("plug-zap");
   });
 
+  it("maps Claude Code tool names to specific icons and keeps the hammer for unknown tools", () => {
+    const names = [
+      "Bash",
+      "Read",
+      "Edit",
+      "Write",
+      "Grep",
+      "Glob",
+      "Task",
+      "TodoWrite",
+      "WebFetch",
+      "WebSearch",
+      "NotebookEdit",
+    ];
+    expect(names.map((name) => resolveWorkEntryToolIconName(name))).toEqual([
+      "terminal",
+      "file",
+      "file-pen-line",
+      "file-plus-2",
+      "search",
+      "folder-search",
+      "bot",
+      "list-checks",
+      "globe",
+      "search-web",
+      "file-pen-line",
+    ]);
+    expect(resolveWorkEntryToolIconName("SomeUnknownTool")).toBeUndefined();
+  });
+
   it("renders live file-change stats while the tool is running", () => {
     const markup = renderToStaticMarkup(
       <MessagesTimeline

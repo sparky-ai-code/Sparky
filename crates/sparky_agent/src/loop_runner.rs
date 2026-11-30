@@ -221,6 +221,8 @@ mod tests {
     struct IdleCompactionProvider {
         summary_calls: std::sync::atomic::AtomicUsize,
         turn_calls: std::sync::atomic::AtomicUsize,
+        /// Whether a turn request carried the idle summary, not just the call count.
+        turn_saw_summary: std::sync::atomic::AtomicBool,
     }
 
     struct BrowserToolProvider {
@@ -617,6 +619,10 @@ mod tests {
             }
             self.turn_calls
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if transcript.contains("Summary of earlier work.") {
+                self.turn_saw_summary
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
             Ok(Box::pin(stream::iter(vec![
                 AssistantMessageEvent::TextDelta("Next answer.".to_string()),
                 AssistantMessageEvent::Done { usage: None },
@@ -857,6 +863,7 @@ mod tests {
         let provider = Arc::new(IdleCompactionProvider {
             summary_calls: std::sync::atomic::AtomicUsize::new(0),
             turn_calls: std::sync::atomic::AtomicUsize::new(0),
+            turn_saw_summary: std::sync::atomic::AtomicBool::new(false),
         });
         let agent = AgentLoop::new(
             provider.clone(),
@@ -899,6 +906,12 @@ mod tests {
             "the next turn must reuse the idle summary instead of summarizing again"
         );
         assert_eq!(turns(), 1);
+        assert!(
+            provider
+                .turn_saw_summary
+                .load(std::sync::atomic::Ordering::SeqCst),
+            "the next provider request must carry the idle summary"
+        );
         assert!(session
             .build_context_messages()
             .iter()

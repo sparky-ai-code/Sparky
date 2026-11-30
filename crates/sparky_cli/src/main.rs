@@ -545,6 +545,16 @@ async fn run_persistent_json_stream(
             }
         };
         if request.idle_compaction {
+            if !request.prompt.trim().is_empty() {
+                // Refuse rather than drop the prompt: the caller must know this
+                // turn was not processed.
+                write_json_line(serde_json::json!({
+                    "type": "error",
+                    "message": "idleCompaction requests must not include a prompt; the turn was not processed.",
+                    "sessionId": session.session_id(),
+                }));
+                continue;
+            }
             let result = agent_loop
                 .precompact_session_when_idle(session)
                 .await

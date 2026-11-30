@@ -755,14 +755,15 @@ describe("Sparky session continuity", () => {
 // A stand-in for the Sparky runtime's persistent stream: it answers each idle
 // compaction request with the given frame, the way the Rust CLI does. Stdout is
 // routed into the pending turn exactly as runPersistentSparky wires it.
-function spawnFakeIdleRuntime(frame: Record<string, unknown>): PersistentSparkyProcess {
+// `frame: null` models a runtime that accepts the request and never answers.
+function spawnFakeIdleRuntime(frame: Record<string, unknown> | null): PersistentSparkyProcess {
   const script = [
     'const readline = require("node:readline");',
     `const frame = ${JSON.stringify(frame)};`,
     "const rl = readline.createInterface({ input: process.stdin });",
     'rl.on("line", (line) => {',
     "  const request = JSON.parse(line);",
-    '  if (request.idleCompaction) process.stdout.write(JSON.stringify(frame) + "\\n");',
+    '  if (request.idleCompaction && frame) process.stdout.write(JSON.stringify(frame) + "\\n");',
     "});",
   ].join("\n");
   const child = NodeChildProcess.spawn(process.execPath, ["-e", script], {
@@ -773,6 +774,15 @@ function spawnFakeIdleRuntime(frame: Record<string, unknown>): PersistentSparkyP
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
     processState.pending?.decoder.push(chunk);
+  });
+  // Mirrors runPersistentSparky: a child that exits fails the pending request.
+  child.once("close", () => {
+    processState.pending?.fail?.(new Error("Sparky exited during idle compaction."));
+  });
+  child.stdin.on("error", (error) => {
+    processState.pending?.fail?.(
+      new Error(`Unable to send the prompt to Sparky: ${error.message}`),
+    );
   });
   return processState;
 }
@@ -817,5 +827,59 @@ describe("idle Sparky compaction", () => {
     } finally {
       processState.child.kill();
     }
+  });
+
+  it("discards a runtime that accepts the request but never answers", async () => {
+    const processState = spawnFakeIdleRuntime(null);
+    let failures = 0;
+    try {
+      await expect(
+        requestIdleSparkyCompaction(
+          processState,
+          () => {
+            failures += 1;
+          },
+          100,
+        ),
+      ).rejects.toThrow("timed out");
+
+      expect(failures).toBe(1);
+      expect(processState.pending).toBeUndefined();
+    } finally {
+      processState.child.kill();
+    }
+  });
+
+  it("settles a request whose stdin write fails asynchronously", async () => {
+    const processState = spawnFakeIdleRuntime(null);
+    const stdin = processState.child.stdin;
+    if (!stdin) throw new Error("fake runtime must expose stdin");
+    stdin.destroy();
+    let failures = 0;
+    try {
+      await expect(
+        requestIdleSparkyCompaction(processState, () => {
+          failures += 1;
+        }),
+      ).rejects.toThrow();
+
+      expect(failures).toBe(1);
+      expect(processState.pending).toBeUndefined();
+    } finally {
+      processState.child.kill();
+    }
+  });
+
+  it("cancels an in-flight request when its process is killed, so a turn never waits on it", async () => {
+    const processState = spawnFakeIdleRuntime(null);
+    let failures = 0;
+    const pending = requestIdleSparkyCompaction(processState, () => {
+      failures += 1;
+    });
+    processState.child.kill();
+
+    await expect(pending).rejects.toThrow();
+    expect(failures).toBe(1);
+    expect(processState.pending).toBeUndefined();
   });
 });

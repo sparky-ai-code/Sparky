@@ -53,7 +53,7 @@ pub fn requires_tool_approval(mode: AccessMode, tool_name: &str) -> bool {
     if matches!(
         tool_name,
         "read" | "ls" | "grep" | "find" | "web_search" | "memory_search"
-            | "bash_monitor" | "update_plan" | "end_task" | "ask_user"
+            | "bash_monitor" | "update_plan" | "todo_write" | "end_task" | "ask_user"
     ) {
         return false;
     }

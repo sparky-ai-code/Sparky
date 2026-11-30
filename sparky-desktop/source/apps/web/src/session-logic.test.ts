@@ -383,6 +383,33 @@ describe("deriveActivePlanState", () => {
       steps: [{ step: "Write tests", status: "completed" }],
     });
   });
+
+  it("hides the plan when the latest todo list was wiped instead of reviving an older list", () => {
+    const activities: OrchestrationThreadActivity[] = [
+      makeActivity({
+        id: "todos-before-wipe",
+        createdAt: "2026-02-23T00:00:01.000Z",
+        kind: "turn.plan.updated",
+        summary: "Plan updated",
+        tone: "info",
+        turnId: "turn-1",
+        payload: {
+          plan: [{ step: "Run tests", status: "completed" }],
+        },
+      }),
+      makeActivity({
+        id: "todos-wiped",
+        createdAt: "2026-02-23T00:00:02.000Z",
+        kind: "turn.plan.updated",
+        summary: "Plan updated",
+        tone: "info",
+        turnId: "turn-2",
+        payload: { plan: [] },
+      }),
+    ];
+
+    expect(deriveActivePlanState(activities, TurnId.make("turn-2"))).toBeNull();
+  });
 });
 
 describe("findLatestProposedPlan", () => {

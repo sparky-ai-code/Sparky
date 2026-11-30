@@ -2598,7 +2598,7 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   ) {
     return "brain";
   }
-  if (toolName === "update_plan") return "list-checks";
+  if (toolName === "update_plan" || toolName === "todo_write") return "list-checks";
   if (toolName?.startsWith("preview_")) {
     if (toolName === "preview_click") return "mouse-pointer-click";
     if (toolName === "preview_type" || toolName === "preview_press") return "keyboard";

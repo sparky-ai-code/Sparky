@@ -530,6 +530,48 @@ function humanizeSparkyToolName(toolName: string): string {
     : "Tool";
 }
 
+export interface SparkyTodoPlanStep {
+  readonly step: string;
+  readonly status: "pending" | "inProgress" | "completed";
+}
+
+/**
+ * Converts a `todo_write` call into the runtime plan shape the web plan panel
+ * already renders. Returns undefined for malformed arguments; an empty list is
+ * valid and means the todo list was wiped.
+ */
+export function sparkyTodoPlan(
+  argumentsValue: unknown,
+): ReadonlyArray<SparkyTodoPlanStep> | undefined {
+  if (
+    argumentsValue === null ||
+    typeof argumentsValue !== "object" ||
+    Array.isArray(argumentsValue)
+  ) {
+    return undefined;
+  }
+  const todos = (argumentsValue as Record<string, unknown>).todos;
+  if (!Array.isArray(todos)) return undefined;
+  const steps: SparkyTodoPlanStep[] = [];
+  for (const todo of todos) {
+    if (todo === null || typeof todo !== "object") return undefined;
+    const record = todo as Record<string, unknown>;
+    const content = typeof record.content === "string" ? record.content.trim() : "";
+    if (content.length === 0) return undefined;
+    const status =
+      record.status === "pending"
+        ? "pending"
+        : record.status === "in_progress"
+          ? "inProgress"
+          : record.status === "completed"
+            ? "completed"
+            : undefined;
+    if (status === undefined) return undefined;
+    steps.push({ step: content, status });
+  }
+  return steps;
+}
+
 export function sparkyToolPresentation(
   toolName: string,
   argumentsValue: unknown,
@@ -582,6 +624,7 @@ export function sparkyToolPresentation(
     memory_update: "Update memory",
     read: "Read file",
     web_search: "Search the web",
+    todo_write: "Update todos",
     update_plan: "Update plan",
     write: "Write file",
     preview_status: "Get browser status",
@@ -1363,6 +1406,8 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
         sessions.get(threadId) !== state ||
         state.session.activeTurnId !== turnId;
       const toolPresentations = new Map<string, ReturnType<typeof sparkyToolPresentation>>();
+      // Pending todo_write plans, applied to the plan panel only when the call succeeds.
+      const todoPlans = new Map<string, ReadonlyArray<SparkyTodoPlanStep>>();
       return Effect.gen(function* () {
         if (isTurnCancelled()) return;
         yield* publish({
@@ -1639,6 +1684,10 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                   const toolItemId = RuntimeItemId.make(event.toolCallId);
                   const presentation = sparkyToolPresentation(event.toolName, event.arguments);
                   toolPresentations.set(event.toolCallId, presentation);
+                  if (event.toolName.trim().toLowerCase() === "todo_write") {
+                    const todoPlan = sparkyTodoPlan(event.arguments);
+                    if (todoPlan) todoPlans.set(event.toolCallId, todoPlan);
+                  }
                   const data = { ...presentation.data, toolCallId: event.toolCallId };
                   runEffectSync(
                     publish({
@@ -1661,6 +1710,8 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                     toolPresentations.get(event.toolCallId) ??
                     sparkyToolPresentation(event.toolName, {});
                   toolPresentations.delete(event.toolCallId);
+                  const todoPlan = todoPlans.get(event.toolCallId);
+                  todoPlans.delete(event.toolCallId);
                   runEffectSync(
                     publish({
                       type: "item.completed",
@@ -1681,6 +1732,17 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                       },
                     }),
                   );
+                  // Mirror the todo list into the plan panel. It is re-derived from the
+                  // latest call on every turn, so unfinished items survive turn boundaries.
+                  if (todoPlan && !event.isError) {
+                    runEffectSync(
+                      publish({
+                        type: "turn.plan.updated",
+                        ...stamp(threadId, turnId),
+                        payload: { plan: [...todoPlan] },
+                      }),
+                    );
+                  }
                 },
               },
             });

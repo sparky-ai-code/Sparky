@@ -24,6 +24,7 @@ import {
   readSparkySessionBinding,
   resolveSparkySessionId,
   sparkyToolPresentation,
+  sparkyTodoPlan,
   isHiddenSparkyControlTool,
   sparkyChildEnvironment,
   writeSparkySessionBinding,
@@ -411,6 +412,36 @@ describe("sparkyToolPresentation", () => {
       itemType: "dynamic_tool_call",
       title: "Update plan",
     });
+    expect(sparkyToolPresentation("todo_write", {})).toMatchObject({
+      itemType: "dynamic_tool_call",
+      title: "Update todos",
+    });
+  });
+});
+
+describe("sparkyTodoPlan", () => {
+  it("maps todo_write items onto runtime plan steps", () => {
+    expect(
+      sparkyTodoPlan({
+        todos: [
+          { content: "  Read the parser  ", status: "completed" },
+          { content: "Edit the parser", status: "in_progress" },
+          { content: "Run tests", status: "pending" },
+        ],
+      }),
+    ).toEqual([
+      { step: "Read the parser", status: "completed" },
+      { step: "Edit the parser", status: "inProgress" },
+      { step: "Run tests", status: "pending" },
+    ]);
+  });
+
+  it("treats an empty list as a wipe and rejects malformed input", () => {
+    expect(sparkyTodoPlan({ todos: [] })).toEqual([]);
+    expect(sparkyTodoPlan({})).toBeUndefined();
+    expect(sparkyTodoPlan(null)).toBeUndefined();
+    expect(sparkyTodoPlan({ todos: [{ content: " ", status: "pending" }] })).toBeUndefined();
+    expect(sparkyTodoPlan({ todos: [{ content: "Ship", status: "done" }] })).toBeUndefined();
   });
 });
 

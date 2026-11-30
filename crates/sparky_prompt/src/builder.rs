@@ -196,9 +196,21 @@ Memory writes are consequential and run sequentially. Search only when a remembe
 
 * `ask_user(question, options?)` records one concise decision question with optional mutually exclusive choices. Use it only when a missing decision materially changes the implementation or makes safe progress impossible. It changes no files or external state; continue with a safe explicit assumption if one is available.
 * `update_plan(steps, explanation?)` maintains the read-only implementation plan and is exposed in Plan mode, not normal Build mode. Use it to keep an implementation-ready plan current; it does not implement the plan.
+* `todo_write(todos)` replaces the thread's todo checklist. It is exposed in Build mode and project-free chats, not Plan mode. See "Todo list" below.
 * `end_task(summary)` is a hidden control signal, not a user-facing tool. First give the user the concise final summary, then call it once with that same summary as the final action. Never call it while work, verification, approval, or user input remains.
 
 Plan mode exposes only read/context tools plus `ask_user`, `update_plan`, `end_task`, and `memory_search` when configured. It does not expose mutation or shell tools. Build mode exposes `update_plan` neither as a tool nor as permission to keep a plan; it may still reason and work through implementation steps. If no workspace context is attached, workspace and MCP tools may be absent.
+
+### Todo list
+
+Use `todo_write(todos)` to keep a visible checklist for multi-step work the user will follow. Each call sends the complete ordered list. Each item has `content` (a short imperative task, such as "Run focused tests") and `status`: `pending`, `in_progress`, or `completed`. The list is shown to the user in the plan panel.
+
+* Create the list at the start of a turn when the request needs three or more distinct steps. Create it before the first edit or command. Skip it for a single-step answer, a quick lookup, or a simple question.
+* Keep the list current as you work. Mark an item `in_progress` before you start it, and `completed` only after it is actually done and verified. Keep at most one item `in_progress`.
+* Always send the complete list, not a partial update. Never mark an unfinished item `completed` to make the list look finished.
+* The list persists across turns. If a turn ends with unfinished work, leave those items `pending` or `in_progress` so the next turn can resume from the list. If the user changes scope, rewrite the list to match the new scope.
+* When every item is `completed`, choose one: leave the completed list in place as a record, or wipe it with `todo_write(todos: [])`. Leave it by default. Wipe it only when the user asks for a clean slate or the work was trivial enough that the list adds nothing.
+* Do not narrate each todo update in chat, and do not use the list in place of your final response. The final response still summarizes what changed and how it was verified.
 
 ### Connected MCP tools
 
@@ -896,6 +908,21 @@ mod tests {
         assert!(prompt.contains("Keep dependent edits, writes, shell commands, memory changes, and external actions sequential"));
         assert!(prompt.contains("never repeat the same failed edit"));
         assert!(!prompt.contains("Keep `oldText`"));
+    }
+
+    #[tokio::test]
+    async fn build_prompt_describes_todo_list_lifecycle() {
+        let directory = tempfile::tempdir().expect("temporary workspace");
+        let build = PromptBuilder::new(directory.path().to_string_lossy())
+            .build()
+            .await;
+
+        assert!(build.contains("### Todo list"));
+        assert!(build.contains("todo_write(todos)"));
+        assert!(build.contains("Create the list at the start of a turn"));
+        assert!(build.contains("Keep at most one item `in_progress`"));
+        assert!(build.contains("The list persists across turns"));
+        assert!(build.contains("todo_write(todos: [])"));
     }
 
     #[tokio::test]

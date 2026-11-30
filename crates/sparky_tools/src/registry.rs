@@ -6,6 +6,7 @@ use crate::ls::LsTool;
 use crate::memory::{MemoryTool, SharedMemoryStore, MEMORY_SEARCH_TOOL_NAME};
 use crate::plan::{AskUserTool, EndTaskTool, UpdatePlanTool, END_TASK_TOOL_NAME};
 use crate::read::ReadTool;
+use crate::todo::TodoWriteTool;
 use crate::tool::Tool;
 use crate::web_search::WebSearchTool;
 use crate::write::WriteTool;
@@ -57,6 +58,7 @@ impl ToolRegistry {
         reg.register_builtin(Arc::new(WebSearchTool));
         reg.register_builtin(Arc::new(AskUserTool));
         reg.register_builtin(Arc::new(UpdatePlanTool));
+        reg.register_builtin(Arc::new(TodoWriteTool));
         reg.register_builtin(Arc::new(EndTaskTool));
         reg
     }
@@ -75,6 +77,7 @@ impl ToolRegistry {
         reg.register_builtin(Arc::new(FindTool));
         reg.register_builtin(Arc::new(AskUserTool));
         reg.register_builtin(Arc::new(UpdatePlanTool));
+        reg.register_builtin(Arc::new(TodoWriteTool));
         reg.register_builtin(Arc::new(EndTaskTool));
         reg
     }
@@ -189,7 +192,13 @@ mod tests {
                 "unexpected project tool: {name}"
             );
         }
-        for name in ["web_search", "ask_user", "update_plan", END_TASK_TOOL_NAME] {
+        for name in [
+            "web_search",
+            "ask_user",
+            "update_plan",
+            crate::todo::TODO_WRITE_TOOL_NAME,
+            END_TASK_TOOL_NAME,
+        ] {
             assert!(
                 registry.get(name).is_some(),
                 "missing project-free tool: {name}"
@@ -237,6 +246,22 @@ mod tests {
         assert!(registry.get("update_plan").is_some());
         assert!(registry.get_for_mode("update_plan", false).is_none());
         assert!(registry.get_for_mode("bash_monitor", false).is_some());
+    }
+
+    #[test]
+    fn todo_write_is_available_in_build_mode_but_not_plan_mode() {
+        let registry = ToolRegistry::new();
+
+        assert!(registry.get_for_mode(crate::todo::TODO_WRITE_TOOL_NAME, false).is_some());
+        assert!(registry.get_for_mode(crate::todo::TODO_WRITE_TOOL_NAME, true).is_none());
+        assert!(registry
+            .get_schemas_for_mode(false)
+            .iter()
+            .any(|schema| schema.name == crate::todo::TODO_WRITE_TOOL_NAME));
+        assert!(!registry
+            .get_schemas_for_mode(true)
+            .iter()
+            .any(|schema| schema.name == crate::todo::TODO_WRITE_TOOL_NAME));
     }
 
     #[tokio::test]

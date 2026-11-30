@@ -9,6 +9,7 @@ mod path_guard;
 pub mod plan;
 pub mod read;
 pub mod registry;
+pub mod todo;
 pub mod tool;
 pub mod web_search;
 pub mod write;
@@ -26,6 +27,7 @@ pub use memory::{
 pub use plan::{AskUserTool, EndTaskTool, UpdatePlanTool, END_TASK_TOOL_NAME};
 pub use read::ReadTool;
 pub use registry::{is_hidden_control_tool, ToolRegistry};
+pub use todo::{TodoWriteTool, TODO_WRITE_TOOL_NAME};
 pub use tool::{Tool, ToolExecutionMode, ToolExecutionResult};
 pub use web_search::WebSearchTool;
 pub use write::WriteTool;

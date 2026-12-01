@@ -46,7 +46,7 @@ function CustomUiSettingsSection() {
         title="Custom CSS and JavaScript"
         description={
           hasCustomUi
-            ? `Sparky's interface is customized (revision ${ui.revision}). If the screen breaks, restart Sparky with SPARKY_DISABLE_CUSTOM_UI=1 to start without customization.`
+            ? `Sparky's interface is customized (revision ${ui.revision}). If the screen breaks, press Ctrl+Alt+Shift+U to turn safe mode on or off. Safe mode hides all custom CSS and JavaScript without changing what is saved.`
             : "Sparky's interface uses its default look. Ask Sparky in chat to change it."
         }
         className="py-2.5"

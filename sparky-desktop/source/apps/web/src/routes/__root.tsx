@@ -100,6 +100,7 @@ function RootRouteView() {
     return (
       <>
         <DocumentTitleSync />
+        <CustomUiHost />
         <Outlet />
       </>
     );

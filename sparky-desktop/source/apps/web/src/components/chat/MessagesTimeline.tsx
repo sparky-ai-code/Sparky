@@ -69,7 +69,7 @@ import {
   RotateCcwIcon,
   SendIcon,
   UnplugIcon,
-  WandSparklesIcon,
+  PencilRulerIcon,
   PlayCircleIcon,
   SearchIcon,
   SquarePenIcon,
@@ -2036,7 +2036,7 @@ type WorkEntryIconName =
   | "unplug"
   | "send"
   | "paintbrush"
-  | "wand-sparkles"
+  | "pencil-ruler"
   | "rotate-ccw"
   | "mouse-pointer-click"
   | "pause-circle"
@@ -2166,8 +2166,8 @@ function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; classN
       return <SendIcon className={className} aria-hidden />;
     case "paintbrush":
       return <PaintbrushIcon className={className} aria-hidden />;
-    case "wand-sparkles":
-      return <WandSparklesIcon className={className} aria-hidden />;
+    case "pencil-ruler":
+      return <PencilRulerIcon className={className} aria-hidden />;
     case "rotate-ccw":
       return <RotateCcwIcon className={className} aria-hidden />;
     case "mouse-pointer-click":
@@ -2546,7 +2546,7 @@ export function resolveWorkEntryToolIconName(
     case "sparky_ui_get":
       return "paintbrush";
     case "sparky_ui_update":
-      return "wand-sparkles";
+      return "pencil-ruler";
     case "sparky_ui_restore":
       return "rotate-ccw";
     case "ls":

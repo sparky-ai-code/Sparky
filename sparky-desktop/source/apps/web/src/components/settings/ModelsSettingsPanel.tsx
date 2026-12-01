@@ -614,7 +614,7 @@ export function ModelsSettingsPanel() {
                                 {!codexAuth?.authenticated ? (
                                   <button
                                     type="button"
-                                    className="ml-2 underline underline-offset-2"
+                                    className="ms-2 underline underline-offset-2"
                                     disabled={codexAuthBusy}
                                     onClick={() => void updateCodexAuthentication("browser")}
                                   >

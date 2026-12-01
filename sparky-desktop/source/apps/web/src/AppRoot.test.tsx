@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { AccountAuthProvider } from "./account/AccountAuthProvider";
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
+import { LanguageDocumentSync } from "./components/LanguageDocumentSync";
 import { PluginAuthorizationCardHost } from "./components/plugins/PluginAuthorizationCardHost";
 import { PreviewAutomationHosts } from "./components/preview/PreviewAutomationHosts";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
@@ -26,7 +27,10 @@ describe("AppRoot", () => {
       ? Children.toArray(accountRoot.props.children)
       : [];
     expect(accountChildren).toHaveLength(3);
-    expect(isValidElement(accountChildren[0])).toBe(true);
+    // The language sync sits beside the router so <html lang/dir> follows the saved language.
+    expect(isValidElement(accountChildren[0]) && accountChildren[0].type).toBe(
+      LanguageDocumentSync,
+    );
     expect(isValidElement(accountChildren[1]) && accountChildren[1].type).toBe(RouterProvider);
     expect(isValidElement(accountChildren[2]) && accountChildren[2].type).toBe(
       PluginAuthorizationCardHost,

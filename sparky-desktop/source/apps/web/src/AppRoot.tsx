@@ -1,25 +1,12 @@
 import { RouterProvider } from "@tanstack/react-router";
-import { useEffect } from "react";
 
-import { useClientSettings } from "./hooks/useSettings";
-import { getLanguageDirection } from "./language";
 import { AccountAuthProvider } from "./account/AccountAuthProvider";
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
+import { LanguageDocumentSync } from "./components/LanguageDocumentSync";
 import { PluginAuthorizationCardHost } from "./components/plugins/PluginAuthorizationCardHost";
 import { PreviewAutomationHosts } from "./components/preview/PreviewAutomationHosts";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
-
-function LanguageDocumentSync() {
-  const language = useClientSettings((settings) => settings.language);
-
-  useEffect(() => {
-    document.documentElement.lang = language;
-    document.documentElement.dir = getLanguageDirection(language);
-  }, [language]);
-
-  return null;
-}
 
 /**
  * Owns renderer-wide providers. The Electron browser host intentionally sits

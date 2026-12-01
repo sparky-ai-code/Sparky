@@ -20,6 +20,7 @@ import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
 import { translate } from "../../language";
 import { McpIcon } from "./McpIcon";
+import { matchesSettingsNavSearch } from "./settingsNavSearch";
 import {
   SidebarContent,
   SidebarFooter,
@@ -98,7 +99,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const filteredItems = SETTINGS_NAV_ITEMS.filter(
     (item) =>
       (isElectron || item.to !== "/settings/computer-use") &&
-      t(item.label).toLowerCase().includes(search.trim().toLowerCase()),
+      matchesSettingsNavSearch(item.label, search, language),
   );
   const handleSectionClick = useCallback(
     (to: SettingsSectionPath) => {
@@ -155,8 +156,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         isActive={isActive}
                         className={
                           isActive
-                            ? "gap-2.5 px-2.5 py-2 text-left text-[13px] font-medium text-foreground"
-                            : "gap-2.5 px-2.5 py-2 text-left text-[13px] text-muted-foreground/70 hover:text-foreground/80"
+                            ? "gap-2.5 px-2.5 py-2 text-start text-[13px] font-medium text-foreground"
+                            : "gap-2.5 px-2.5 py-2 text-start text-[13px] text-muted-foreground/70 hover:text-foreground/80"
                         }
                         onClick={() => handleSectionClick(item.to)}
                       >
@@ -177,7 +178,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           );
         })}
         {filteredItems.length === 0 ? (
-          <p className="px-5 py-4 text-xs text-muted-foreground">{t("No settings sections found.")}</p>
+          <p className="px-5 py-4 text-xs text-muted-foreground">
+            {t("No settings sections found.")}
+          </p>
         ) : null}
       </SidebarContent>
 

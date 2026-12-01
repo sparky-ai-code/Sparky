@@ -30,10 +30,6 @@ export interface McpSessionRegistryShape {
   ) => Effect.Effect<McpInvocationContext.McpInvocationScope | undefined>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId, authSessionId?: AuthSessionId) => Effect.Effect<void>;
-  readonly setPluginSession: (
-    authSessionId: AuthSessionId,
-    token: string | null,
-  ) => Effect.Effect<boolean>;
   readonly revokeAll: Effect.Effect<void>;
 }
 
@@ -50,7 +46,6 @@ interface CredentialRecord {
 
 interface RegistryState {
   readonly records: ReadonlyMap<string, CredentialRecord>;
-  readonly pluginSessions: ReadonlyMap<AuthSessionId, string>;
 }
 
 export interface McpSessionRegistryOptions {
@@ -61,7 +56,6 @@ export interface McpSessionRegistryOptions {
 
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1_000;
 const DEFAULT_MAXIMUM_LIFETIME_MS = 8 * 60 * 60 * 1_000;
-const PLUGIN_SESSION_TOKEN_PATTERN = /^[A-Za-z0-9._~-]{20,4096}$/u;
 
 const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -88,7 +82,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const httpServer = yield* HttpServer.HttpServer;
   const state = yield* SynchronizedRef.make<RegistryState>({
     records: new Map(),
-    pluginSessions: new Map(),
   });
   const currentTimeMillis = options.now ? Effect.sync(options.now) : Clock.currentTimeMillis;
   const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
@@ -117,11 +110,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     function* (request) {
       const issuedAt = yield* currentTimeMillis;
       const authSessionId = yield* currentAuthSessionId;
-      const pluginSessionToken = authSessionId
-        ? yield* SynchronizedRef.get(state).pipe(
-            Effect.map(({ pluginSessions }) => pluginSessions.get(authSessionId)),
-          )
-        : undefined;
       const providerSessionId = yield* crypto.randomUUIDv4.pipe(Effect.orDie);
       const rawToken = yield* crypto.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
       const tokenHash = yield* hashToken(rawToken);
@@ -134,14 +122,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         providerSessionId,
         providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
         capabilities: new Set(["preview"]),
-        ...(pluginSessionToken ? { pluginSessionToken } : {}),
         issuedAt,
         expiresAt,
       };
-      yield* SynchronizedRef.update(state, ({ records, pluginSessions }) => {
+      yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(pruneExpired(records, issuedAt));
         next.set(tokenHash, { tokenHash, scope, lastUsedAt: issuedAt });
-        return { records: next, pluginSessions };
+        return { records: next };
       });
       return {
         config: {
@@ -152,7 +139,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerInstanceId: scope.providerInstanceId,
           endpoint,
           authorizationHeader: `Bearer ${rawToken}`,
-          ...(pluginSessionToken ? { pluginSessionToken } : {}),
         },
         expiresAt,
       };
@@ -164,21 +150,20 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       if (rawToken.length === 0) return undefined;
       const tokenHash = yield* hashToken(rawToken);
       const timestamp = yield* currentTimeMillis;
-      return yield* SynchronizedRef.modify(state, ({ records, pluginSessions }) => {
+      return yield* SynchronizedRef.modify(state, ({ records }) => {
         const current = pruneExpired(records, timestamp);
         const record = current.get(tokenHash);
-        if (!record) return [undefined, { records: current, pluginSessions }] as const;
+        if (!record) return [undefined, { records: current }] as const;
         const next = new Map(current);
         next.set(tokenHash, { ...record, lastUsedAt: timestamp });
-        return [record.scope, { records: next, pluginSessions }] as const;
+        return [record.scope, { records: next }] as const;
       });
     },
   );
 
   const revokeWhere = (predicate: (record: CredentialRecord) => boolean) =>
-    SynchronizedRef.update(state, ({ records, pluginSessions }) => ({
+    SynchronizedRef.update(state, ({ records }) => ({
       records: new Map(Array.from(records).filter(([, record]) => !predicate(record))),
-      pluginSessions,
     }));
 
   return McpSessionRegistry.of({
@@ -196,34 +181,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           (authSessionId === undefined || record.scope.authSessionId === authSessionId),
       );
     }),
-    setPluginSession: Effect.fn("McpSessionRegistry.setPluginSession")(
-      function* (authSessionId, token) {
-        const normalized = token?.trim() ?? "";
-        if (normalized && !PLUGIN_SESSION_TOKEN_PATTERN.test(normalized)) {
-          return false;
-        }
-        yield* SynchronizedRef.update(state, ({ records, pluginSessions }) => {
-          const next = new Map(pluginSessions);
-          if (normalized) next.set(authSessionId, normalized);
-          else next.delete(authSessionId);
-          const nextRecords = normalized
-            ? records
-            : new Map(
-                Array.from(records).filter(
-                  ([, record]) => record.scope.authSessionId !== authSessionId,
-                ),
-              );
-          return { records: nextRecords, pluginSessions: next };
-        });
-        if (!normalized) {
-          yield* Effect.sync(() =>
-            McpProviderSession.clearMcpProviderSessionsForAuthSession(authSessionId),
-          );
-        }
-        return normalized.length > 0;
-      },
-    ),
-    revokeAll: SynchronizedRef.set(state, { records: new Map(), pluginSessions: new Map() }),
+    revokeAll: SynchronizedRef.set(state, { records: new Map() }),
   });
 });
 
@@ -283,14 +241,6 @@ export const revokeActiveMcpThread = (
 
 export const revokeAllActiveMcpCredentials = (): Effect.Effect<void> =>
   activeMcpSessionRegistry ? activeMcpSessionRegistry.revokeAll : Effect.void;
-
-export const setActivePluginSession = (
-  authSessionId: AuthSessionId,
-  token: string | null,
-): Effect.Effect<boolean> =>
-  activeMcpSessionRegistry
-    ? activeMcpSessionRegistry.setPluginSession(authSessionId, token)
-    : Effect.succeed(false);
 
 /** Exposed for tests. */
 export const __testing = {

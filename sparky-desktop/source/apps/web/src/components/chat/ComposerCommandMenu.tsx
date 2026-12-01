@@ -10,8 +10,6 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
 import { formatProviderSkillInstallSource } from "~/providerSkillPresentation";
 import { cn } from "~/lib/utils";
-import { PluginLogo } from "../plugins/PluginLogo";
-import { searchPlugins, type PluginDefinition } from "../plugins/pluginCatalog";
 import {
   Command,
   CommandGroup,
@@ -137,14 +135,12 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   resolvedTheme: "light" | "dark";
   isLoading: boolean;
   triggerKind: ComposerTriggerKind | null;
-  pluginQuery: string;
   showWorkspaceFiles?: boolean;
   groupSlashCommandSections?: boolean;
   emptyStateText?: string;
   activeItemId: string | null;
   onHighlightedItemChange: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
-  onPluginSelect: (plugin: PluginDefinition) => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [pathMenuDismissed, setPathMenuDismissed] = useState(false);
@@ -160,7 +156,6 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       ),
     [props.items],
   );
-  const pluginItems = useMemo(() => searchPlugins(props.pluginQuery), [props.pluginQuery]);
   const pathPicker = props.triggerKind === "path";
 
   useEffect(() => {
@@ -276,37 +271,6 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                 </span>
               </button>
             </CommandGroup>
-
-            {pluginItems.length > 0 ? (
-              <>
-                <CommandSeparator className="mx-2 my-1.5 w-auto bg-border/60" />
-                <CommandGroup>
-                  <CommandGroupLabel className="px-3 pb-1 pt-1.5 text-[12px] font-medium tracking-normal text-muted-foreground/70">
-                    Plugins
-                  </CommandGroupLabel>
-                  <div className="space-y-0.5 px-1">
-                    {pluginItems.map((plugin) => (
-                      <CommandItem
-                        key={plugin.id}
-                        value={`plugin:${plugin.id}`}
-                        title={plugin.name}
-                        className="flex h-9 min-w-0 cursor-pointer items-center gap-2 rounded-xl px-2.5 text-left text-[13px] text-foreground transition-colors hover:bg-accent/70 hover:text-inherit data-highlighted:bg-accent/70 data-highlighted:text-inherit"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => props.onPluginSelect(plugin)}
-                      >
-                        <PluginLogo pluginId={plugin.id} className="size-4" />
-                        <span className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="shrink-0 font-medium">{plugin.name}</span>
-                          <span className="min-w-0 truncate text-[12px] text-muted-foreground/70">
-                            {plugin.description}
-                          </span>
-                        </span>
-                      </CommandItem>
-                    ))}
-                  </div>
-                </CommandGroup>
-              </>
-            ) : null}
 
             {showWorkspaceFiles ? (
               <>

@@ -10,7 +10,6 @@ import {
   KeyboardIcon,
   LanguagesIcon,
   MousePointer2Icon,
-  PlugZapIcon,
   SearchIcon,
   Settings2Icon,
 } from "lucide-react";
@@ -41,7 +40,6 @@ export type SettingsSectionPath =
   | "/settings/keybindings"
   | "/settings/language"
   | "/settings/models"
-  | "/settings/plugins"
   | "/settings/mcp"
   | "/settings/memory"
   | "/settings/analytics"
@@ -73,7 +71,6 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
     icon: PaletteIcon,
   },
   { label: "Models", section: "AI & tools", to: "/settings/models", icon: BoxesIcon },
-  { label: "Plugins", section: "AI & tools", to: "/settings/plugins", icon: PlugZapIcon },
   { label: "MCP", section: "AI & tools", to: "/settings/mcp", icon: McpIcon },
   { label: "Memory", section: "AI & tools", to: "/settings/memory", icon: BrainIcon },
   {

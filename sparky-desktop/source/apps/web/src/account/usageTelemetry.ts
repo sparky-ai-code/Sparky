@@ -1,6 +1,6 @@
 import type { OrchestrationThread } from "@sparky/contracts";
 
-import { recordPluginAnalyticsEvent } from "../components/plugins/pluginApi";
+import { recordAccountAnalyticsEvent } from "./accountWorkerSession";
 import { recordAccountUsageEvent } from "./accountApi";
 import { recordModelAnalyticsEvent } from "./modelAnalytics";
 
@@ -119,24 +119,24 @@ export async function recordCompletedTurnUsage(input: {
   recordModelAnalyticsEvent(event);
 
   const analyticsEvents = [
-    recordPluginAnalyticsEvent({
+    recordAccountAnalyticsEvent({
       type: "prompt",
       eventId: `prompt:${threadId}:${turnId}`,
     }),
-    recordPluginAnalyticsEvent({
+    recordAccountAnalyticsEvent({
       type: "model_call",
       eventId: `model-call:${threadId}:${turnId}`,
       model,
       provider: providerInstanceId,
     }),
-    recordPluginAnalyticsEvent({
+    recordAccountAnalyticsEvent({
       type: "agent_call",
       eventId: `agent-call:${threadId}:${turnId}`,
       model,
       provider: providerInstanceId,
     }),
     ...Array.from({ length: modelRequestCountForTurn(input.thread, turnId) }, (_, index) =>
-      recordPluginAnalyticsEvent({
+      recordAccountAnalyticsEvent({
         type: "model_request",
         eventId: `model-request:${threadId}:${turnId}:${index}`,
         model,

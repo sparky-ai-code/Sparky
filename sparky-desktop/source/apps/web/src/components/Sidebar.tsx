@@ -218,10 +218,7 @@ import {
   ThreadStatusPill,
 } from "./Sidebar.logic";
 import { sortThreads } from "../lib/threadSort";
-import {
-  SidebarArm64IntelBuildWarning,
-  SidebarUpdatePill,
-} from "./sidebar/SidebarUpdatePill";
+import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
@@ -729,22 +726,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     },
     [attemptArchiveThread, clearConfirmingArchive, threadRef],
   );
-  const handleArchiveFromMenu = useCallback((event: React.MouseEvent) => {
-    // MenuPopup is portaled, but React events still bubble through the row's
-    // component tree. Keep this action from triggering the row navigation.
-    event.stopPropagation();
-    if (isThreadRunning) return;
-    if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
-      return;
-    }
-    void attemptArchiveThread(threadRef);
-  }, [
-    appSettingsConfirmThreadArchive,
-    attemptArchiveThread,
-    isThreadRunning,
-    thread.title,
-    threadRef,
-  ]);
+  const handleArchiveFromMenu = useCallback(
+    (event: React.MouseEvent) => {
+      // MenuPopup is portaled, but React events still bubble through the row's
+      // component tree. Keep this action from triggering the row navigation.
+      event.stopPropagation();
+      if (isThreadRunning) return;
+      if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
+        return;
+      }
+      void attemptArchiveThread(threadRef);
+    },
+    [
+      appSettingsConfirmThreadArchive,
+      attemptArchiveThread,
+      isThreadRunning,
+      thread.title,
+      threadRef,
+    ],
+  );
   const handleMenuTriggerClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
   }, []);
@@ -3566,7 +3566,7 @@ interface SidebarIconActionsProps {
 }
 
 // Icon-only actions for the "focused" layout. They sit in the footer beside
-// Settings; Pull requests and Plugins portal in just before Schedule.
+// Settings; Pull requests portals in just before Schedule.
 const SidebarIconActions = memo(function SidebarIconActions(props: SidebarIconActionsProps) {
   const { isSchedulesActive, commandPaletteShortcutLabel, onSchedulesClick } = props;
 
@@ -3703,7 +3703,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
     <SidebarContent className="gap-0">
       <SidebarGroup className="px-2 pt-2 pb-1">
         {/* New chat looks the same in both layouts. Schedule and Search move to the
-            footer in Focused; the Pull requests and Plugins entries portal in above
+            footer in Focused; the Pull requests entry portals in above
             Schedule in both layouts. */}
         <SidebarMenu>
           <SidebarMenuItem>

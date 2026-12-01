@@ -77,11 +77,6 @@ import { type ComposerPromptEditorHandle, ComposerPromptEditor } from "../Compos
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { ComposerAddMenu } from "./ComposerAddMenu";
 import { type ComposerCommandItem, ComposerCommandMenu } from "./ComposerCommandMenu";
-import {
-  searchPlugins,
-  serializePluginToken,
-  type PluginDefinition,
-} from "../plugins/pluginCatalog";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
@@ -184,9 +179,6 @@ const extendReplacementRangeForTrailingSpace = (
   }
   return text[rangeEnd] === " " ? rangeEnd + 1 : rangeEnd;
 };
-
-const pluginQueryTrailingPunctuation = (query: string): string =>
-  query.match(/[.,!?;:)\]}]+$/u)?.[0] ?? "";
 
 const syncTerminalContextsByIds = (
   contexts: ReadonlyArray<TerminalContextDraft>,
@@ -1580,33 +1572,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [applyPromptReplacement, handleInteractionModeChange, resolveActiveComposerTrigger],
   );
 
-  const onSelectComposerPlugin = useCallback(
-    (plugin: PluginDefinition) => {
-      if (composerSelectLockRef.current) return;
-      composerSelectLockRef.current = true;
-      window.requestAnimationFrame(() => {
-        composerSelectLockRef.current = false;
-      });
-
-      const { snapshot, trigger } = resolveActiveComposerTrigger();
-      if (!trigger) return;
-      const replacement = `${serializePluginToken(plugin.id)}${pluginQueryTrailingPunctuation(trigger.query)} `;
-      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
-        snapshot.value,
-        trigger.rangeEnd,
-        replacement,
-      );
-      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
-        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
-      });
-      if (applied) {
-        setComposerHighlightedItemId(null);
-        setComposerTrigger(null);
-      }
-    },
-    [applyPromptReplacement, resolveActiveComposerTrigger],
-  );
-
   const onComposerMenuItemHighlighted = useCallback(
     (itemId: string | null) => {
       setComposerHighlightedItemId(itemId);
@@ -1705,14 +1670,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     const { trigger } = resolveActiveComposerTrigger();
     const menuIsActive = composerMenuOpenRef.current || trigger !== null;
-    const bestPlugin =
-      trigger?.kind === "path" && trigger.query.trim().length > 0
-        ? searchPlugins(trigger.query)[0]
-        : undefined;
-    if ((key === "Enter" || key === "Tab") && bestPlugin) {
-      onSelectComposerPlugin(bestPlugin);
-      return true;
-    }
     if (menuIsActive) {
       const currentItems = composerMenuItemsRef.current;
       const selectedItem = activeComposerMenuItemRef.current ?? currentItems[0];
@@ -2221,7 +2178,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   resolvedTheme={resolvedTheme}
                   isLoading={isComposerMenuLoading}
                   triggerKind={composerTriggerKind}
-                  pluginQuery={pathTriggerQuery}
                   showWorkspaceFiles={showWorkspaceFiles}
                   groupSlashCommandSections={
                     activeComposerTrigger?.kind === "slash-command" &&
@@ -2231,7 +2187,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   activeItemId={activeComposerMenuItem?.id ?? null}
                   onHighlightedItemChange={onComposerMenuItemHighlighted}
                   onSelect={onSelectComposerItem}
-                  onPluginSelect={onSelectComposerPlugin}
                 />
               </div>
             )}

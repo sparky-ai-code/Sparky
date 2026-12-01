@@ -5,37 +5,8 @@ import {
   splitPromptIntoComposerSegments,
 } from "./composer-editor-mentions";
 import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext";
-import { replacePluginTokensWithNames, searchPlugins } from "./components/plugins/pluginCatalog";
 
 describe("splitPromptIntoComposerSegments", () => {
-  it("splits plugin tokens into plugin segments", () => {
-    expect(splitPromptIntoComposerSegments("Use @plugin:github please")).toEqual([
-      { type: "text", text: "Use " },
-      { type: "plugin", pluginId: "github" },
-      { type: "text", text: " please" },
-    ]);
-  });
-
-  it("keeps unknown plugin tokens as file mentions", () => {
-    expect(splitPromptIntoComposerSegments("Use @plugin:unknown please")).toEqual([
-      { type: "text", text: "Use " },
-      {
-        type: "mention",
-        path: "plugin:unknown",
-        source: "@plugin:unknown",
-      },
-      { type: "text", text: " please" },
-    ]);
-  });
-
-  it("splits plugin tokens followed directly by punctuation", () => {
-    expect(splitPromptIntoComposerSegments("What is available through @plugin:gmail?")).toEqual([
-      { type: "text", text: "What is available through " },
-      { type: "plugin", pluginId: "gmail" },
-      { type: "text", text: "?" },
-    ]);
-  });
-
   it("splits mention tokens followed by whitespace into mention segments", () => {
     expect(splitPromptIntoComposerSegments("Inspect @AGENTS.md please")).toEqual([
       { type: "text", text: "Inspect " },
@@ -168,38 +139,6 @@ describe("splitPromptIntoComposerSegments", () => {
       { type: "mention", path: "AGENTS.md", source: "@AGENTS.md" },
       { type: "text", text: " " },
     ]);
-  });
-});
-
-describe("searchPlugins", () => {
-  it("filters plugin autocomplete results by the typed query", () => {
-    expect(searchPlugins("notio").map((plugin) => plugin.id)).toEqual(["notion"]);
-  });
-
-  it("ranks name matches ahead of keyword matches", () => {
-    expect(searchPlugins("mail").map((plugin) => plugin.id)).toEqual(["gmail", "outlook"]);
-  });
-
-  it("ignores sentence punctuation while searching", () => {
-    expect(searchPlugins("gmail?").map((plugin) => plugin.id)).toEqual(["gmail"]);
-  });
-});
-
-describe("replacePluginTokensWithNames", () => {
-  it("converts known plugin tokens into display labels", () => {
-    expect(replacePluginTokensWithNames("Inspect @plugin:github and @plugin:slack ")).toBe(
-      "Inspect GitHub and Slack ",
-    );
-  });
-
-  it("converts known plugin tokens before punctuation", () => {
-    expect(replacePluginTokensWithNames("What is available through @plugin:gmail?")).toBe(
-      "What is available through Gmail?",
-    );
-  });
-
-  it("leaves unknown plugin tokens unchanged", () => {
-    expect(replacePluginTokensWithNames("Use @plugin:unknown ")).toBe("Use @plugin:unknown ");
   });
 });
 

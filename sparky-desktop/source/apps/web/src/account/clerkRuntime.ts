@@ -93,10 +93,12 @@ export async function exchangeClerkBrowserCode(code: string): Promise<ClerkBrows
   throw new Error(lastError);
 }
 
-export async function restoreClerkSession(pluginSessionToken: string): Promise<ClerkBrowserExchange | null> {
+export async function restoreClerkSession(
+  accountSessionToken: string,
+): Promise<ClerkBrowserExchange | null> {
   const response = await fetch(`${workerBaseUrl()}/v1/clerk/restore`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${pluginSessionToken}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${accountSessionToken}`, "Content-Type": "application/json" },
     body: "{}",
   });
   if (response.status === 401) return null;
@@ -125,7 +127,8 @@ export function isClerkFrameMessage(value: unknown): value is ClerkFrameMessage 
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
   if (record.source !== "sparky-clerk-frame" || typeof record.type !== "string") return false;
-  if (record.type === "ready" || record.type === "signed-out" || record.type === "external-auth") return true;
+  if (record.type === "ready" || record.type === "signed-out" || record.type === "external-auth")
+    return true;
   if (record.type === "error") return typeof record.message === "string";
   if (record.type === "token") {
     return (
@@ -143,17 +146,12 @@ export function isClerkFrameMessage(value: unknown): value is ClerkFrameMessage 
       return false;
     }
     const user = record.user as Record<string, unknown>;
-    return (
-      typeof user.id === "string" &&
-      (typeof user.email === "string" || user.email === null)
-    );
+    return typeof user.id === "string" && (typeof user.email === "string" || user.email === null);
   }
   return false;
 }
 
-export function setActiveClerkTokenReader(
-  reader: (() => Promise<string | null>) | null,
-): void {
+export function setActiveClerkTokenReader(reader: (() => Promise<string | null>) | null): void {
   activeAccountTokenReader = reader;
 }
 

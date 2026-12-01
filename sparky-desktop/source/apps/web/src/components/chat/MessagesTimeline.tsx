@@ -156,8 +156,6 @@ import {
 import { cn } from "~/lib/utils";
 import { faviconUrlsForOrigin } from "~/lib/favicon";
 import { type TimestampFormat } from "@sparky/contracts/settings";
-import { getPluginById, PLUGINS, type PluginId } from "../plugins/pluginCatalog";
-import { PluginLogo } from "../plugins/PluginLogo";
 import { McpIcon } from "../settings/McpIcon";
 import type { StreamingTextAnimation } from "@sparky/contracts/settings";
 import { formatChatTimestampTooltip, formatShortTimestamp } from "../../timestampFormat";
@@ -1696,21 +1694,6 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   );
 });
 
-function PluginMentionChip({ pluginId }: { pluginId: PluginId }) {
-  const plugin = getPluginById(pluginId);
-  if (!plugin) return null;
-  return (
-    <span
-      className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-border/70 bg-muted/70 px-1.5 py-0.5 align-baseline text-xs font-medium text-foreground"
-      title={plugin.description}
-      data-message-plugin-chip="true"
-    >
-      <PluginLogo pluginId={plugin.id} className="size-3.5" />
-      <span>{plugin.name}</span>
-    </span>
-  );
-}
-
 const UserMessageBody = memo(function UserMessageBody(props: {
   text: string;
   terminalContexts: ParsedTerminalContextEntry[];
@@ -1745,51 +1728,16 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     );
   };
 
-  const renderPluginAwareMarkdown = (text: string, keyPrefix: string): ReactNode => {
-    const tokenPattern = /@plugin:([a-z]+)(?=$|[\s.,!?;:)\]}])/g;
-    const nodes: ReactNode[] = [];
-    let cursor = 0;
-    let match: RegExpExecArray | null;
-    let pluginCount = 0;
-
-    while ((match = tokenPattern.exec(text)) !== null) {
-      const plugin = getPluginById(match[1] ?? "");
-      if (!plugin) continue;
-      if (match.index > cursor) {
-        nodes.push(
-          renderInlineMarkdownSegment(
-            text.slice(cursor, match.index),
-            `${keyPrefix}:text:${cursor}`,
-          ),
-        );
-      }
-      nodes.push(
-        <PluginMentionChip
-          key={`${keyPrefix}:plugin:${plugin.id}:${pluginCount}`}
-          pluginId={plugin.id}
-        />,
-      );
-      cursor = match.index + match[0].length;
-      pluginCount += 1;
-    }
-
-    if (pluginCount === 0) {
-      return (
-        <ChatMarkdown
-          text={text}
-          cwd={props.markdownCwd}
-          threadRef={ctx.threadRef ?? undefined}
-          skills={props.skills}
-          className="text-foreground"
-          lineBreaks
-        />
-      );
-    }
-    if (cursor < text.length) {
-      nodes.push(renderInlineMarkdownSegment(text.slice(cursor), `${keyPrefix}:text:${cursor}`));
-    }
-    return <div className="whitespace-pre-wrap wrap-break-word">{nodes}</div>;
-  };
+  const renderUserMarkdown = (text: string): ReactNode => (
+    <ChatMarkdown
+      text={text}
+      cwd={props.markdownCwd}
+      threadRef={ctx.threadRef ?? undefined}
+      skills={props.skills}
+      className="text-foreground"
+      lineBreaks
+    />
+  );
 
   const reviewCommentSegments = parseReviewCommentMessageSegments(props.text);
   if (reviewCommentSegments.some((segment) => segment.kind === "review-comment")) {
@@ -1885,7 +1833,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     }
 
     if (props.text.length > 0) {
-      inlineNodes.push(renderPluginAwareMarkdown(props.text, "user-message-terminal-context"));
+      inlineNodes.push(renderUserMarkdown(props.text));
     } else if (inlinePrefix.length === 0) {
       return null;
     }
@@ -1901,7 +1849,7 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     return null;
   }
 
-  return renderPluginAwareMarkdown(props.text, "user-message");
+  return renderUserMarkdown(props.text);
 });
 
 function UserMessageReviewCommentCard({ comment }: { comment: ReviewCommentContext }) {
@@ -2463,45 +2411,6 @@ function buildToolCallExpandedBody(
   return blocks.length > 0 ? blocks.join("\n\n") : null;
 }
 
-function resolvePluginToolId(toolName: string | undefined): PluginId | undefined {
-  const normalizedName = toolName?.trim().toLowerCase() ?? "";
-  return PLUGINS.find((plugin) => normalizedName.startsWith(`${plugin.id}_`))?.id;
-}
-
-function pluginToolPresentationTitle(
-  workEntry: Pick<TimelineWorkEntry, "toolName" | "toolData">,
-): string | undefined {
-  const pluginId = resolveWorkEntryPluginId(workEntry);
-  if (pluginId === undefined) return undefined;
-  const pluginName = getPluginById(pluginId)?.name;
-  if (pluginName === undefined) return undefined;
-  return `Use ${pluginName} integration`;
-}
-
-function resolveWorkEntryPluginId(
-  workEntry: Pick<TimelineWorkEntry, "toolName" | "toolData">,
-): PluginId | undefined {
-  if (
-    workEntry.toolData !== undefined &&
-    workEntry.toolData !== null &&
-    typeof workEntry.toolData === "object"
-  ) {
-    const toolData = workEntry.toolData as Record<string, unknown>;
-    const pluginIdCandidates = [
-      toolData.pluginId,
-      (toolData.rawInput as Record<string, unknown> | undefined)?.pluginId,
-      (toolData.arguments as Record<string, unknown> | undefined)?.pluginId,
-      (toolData.input as Record<string, unknown> | undefined)?.pluginId,
-    ];
-    for (const pluginId of pluginIdCandidates) {
-      if (typeof pluginId === "string" && getPluginById(pluginId)?.id) {
-        return getPluginById(pluginId)?.id ?? undefined;
-      }
-    }
-  }
-  return resolvePluginToolId(workEntry.toolName);
-}
-
 export function resolveWorkEntryToolIconName(
   toolName: string | undefined,
 ): WorkEntryIconName | undefined {
@@ -2666,8 +2575,6 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
   if (workEntry.toolName === "sparky_mcp_call_tool") return "Run MCP tool";
   const claudeHeading = claudeCodeToolHeading(resolveWorkEntryToolKey(workEntry));
   if (claudeHeading) return claudeHeading;
-  const pluginTitle = pluginToolPresentationTitle(workEntry);
-  if (pluginTitle) return pluginTitle;
   if (workEntry.itemType === "web_search") {
     return workEntry.toolLifecycleStatus === "inProgress"
       ? "Finding relevant sources"
@@ -2690,7 +2597,6 @@ const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: {
   const [expanded, setExpanded] = useState(false);
   const iconConfig = workToneIcon(workEntry.tone);
   const showWarningIndicator = workEntry.sourceActivityKind === "runtime.warning";
-  const pluginId = resolveWorkEntryPluginId(workEntry);
   const isWebSearch = workEntry.itemType === "web_search";
   const webSearchSources = isWebSearch ? webSearchResultPreviews(workEntry.toolData) : [];
   const webSearchIsLoading =
@@ -2752,8 +2658,6 @@ const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: {
         <span className={iconWrapperClass}>
           {webSearchSources.length > 0 || webSearchIsLoading ? (
             <WebSearchSourceLogos sources={webSearchSources} loading={webSearchIsLoading} />
-          ) : pluginId ? (
-            <PluginLogo pluginId={pluginId} className="size-4 opacity-80" />
           ) : (
             <WorkEntryIconSvg
               name={entryIconName}

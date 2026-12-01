@@ -103,12 +103,14 @@ describe("makeSparkyStreamDecoder", () => {
     });
     decoder.push('{"type":"approval.requested","requestId":"req-1","toolCallId":"call-1",');
     decoder.push('"toolName":"bash","arguments":{"command":"echo hello"}}\n');
-    expect(requests).toEqual([{
-      requestId: "req-1",
-      toolCallId: "call-1",
-      toolName: "bash",
-      arguments: { command: "echo hello" },
-    }]);
+    expect(requests).toEqual([
+      {
+        requestId: "req-1",
+        toolCallId: "call-1",
+        toolName: "bash",
+        arguments: { command: "echo hello" },
+      },
+    ]);
     decoder.push('{"type":"result","response":"Denied"}\n');
     expect(decoder.finish()).toEqual({ response: "Denied" });
   });
@@ -386,23 +388,6 @@ describe("sparkyToolPresentation", () => {
       itemType: "dynamic_tool_call",
       title: "Search memory",
       data: { toolName: "memory_search" },
-    });
-  });
-
-  it("preserves plugin identity in the lifecycle payload", () => {
-    expect(
-      sparkyToolPresentation("sparky_plugin_call", {
-        pluginId: "GMAIL",
-        action: "search_messages",
-        input: {},
-      }),
-    ).toMatchObject({
-      itemType: "dynamic_tool_call",
-      title: "Sparky Plugin Call",
-      data: {
-        pluginId: "gmail",
-        rawInput: { pluginId: "GMAIL", action: "search_messages", input: {} },
-      },
     });
   });
 

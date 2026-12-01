@@ -18,7 +18,6 @@ export interface McpInvocationScope {
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
   readonly capabilities: ReadonlySet<McpCapability>;
-  readonly pluginSessionToken?: string;
   readonly issuedAt: number;
   readonly expiresAt: number;
 }

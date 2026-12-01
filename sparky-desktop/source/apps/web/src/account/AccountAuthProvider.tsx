@@ -10,16 +10,14 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  clearPluginSession,
-  createAnonymousPluginSession,
-  createPluginSession,
-  loadPersistedPluginSessionToken,
-  loadPluginSessionToken,
-  retryPendingPluginSessionRevocation,
-  syncPluginSessionToServer,
-} from "../components/plugins/pluginApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  clearAccountSession,
+  createAccountSession,
+  loadAccountSessionToken,
+  loadPersistedAccountSessionToken,
+  retryPendingAccountSessionRevocation,
+} from "./accountWorkerSession";
 import {
   clerkAuthFrameUrl,
   clerkAuthOrigin,
@@ -39,15 +37,11 @@ type AccountState =
       readonly status: "signed-out";
       readonly user: null;
       readonly session: null;
-      readonly pluginSessionReady: boolean;
-      readonly pluginError: string | null;
     }
   | {
       readonly status: "signed-in";
       readonly user: ClerkUser;
       readonly session: ClerkSession;
-      readonly pluginSessionReady: boolean;
-      readonly pluginError: string | null;
     }
   | {
       readonly status: "error";
@@ -96,7 +90,9 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const latestTokenRef = useRef<string | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
-  const pluginSessionIdRef = useRef<string | null>(null);
+  // The Clerk session whose account token has been persisted for restore on the
+  // next launch.
+  const persistedSessionIdRef = useRef<string | null>(null);
   const pendingTokenRequestsRef = useRef(
     new Map<
       string,
@@ -134,9 +130,9 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
       return frameToken;
     }
 
-    const savedPluginSessionToken = loadPluginSessionToken();
-    if (savedPluginSessionToken) {
-      const restored = await restoreClerkSession(savedPluginSessionToken).catch(() => null);
+    const savedAccountSessionToken = loadAccountSessionToken();
+    if (savedAccountSessionToken) {
+      const restored = await restoreClerkSession(savedAccountSessionToken).catch(() => null);
       if (restored) {
         latestTokenRef.current = restored.token;
         activeSessionIdRef.current = restored.sessionId;
@@ -156,38 +152,13 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
       releaseFrameReadiness?.();
       releaseFrameReadiness = null;
     };
-    void retryPendingPluginSessionRevocation();
-    const createGuestSession = async () => {
-      try {
-        await createAnonymousPluginSession();
-        if (active && activeSessionIdRef.current === null) {
-          setState({
-            status: "signed-out",
-            user: null,
-            session: null,
-            pluginSessionReady: true,
-            pluginError: null,
-          });
-        }
-      } catch (error: unknown) {
-        if (active && activeSessionIdRef.current === null) {
-          setState({
-            status: "signed-out",
-            user: null,
-            session: null,
-            pluginSessionReady: false,
-            pluginError:
-              error instanceof Error ? error.message : "Plugin session could not be created.",
-          });
-        }
-      }
-    };
+    void retryPendingAccountSessionRevocation();
 
     const clearAccount = () => {
       if (externalSessionRef.current || restoringSessionRef.current) return;
       latestTokenRef.current = null;
       activeSessionIdRef.current = null;
-      pluginSessionIdRef.current = null;
+      persistedSessionIdRef.current = null;
       setActiveClerkTokenReader(null);
       setManagedRelaySession(appAtomRegistry, null);
       if (active) {
@@ -195,18 +166,14 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
           status: "signed-out",
           user: null,
           session: null,
-          pluginSessionReady: false,
-          pluginError: null,
         });
       }
-      void clearPluginSession()
-        .catch(() => undefined)
-        .then(createGuestSession);
+      void clearAccountSession().catch(() => undefined);
     };
 
     const applySession = (
       message: Extract<ClerkFrameMessage, { readonly type: "session" }>,
-      options: { readonly existingPluginSessionToken?: string | null } = {},
+      options: { readonly existingAccountSessionToken?: string | null } = {},
     ) => {
       latestTokenRef.current = message.token;
       activeSessionIdRef.current = message.sessionId;
@@ -218,7 +185,6 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
         id: message.sessionId,
         getToken: readToken,
       };
-      const alreadyReady = pluginSessionIdRef.current === message.sessionId;
 
       setActiveClerkTokenReader(readToken);
       setManagedRelaySession(appAtomRegistry, {
@@ -229,44 +195,20 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
         status: "signed-in",
         user,
         session,
-        pluginSessionReady: alreadyReady,
-        pluginError: null,
       });
 
-      if (alreadyReady) {
-        void loadPersistedPluginSessionToken()
-          .then((sessionToken) =>
-            sessionToken ? syncPluginSessionToServer(sessionToken) : undefined,
-          )
-          .catch(() => undefined);
-        return;
-      }
-      void (
-        options.existingPluginSessionToken
-          ? syncPluginSessionToServer(options.existingPluginSessionToken)
-          : createPluginSession(message.token)
-      )
+      // A restored session already has a persisted account token, so there is
+      // nothing to store again.
+      if (options.existingAccountSessionToken) return;
+      if (persistedSessionIdRef.current === message.sessionId) return;
+      void createAccountSession(message.token)
         .then(() => {
           if (!active || activeSessionIdRef.current !== message.sessionId) return;
-          pluginSessionIdRef.current = message.sessionId;
-          setState({
-            status: "signed-in",
-            user,
-            session,
-            pluginSessionReady: true,
-            pluginError: null,
-          });
+          persistedSessionIdRef.current = message.sessionId;
         })
-        .catch((error: unknown) => {
-          if (!active || activeSessionIdRef.current !== message.sessionId) return;
-          setState({
-            status: "signed-in",
-            user,
-            session,
-            pluginSessionReady: false,
-            pluginError:
-              error instanceof Error ? error.message : "Plugin session could not be created.",
-          });
+        .catch(() => {
+          // The signed-in state stays in place for this run. The account must
+          // sign in again on the next launch because no token was stored.
         });
     };
 
@@ -398,22 +340,19 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
 
     window.addEventListener("message", onMessage);
     const removeClerkCallback = window.desktopBridge?.onClerkCallback?.(handleExternalCallback);
-    const restoreAttempt = loadPersistedPluginSessionToken().then(
-      async (savedPluginSessionToken) => {
-        if (!savedPluginSessionToken) {
-          return { restored: null, savedPluginSessionToken: null, restoreError: null };
-        }
-        try {
-          const restored = await restoreClerkSession(savedPluginSessionToken);
-          if (restored === null) await clearPluginSession(savedPluginSessionToken);
-          return { restored, savedPluginSessionToken, restoreError: null };
-        } catch (restoreError: unknown) {
-          return { restored: null, savedPluginSessionToken, restoreError };
-        }
-      },
-    );
+    const restoreAttempt = loadPersistedAccountSessionToken().then(async (savedAccountToken) => {
+      if (!savedAccountToken) return { restored: null, savedAccountToken: null };
+      try {
+        const restored = await restoreClerkSession(savedAccountToken);
+        if (restored === null) await clearAccountSession(savedAccountToken);
+        return { restored, savedAccountToken };
+      } catch {
+        // Keep the saved token so a later launch can retry the restore.
+        return { restored: null, savedAccountToken };
+      }
+    });
     void restoreAttempt
-      .then(async ({ restored, savedPluginSessionToken, restoreError }) => {
+      .then(async ({ restored, savedAccountToken }) => {
         if (!active) return;
         if (!restored) {
           await Promise.race([
@@ -421,30 +360,15 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
             new Promise<void>((resolve) => window.setTimeout(resolve, 5_000)),
           ]);
           if (activeSessionIdRef.current === null) {
-            if (savedPluginSessionToken && restoreError) {
-              await syncPluginSessionToServer(savedPluginSessionToken).catch(() => undefined);
-              setState({
-                status: "signed-out",
-                user: null,
-                session: null,
-                pluginSessionReady: true,
-                pluginError:
-                  "Could not refresh the saved account session. Keeping existing plugin connections; check your connection and try signing in again.",
-              });
-              return;
-            }
-            await createGuestSession();
+            setState({ status: "signed-out", user: null, session: null });
           }
           return;
         }
         externalSessionRef.current = true;
-        // The saved opaque plugin session already represents this Clerk
-        // session. Reuse it rather than issuing another session on every
-        // app launch, while the Worker refresh endpoint provides a fresh
-        // short-lived Clerk JWT for account and relay requests.
-        //
-        // The local server's plugin-session registry is process-local, so it
-        // must be repopulated after every desktop/server restart.
+        // The saved account token already represents this Clerk session. Reuse
+        // it rather than issuing another session on every app launch, while the
+        // Worker refresh endpoint provides a fresh short-lived Clerk JWT for
+        // account and relay requests.
         applySession(
           {
             source: "sparky-clerk-frame",
@@ -453,7 +377,7 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
             sessionId: restored.sessionId,
             user: restored.user,
           },
-          { existingPluginSessionToken: savedPluginSessionToken },
+          { existingAccountSessionToken: savedAccountToken },
         );
       })
       .catch((error: unknown) => {
@@ -494,8 +418,8 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
     />
   );
 
-  // Keep the broker frame mounted in the background, but plugin access is backed
-  // by an anonymous installation session when no Sparky account is signed in.
+  // Keep the Clerk frame mounted in the background so it can restore or report
+  // the signed-in account.
   return (
     <AccountContext.Provider value={contextValue}>
       {children}

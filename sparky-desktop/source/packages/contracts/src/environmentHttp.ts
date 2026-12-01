@@ -371,16 +371,6 @@ export const AuthOtherClientSessionsRevokeResult = Schema.Struct({
 });
 export type AuthOtherClientSessionsRevokeResult = typeof AuthOtherClientSessionsRevokeResult.Type;
 
-export const PluginSessionSyncRequest = Schema.Struct({
-  sessionToken: Schema.NullOr(Schema.String),
-});
-export type PluginSessionSyncRequest = typeof PluginSessionSyncRequest.Type;
-
-export const PluginSessionSyncResult = Schema.Struct({
-  ready: Schema.Boolean,
-});
-export type PluginSessionSyncResult = typeof PluginSessionSyncResult.Type;
-
 export class EnvironmentMetadataHttpApi extends HttpApiGroup.make("metadata").add(
   HttpApiEndpoint.get("descriptor", "/.well-known/t3/environment", {
     success: ExecutionEnvironmentDescriptor,
@@ -499,15 +489,6 @@ export class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestr
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
-export class EnvironmentPluginsHttpApi extends HttpApiGroup.make("plugins").add(
-  HttpApiEndpoint.post("syncSession", "/api/plugins/session", {
-    headers: OptionalBearerHeaders,
-    payload: PluginSessionSyncRequest,
-    success: PluginSessionSyncResult,
-    error: EnvironmentScopedOperationErrors,
-  }).middleware(EnvironmentAuthenticatedAuth),
-) {}
-
 export class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
   .add(
     HttpApiEndpoint.post("linkProof", "/api/connect/link-proof", {
@@ -573,5 +554,4 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
-  .add(EnvironmentPluginsHttpApi)
   .add(EnvironmentConnectHttpApi) {}

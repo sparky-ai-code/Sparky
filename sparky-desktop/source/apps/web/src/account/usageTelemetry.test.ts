@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { OrchestrationThread } from "@sparky/contracts";
 
 const mocks = vi.hoisted(() => ({
-  recordPluginAnalyticsEvent: vi.fn(async (_event: { readonly type: string }) => true),
+  recordAccountAnalyticsEvent: vi.fn(async (_event: { readonly type: string }) => true),
   recordAccountUsageEvent: vi.fn(async () => true),
 }));
 
-vi.mock("../components/plugins/pluginApi", () => ({
-  recordPluginAnalyticsEvent: mocks.recordPluginAnalyticsEvent,
+vi.mock("./accountWorkerSession", () => ({
+  recordAccountAnalyticsEvent: mocks.recordAccountAnalyticsEvent,
 }));
 vi.mock("./accountApi", () => ({ recordAccountUsageEvent: mocks.recordAccountUsageEvent }));
 
@@ -22,7 +22,7 @@ const localStorageStub = {
 
 beforeEach(() => {
   savedUsage.clear();
-  mocks.recordPluginAnalyticsEvent.mockClear();
+  mocks.recordAccountAnalyticsEvent.mockClear();
   mocks.recordAccountUsageEvent.mockClear();
   vi.stubGlobal("window", { localStorage: localStorageStub });
 });
@@ -67,7 +67,9 @@ describe("completed-turn usage telemetry", () => {
       ],
     } as unknown as OrchestrationThread;
 
-    await expect(recordCompletedTurnUsage({ environmentId: "environment-1", thread })).resolves.toBe(true);
+    await expect(
+      recordCompletedTurnUsage({ environmentId: "environment-1", thread }),
+    ).resolves.toBe(true);
 
     expect(readLocalModelAnalyticsEvents()).toEqual([
       expect.objectContaining({
@@ -86,7 +88,9 @@ describe("completed-turn usage telemetry", () => {
       }),
     );
     expect(
-      mocks.recordPluginAnalyticsEvent.mock.calls.filter(([event]) => event.type === "model_request"),
+      mocks.recordAccountAnalyticsEvent.mock.calls.filter(
+        ([event]) => event.type === "model_request",
+      ),
     ).toHaveLength(2);
   });
 });

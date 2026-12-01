@@ -15,7 +15,7 @@ This is a monorepo. Each top-level directory is a separate project.
 | [`sparky-desktop/source/`](sparky-desktop/source) | The desktop app and its server, web UI, and mobile code (pnpm monorepo). See its own [README](sparky-desktop/source/README.md). |
 | [`sparky-website/`](sparky-website) | The public website, documentation, changelog, and legal notices. |
 | [`sparky-analytics/`](sparky-analytics) | Convex backend for analytics and desktop release metadata. |
-| [`sparky-auth-worker/`](sparky-auth-worker) | Cloudflare Worker for GitHub OAuth and plugin authentication. |
+| [`sparky-auth-worker/`](sparky-auth-worker) | Cloudflare Worker for account sign-in, GitHub OAuth, and usage analytics. |
 | [`sparky-download-worker/`](sparky-download-worker) | Cloudflare Worker that routes public desktop downloads and update requests. |
 | [`scripts/`](scripts) | Release, parity, and smoke-test scripts. |
 | `.github/`, `.circleci/`, `bitrise.yml` | CI configuration. |

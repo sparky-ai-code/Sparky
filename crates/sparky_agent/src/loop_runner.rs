@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn runtime_access_modes_gate_side_effects_and_unknown_tools() {
-        for tool in ["bash", "write", "edit", "memory_add", "memory_update", "memory_delete", "preview_click", "plugin_tool"] {
+        for tool in ["bash", "write", "edit", "memory_add", "memory_update", "memory_delete", "preview_click"] {
             assert!(!requires_tool_approval(AccessMode::FullAccess, tool));
             assert!(requires_tool_approval(AccessMode::ApprovalRequired, tool));
         }

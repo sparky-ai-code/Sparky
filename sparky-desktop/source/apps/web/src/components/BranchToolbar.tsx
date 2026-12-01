@@ -1,6 +1,5 @@
 import { scopeProjectRef, scopeThreadRef } from "@sparky/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@sparky/contracts";
-import type { PluginId } from "./plugins/pluginCatalog";
 import {
   ChevronDownIcon,
   CloudIcon,
@@ -26,7 +25,6 @@ import {
 import { BranchToolbarBranchSelector } from "./BranchToolbarBranchSelector";
 import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSelector";
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
-import { ComposerPluginDock } from "./plugins/ComposerPluginDock";
 import { Button } from "./ui/button";
 import {
   Menu,
@@ -53,7 +51,6 @@ interface BranchToolbarProps {
   onStartFromOriginChange: (startFromOrigin: boolean) => void;
   envLocked: boolean;
   onCheckoutPullRequestRequest?: (reference: string) => void;
-  onPluginSelect?: (pluginId: PluginId) => void;
   onComposerFocusRequest?: () => void;
   availableEnvironments?: readonly EnvironmentOption[];
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
@@ -147,7 +144,11 @@ const MobileRunContextSelector = memo(function MobileRunContextSelector({
                 {availableEnvironments.map((env) => {
                   const Icon = env.isPrimary ? MonitorIcon : CloudIcon;
                   return (
-                    <MenuRadioItem key={env.environmentId} disabled={envLocked} value={env.environmentId}>
+                    <MenuRadioItem
+                      key={env.environmentId}
+                      disabled={envLocked}
+                      value={env.environmentId}
+                    >
                       <span className="flex min-w-0 items-center gap-1.5">
                         <Icon className="size-3" />
                         <span className="min-w-0 truncate">{env.label}</span>
@@ -203,7 +204,6 @@ export const BranchToolbar = memo(function BranchToolbar({
   onStartFromOriginChange,
   envLocked,
   onCheckoutPullRequestRequest,
-  onPluginSelect,
   onComposerFocusRequest,
   availableEnvironments,
   onEnvironmentChange,
@@ -273,9 +273,7 @@ export const BranchToolbar = memo(function BranchToolbar({
                   envLocked={envLocked}
                   environmentId={environmentId}
                   availableEnvironments={availableEnvironments}
-                  {...(showEnvironmentPicker && onEnvironmentChange
-                    ? { onEnvironmentChange }
-                    : {})}
+                  {...(showEnvironmentPicker && onEnvironmentChange ? { onEnvironmentChange } : {})}
                 />
                 <Separator orientation="vertical" className="mx-0.5 h-3.5!" />
               </>
@@ -296,22 +294,14 @@ export const BranchToolbar = memo(function BranchToolbar({
           {...(draftId ? { draftId } : {})}
           envLocked={envLocked}
           {...(effectiveEnvModeOverride ? { effectiveEnvModeOverride } : {})}
-          {...(activeThreadBranchOverride !== undefined
-            ? { activeThreadBranchOverride }
-            : {})}
-          {...(onActiveThreadBranchOverrideChange
-            ? { onActiveThreadBranchOverrideChange }
-            : {})}
+          {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
+          {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
           startFromOrigin={startFromOrigin}
           onStartFromOriginChange={onStartFromOriginChange}
-          {...(onCheckoutPullRequestRequest
-            ? { onCheckoutPullRequestRequest }
-            : {})}
+          {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
           {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
         />
       </div>
-
-      <ComposerPluginDock {...(onPluginSelect ? { onPluginSelect } : {})} />
     </div>
   );
 });

@@ -1,6 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
-import { randomUUID } from "node:crypto";
-
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Encoding from "effect/Encoding";
@@ -21,15 +18,12 @@ type AccountSessionDocument = typeof AccountSessionDocument.Type;
 
 const decodeDocument = Schema.decodeEffect(Schema.fromJsonString(AccountSessionDocument));
 const encodeDocument = Schema.encodeEffect(Schema.fromJsonString(AccountSessionDocument));
-const INSTALLATION_ID_PATTERN =
-  /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu;
 
 export class DesktopAccountSessionStore extends Context.Service<
   DesktopAccountSessionStore,
   {
     readonly get: Effect.Effect<OptionModule.Option<string>>;
     readonly set: (token: string | null) => Effect.Effect<boolean>;
-    readonly getOrCreateInstallationId: (candidate: string | null) => Effect.Effect<string>;
   }
 >()("@sparky/desktop/app/DesktopAccountSessionStore") {}
 
@@ -39,8 +33,6 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const accountSessionPath = path.join(environment.stateDir, "account-session.json");
-  const installationIdPath = path.join(environment.stateDir, "plugin-installation-id");
-  let cachedInstallationId: string | null = null;
 
   const readDocument = fileSystem.readFileString(accountSessionPath).pipe(
     Effect.catch((error) =>
@@ -76,9 +68,9 @@ const make = Effect.gen(function* () {
     "desktop.accountSessionStore.set",
   )(function* (token) {
     if (token === null) {
-      yield* fileSystem.remove(accountSessionPath, { force: true }).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
+      yield* fileSystem
+        .remove(accountSessionPath, { force: true })
+        .pipe(Effect.orElseSucceed(() => undefined));
       return true;
     }
     if (!(yield* safeStorage.isEncryptionAvailable.pipe(Effect.orElseSucceed(() => false)))) {
@@ -92,9 +84,9 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => ""),
     );
     if (!encoded) return false;
-    yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true }).pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
+    yield* fileSystem
+      .makeDirectory(environment.stateDir, { recursive: true })
+      .pipe(Effect.orElseSucceed(() => undefined));
     const temporaryPath = `${accountSessionPath}.${process.pid}.tmp`;
     yield* fileSystem.writeFileString(temporaryPath, `${encoded}\n`).pipe(
       Effect.flatMap(() => fileSystem.chmod(temporaryPath, 0o600)),
@@ -105,47 +97,11 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => undefined)),
       ),
     );
-    yield* fileSystem.chmod(accountSessionPath, 0o600).pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
+    yield* fileSystem.chmod(accountSessionPath, 0o600).pipe(Effect.orElseSucceed(() => undefined));
     return true;
   });
 
-  const getOrCreateInstallationId: DesktopAccountSessionStore["Service"]["getOrCreateInstallationId"] =
-    Effect.fn("desktop.accountSessionStore.getOrCreateInstallationId")(function* (candidate) {
-      if (cachedInstallationId) return cachedInstallationId;
-      const stored = yield* fileSystem.readFileString(installationIdPath).pipe(
-        Effect.map((value) => value.trim().toLowerCase()),
-        Effect.orElseSucceed(() => ""),
-      );
-      if (INSTALLATION_ID_PATTERN.test(stored)) {
-        cachedInstallationId = stored;
-        return stored;
-      }
-
-      const installationId =
-        candidate && INSTALLATION_ID_PATTERN.test(candidate)
-          ? candidate.toLowerCase()
-          : randomUUID();
-      yield* fileSystem
-        .makeDirectory(environment.stateDir, { recursive: true })
-        .pipe(Effect.orElseSucceed(() => undefined));
-      const temporaryPath = `${installationIdPath}.${process.pid}.tmp`;
-      yield* fileSystem.writeFileString(temporaryPath, `${installationId}\n`).pipe(
-        Effect.flatMap(() => fileSystem.chmod(temporaryPath, 0o600)),
-        Effect.flatMap(() => fileSystem.rename(temporaryPath, installationIdPath)),
-        Effect.ensuring(
-          fileSystem
-            .remove(temporaryPath, { force: true })
-            .pipe(Effect.orElseSucceed(() => undefined)),
-        ),
-        Effect.orElseSucceed(() => undefined),
-      );
-      cachedInstallationId = installationId;
-      return installationId;
-    });
-
-  return DesktopAccountSessionStore.of({ get, set, getOrCreateInstallationId });
+  return DesktopAccountSessionStore.of({ get, set });
 });
 
 export const layer = Layer.effect(DesktopAccountSessionStore, make);

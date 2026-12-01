@@ -12,7 +12,6 @@ import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { ThreadNotificationCenter } from "./ThreadNotificationCenter";
 import ThreadSidebar from "./Sidebar";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
-import { PluginsSidebarEntry } from "./plugins/PluginsSidebarEntry";
 import { PullRequestsSidebarEntry } from "./pullRequests/PullRequestsSidebarEntry";
 import {
   resolveInitialThreadSidebarWidth,
@@ -174,7 +173,6 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
       >
         <ThreadSidebar />
         <PullRequestsSidebarEntry />
-        <PluginsSidebarEntry />
         <SidebarRail />
       </Sidebar>
       {children}

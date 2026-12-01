@@ -8,7 +8,6 @@ export interface McpProviderSessionConfig {
   readonly providerInstanceId: ProviderInstanceId;
   readonly endpoint: string;
   readonly authorizationHeader: string;
-  readonly pluginSessionToken?: string;
 }
 
 const sessionsByKey = new Map<string, McpProviderSessionConfig>();
@@ -36,12 +35,6 @@ export function clearMcpProviderSession(threadId: ThreadId, authSessionId?: Auth
   }
   for (const key of sessionsByKey.keys()) {
     if (key.endsWith(`:${threadId}`)) sessionsByKey.delete(key);
-  }
-}
-
-export function clearMcpProviderSessionsForAuthSession(authSessionId: AuthSessionId): void {
-  for (const [key, config] of sessionsByKey) {
-    if (config.authSessionId === authSessionId) sessionsByKey.delete(key);
   }
 }
 

@@ -7,8 +7,6 @@ import {
   type ComposerInlineToken,
 } from "@sparky/shared/composerInlineTokens";
 
-import { getPluginById, type PluginId } from "./components/plugins/pluginCatalog";
-
 export type ComposerPromptSegment =
   | {
       type: "text";
@@ -18,10 +16,6 @@ export type ComposerPromptSegment =
       type: "mention";
       path: string;
       source: string;
-    }
-  | {
-      type: "plugin";
-      pluginId: PluginId;
     }
   | {
       type: "skill";
@@ -130,34 +124,13 @@ function forEachMentionMatch(
   });
 }
 
-const PLUGIN_TOKEN_REGEX = /(^|\s)@plugin:([a-z]+)(?=$|[\s.,!?;:)\]}])/g;
-
 function splitPromptTextIntoComposerSegments(text: string): ComposerPromptSegment[] {
   const segments: ComposerPromptSegment[] = [];
   if (!text) {
     return segments;
   }
 
-  const pluginMatches = [...text.matchAll(PLUGIN_TOKEN_REGEX)].flatMap((match) => {
-    const plugin = getPluginById(match[2] ?? "");
-    if (!plugin) return [];
-    const prefix = match[1] ?? "";
-    const start = (match.index ?? 0) + prefix.length;
-    return [
-      {
-        type: "plugin" as const,
-        pluginId: plugin.id,
-        start,
-        end: start + match[0].length - prefix.length,
-      },
-    ];
-  });
-  const tokenMatches = collectComposerInlineTokens(text).filter(
-    (match) => !pluginMatches.some((plugin) => plugin.start === match.start),
-  );
-  const matches = [...tokenMatches, ...pluginMatches].sort(
-    (left, right) => left.start - right.start,
-  );
+  const matches = collectComposerInlineTokens(text);
   let cursor = 0;
   for (const match of matches) {
     if (match.start < cursor) {
@@ -168,19 +141,12 @@ function splitPromptTextIntoComposerSegments(text: string): ComposerPromptSegmen
       pushTextSegment(segments, text.slice(cursor, match.start));
     }
 
-    if (match.type === "plugin") {
-      segments.push({ type: "plugin", pluginId: match.pluginId });
-    } else if (match.type === "mention") {
-      const plugin = getPluginById(match.value.slice("plugin:".length));
-      if (match.value.startsWith("plugin:") && plugin) {
-        segments.push({ type: "plugin", pluginId: plugin.id });
-      } else {
-        segments.push({
-          type: "mention",
-          path: match.value,
-          source: match.source,
-        });
-      }
+    if (match.type === "mention") {
+      segments.push({
+        type: "mention",
+        path: match.value,
+        source: match.source,
+      });
     } else {
       segments.push({ type: "skill", name: match.value });
     }

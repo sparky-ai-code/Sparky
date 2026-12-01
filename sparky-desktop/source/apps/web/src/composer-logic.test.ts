@@ -128,14 +128,6 @@ describe("detectComposerTrigger", () => {
     });
   });
 
-  it("does not reopen the @ menu from an internal plugin token", () => {
-    expect(detectComposerTrigger("@plugin:gmail dawg", "@plugin:gmail dawg".length)).toBeNull();
-  });
-
-  it("does not reopen the @ menu when text is typed directly after an internal plugin token", () => {
-    expect(detectComposerTrigger("@plugin:gmaildawg ", "@plugin:gmaildawg ".length)).toBeNull();
-  });
-
   it("detects @path trigger in the middle of existing text", () => {
     // User typed @ between "inspect " and "in this sentence"
     const text = "Please inspect @in this sentence";

@@ -2,11 +2,7 @@ import * as Effect from "effect/Effect";
 
 import * as DesktopIpc from "./DesktopIpc.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
-import {
-  getAccountSessionToken,
-  getOrCreatePluginInstallationId,
-  setAccountSessionToken,
-} from "./methods/accountSession.ts";
+import { getAccountSessionToken, setAccountSessionToken } from "./methods/accountSession.ts";
 import {
   clearConnectionCatalog,
   getConnectionCatalog,
@@ -14,7 +10,6 @@ import {
 } from "./methods/connectionCatalog.ts";
 import * as GitHubCliIpc from "./methods/githubCli.ts";
 import { getPullRequestDiffMethod } from "./methods/githubPullRequestDiff.ts";
-import { syncGitHubPluginConnectionMethod } from "./methods/githubPluginSync.ts";
 import {
   getAdvertisedEndpoints,
   getServerExposureState,
@@ -66,7 +61,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getLocalEnvironmentBearerToken);
   yield* ipc.handle(getAccountSessionToken);
   yield* ipc.handle(setAccountSessionToken);
-  yield* ipc.handle(getOrCreatePluginInstallationId);
 
   yield* ipc.handle(getClientSettings);
   yield* ipc.handle(setClientSettings);
@@ -97,7 +91,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(GitHubCliIpc.install);
   yield* ipc.handle(GitHubCliIpc.startAuth);
   yield* ipc.handle(GitHubCliIpc.disconnect);
-  yield* ipc.handle(syncGitHubPluginConnectionMethod);
   yield* ipc.handle(GitHubCliIpc.listRepositoriesMethod);
   yield* ipc.handle(GitHubCliIpc.list);
   yield* ipc.handle(GitHubCliIpc.getPullRequestMethod);

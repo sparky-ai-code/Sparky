@@ -617,7 +617,6 @@ export function deriveWorkLogEntries(
     if (activity.kind === "context-window.updated") continue;
     if (activity.summary === "Checkpoint captured") continue;
     if (isPlanBoundaryToolActivity(activity)) continue;
-    if (isPluginAuthorizationToolActivity(activity)) continue;
     entries.push(toDerivedWorkLogEntry(activity));
   }
   return collapseDerivedWorkLogEntries(entries).map((entry) => {
@@ -636,31 +635,6 @@ function isPlanBoundaryToolActivity(activity: OrchestrationThreadActivity): bool
       ? (activity.payload as Record<string, unknown>)
       : null;
   return typeof payload?.detail === "string" && payload.detail.startsWith("ExitPlanMode:");
-}
-
-function isPluginAuthorizationToolActivity(activity: OrchestrationThreadActivity): boolean {
-  if (
-    activity.kind !== "tool.started" &&
-    activity.kind !== "tool.updated" &&
-    activity.kind !== "tool.completed"
-  ) {
-    return false;
-  }
-  const payload = asRecord(activity.payload);
-  const data = asRecord(payload?.data);
-  const toolName = asTrimmedString(data?.toolName) ?? asTrimmedString(payload?.toolName);
-  return toolName?.toLowerCase() === "sparky_request_plugin_authorization";
-}
-
-function normalizePluginToolData(data: Record<string, unknown>): unknown {
-  const item = asRecord(data.item);
-  if (!item) return data.item;
-  const input = asRecord(item.arguments) ?? asRecord(item.input);
-  const pluginId =
-    asTrimmedString(item.pluginId) ??
-    asTrimmedString(input?.pluginId) ??
-    asTrimmedString(data.pluginId);
-  return pluginId ? { ...item, pluginId } : item;
 }
 
 function extractWorkLogToolLifecycleStatus(
@@ -757,7 +731,7 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
   }
   if (itemType === "mcp_tool_call") {
     if (data?.item !== undefined) {
-      entry.toolData = normalizePluginToolData(data);
+      entry.toolData = data.item;
     }
   } else if ((itemType === "dynamic_tool_call" || itemType === "web_search") && data !== null) {
     // Dynamic lifecycle items can carry provider-specific diagnostics (for

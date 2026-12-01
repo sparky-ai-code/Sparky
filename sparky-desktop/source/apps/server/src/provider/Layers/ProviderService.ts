@@ -971,7 +971,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         });
         const adapter = yield* registry.getByInstance(resolvedInstanceId);
         // Prepare browser MCP credentials separately; native web_search uses
-        // its dedicated worker credential and does not depend on plugins.
+        // its dedicated worker credential.
         yield* prepareMcpSession(threadId, resolvedInstanceId, effectiveCwd);
         const session = yield* adapter
           .startSession({

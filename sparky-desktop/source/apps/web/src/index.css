@@ -599,12 +599,7 @@ body {
 /* No web font is loaded for Arabic (the app is offline-first), so rely on OS fonts
    that ship Arabic glyphs. DM Sans has no Arabic coverage, so it is omitted here. */
 html[lang="ar"] body {
-  font-family:
-    "Segoe UI",
-    Tahoma,
-    "Geeza Pro",
-    system-ui,
-    sans-serif;
+  font-family: "Segoe UI", Tahoma, "Geeza Pro", system-ui, sans-serif;
   line-height: 1.7;
 }
 
@@ -1327,7 +1322,6 @@ label:has(> select#reasoning-effort) select {
   .sidebar-row-icon-minute,
   .sidebar-row-icon-ripple,
   .sidebar-row-icon-scan,
-  .sidebar-row-icon-knob,
   .sidebar-row-icon-pop {
     transform-box: view-box;
   }
@@ -1349,11 +1343,6 @@ label:has(> select#reasoning-effort) select {
   .sidebar-row-action:hover .sidebar-row-icon-pop {
     transform-origin: 12px 12px;
     animation: sidebar-row-pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1) 0.25s both;
-  }
-
-  /* Plugins: the puzzle knob lifts out of the piece and settles back, on a steady loop. */
-  .sidebar-row-action:hover .sidebar-row-icon-knob {
-    animation: sidebar-row-knob 1s ease-in-out infinite;
   }
 
   /* Schedule: the minute hand ticks in steps; the hour hand drifts around slowly. */
@@ -1418,16 +1407,6 @@ label:has(> select#reasoning-effort) select {
   }
   to {
     transform: scale(1);
-  }
-}
-
-@keyframes sidebar-row-knob {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-1.5px);
   }
 }
 

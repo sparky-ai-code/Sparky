@@ -155,11 +155,6 @@ import {
 } from "~/projectScripts";
 import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
 import { getProviderModelCapabilities, resolveSelectableProvider } from "../providerModels";
-import {
-  replacePluginTokensWithNames,
-  serializePluginToken,
-  type PluginId,
-} from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
 import {
   resolveAppModelSelectionForInstance,
@@ -2571,14 +2566,6 @@ function ChatViewContent(props: ChatViewProps) {
       focusComposer();
     });
   }, [focusComposer]);
-  const addPluginToComposer = useCallback(
-    (pluginId: PluginId) => {
-      composerRef.current?.insertTextAtEnd(`${serializePluginToken(pluginId)} `, {
-        ensureLeadingBoundary: true,
-      });
-    },
-    [composerRef],
-  );
   const addTerminalContextToDraft = useCallback(
     (selection: TerminalContextSelection) => {
       if (!workspaceContextEnabled) return;
@@ -4572,7 +4559,7 @@ function ChatViewContent(props: ChatViewProps) {
         firstComposerImageName = firstComposerImage.name;
       }
     }
-    let titleSeed = replacePluginTokensWithNames(trimmed);
+    let titleSeed = trimmed;
     if (!titleSeed) {
       if (firstComposerImageName) {
         titleSeed = `Image: ${firstComposerImageName}`;
@@ -5869,7 +5856,6 @@ function ChatViewContent(props: ChatViewProps) {
                                   }
                                 : {})}
                               envLocked={envLocked}
-                              onPluginSelect={addPluginToComposer}
                               onComposerFocusRequest={scheduleComposerFocus}
                               {...(canCheckoutPullRequestIntoThread
                                 ? { onCheckoutPullRequestRequest: openPullRequestDialog }

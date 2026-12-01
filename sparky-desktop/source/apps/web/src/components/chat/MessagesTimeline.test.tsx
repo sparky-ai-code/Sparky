@@ -354,68 +354,6 @@ describe("MessagesTimeline", () => {
     }
   });
 
-  it("labels plugin calls with the provider integration and logo", () => {
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline
-        {...buildProps()}
-        timelineEntries={[
-          {
-            id: "entry-gmail-plugin",
-            kind: "work",
-            createdAt: MESSAGE_CREATED_AT,
-            entry: {
-              id: "work-gmail-plugin",
-              createdAt: MESSAGE_CREATED_AT,
-              label: "Sparky plugin call",
-              toolTitle: "Sparky plugin call",
-              toolName: "sparky_plugin_call",
-              toolData: { pluginId: "gmail" },
-              tone: "tool",
-              itemType: "mcp_tool_call",
-            },
-          },
-        ]}
-      />,
-    );
-
-    expect(markup).toContain("Use Gmail integration");
-    expect(markup).toContain("plugin-logos/gmail.svg");
-    expect(markup).not.toContain("Sparky plugin call");
-  });
-
-  it("labels runtime plugin calls when identity is nested in raw input", () => {
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline
-        {...buildProps()}
-        timelineEntries={[
-          {
-            id: "entry-gmail-runtime-plugin",
-            kind: "work",
-            createdAt: MESSAGE_CREATED_AT,
-            entry: {
-              id: "work-gmail-runtime-plugin",
-              createdAt: MESSAGE_CREATED_AT,
-              label: "Sparky plugin call",
-              toolTitle: "Sparky plugin call",
-              toolName: "sparky_plugin_call",
-              toolData: {
-                kind: "sparky_plugin_call",
-                rawInput: { pluginId: "gmail", action: "search_messages", input: {} },
-              },
-              tone: "tool",
-              itemType: "dynamic_tool_call",
-            },
-          },
-        ]}
-      />,
-    );
-
-    expect(markup).toContain("Use Gmail integration");
-    expect(markup).toContain("plugin-logos/gmail.svg");
-    expect(markup).not.toContain("Sparky plugin call");
-    expect(markup).not.toContain("lucide-hammer");
-  });
-
   it("renders MCP tool calls with the MCP mark and readable tool names", () => {
     const markup = renderToStaticMarkup(
       <MessagesTimeline
@@ -502,37 +440,6 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain("Running");
     expect(markup).toContain("+7");
     expect(markup).toContain("-3");
-  });
-
-  it("places the running indicator directly after a plugin icon", () => {
-    const markup = renderToStaticMarkup(
-      <MessagesTimeline
-        {...buildProps()}
-        timelineEntries={[
-          {
-            id: "entry-gmail-running-order",
-            kind: "work",
-            createdAt: MESSAGE_CREATED_AT,
-            entry: {
-              id: "work-gmail-running-order",
-              createdAt: MESSAGE_CREATED_AT,
-              label: "Sparky plugin call",
-              toolTitle: "Sparky plugin call",
-              toolName: "sparky_plugin_call",
-              toolData: { pluginId: "gmail" },
-              tone: "tool",
-              itemType: "mcp_tool_call",
-              toolLifecycleStatus: "inProgress",
-            },
-          },
-        ]}
-      />,
-    );
-
-    expect(markup.indexOf("plugin-logos/gmail.svg")).toBeLessThan(
-      markup.indexOf("lucide-loader-circle"),
-    );
-    expect(markup).toContain("Use Gmail integration");
   });
 
   it("keeps assistant changed-files headers sticky below the thread header", async () => {

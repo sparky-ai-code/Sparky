@@ -28,7 +28,10 @@ export function SidebarNewChatIcon(props: RowIconProps) {
   return (
     <RowIcon {...props}>
       <path d="M8.25 2.75H5A2.25 2.25 0 0 0 2.75 5v6A2.25 2.25 0 0 0 5 13.25h6A2.25 2.25 0 0 0 13.25 11V7.75" />
-      <path className="sidebar-row-icon-write" d="M11.1 2.9a1.5 1.5 0 0 1 2.1 2.1L8.9 9.3 6.1 10l.7-2.8z" />
+      <path
+        className="sidebar-row-icon-write"
+        d="M11.1 2.9a1.5 1.5 0 0 1 2.1 2.1L8.9 9.3 6.1 10l.7-2.8z"
+      />
     </RowIcon>
   );
 }
@@ -41,18 +44,12 @@ export function SidebarPullRequestsIcon(props: RowIconProps) {
       <circle cx="4" cy="12.5" r="1.5" />
       <circle className="sidebar-row-icon-pop" cx="12" cy="12.5" r="1.5" />
       <path d="M4 5v6" />
-      <path className="sidebar-row-icon-draw" pathLength={1} d="M12 11V6.25A2.25 2.25 0 0 0 9.75 4H8" />
+      <path
+        className="sidebar-row-icon-draw"
+        pathLength={1}
+        d="M12 11V6.25A2.25 2.25 0 0 0 9.75 4H8"
+      />
       <path className="sidebar-row-icon-arrow" d="M9.5 2.5 8 4l1.5 1.5" />
-    </RowIcon>
-  );
-}
-
-// Puzzle piece: the piece body with one knob on top, which lifts out on hover.
-export function SidebarPluginsIcon(props: RowIconProps) {
-  return (
-    <RowIcon {...props}>
-      <path d="M6 5.5H3V13h10V5.5h-3" />
-      <path className="sidebar-row-icon-knob" d="M6 5.5a2 2 0 0 1 4 0" />
     </RowIcon>
   );
 }

@@ -109,18 +109,12 @@ type GitHubPullRequestReviewResult = {
   error: string | null;
 };
 
-type GitHubPluginSyncResult = {
-  connected: boolean;
-  error: string | null;
-};
-
 type ExtendedDesktopBridge = DesktopBridge & {
   pickFileOrFolder: (options: PickFileOrFolderOptions) => Promise<string | null>;
   getGitHubCliStatus: () => Promise<GitHubCliStatus>;
   installGitHubCli: () => Promise<GitHubCliStatus>;
   startGitHubCliAuth: () => Promise<GitHubCliStatus>;
   disconnectGitHub: () => Promise<GitHubCliStatus>;
-  syncGitHubPluginConnection: (input: { sessionToken: string }) => Promise<GitHubPluginSyncResult>;
   listGitHubRepositories: (input: { cwds: string[] }) => Promise<GitHubRepositoryListResult>;
   listGitHubPullRequests: (input: {
     repository: string;
@@ -188,8 +182,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getAccountSessionToken: () => ipcRenderer.invoke(IpcChannels.GET_ACCOUNT_SESSION_TOKEN_CHANNEL),
   setAccountSessionToken: (token) =>
     ipcRenderer.invoke(IpcChannels.SET_ACCOUNT_SESSION_TOKEN_CHANNEL, token),
-  getOrCreatePluginInstallationId: (candidate) =>
-    ipcRenderer.invoke(IpcChannels.GET_OR_CREATE_PLUGIN_INSTALLATION_ID_CHANNEL, candidate),
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
     ipcRenderer.invoke(IpcChannels.SET_CLIENT_SETTINGS_CHANNEL, settings),
@@ -241,8 +233,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   installGitHubCli: () => ipcRenderer.invoke(IpcChannels.GITHUB_CLI_INSTALL_CHANNEL),
   startGitHubCliAuth: () => ipcRenderer.invoke(IpcChannels.GITHUB_CLI_AUTH_CHANNEL),
   disconnectGitHub: () => ipcRenderer.invoke(IpcChannels.GITHUB_AUTH_DISCONNECT_CHANNEL),
-  syncGitHubPluginConnection: (input) =>
-    ipcRenderer.invoke(IpcChannels.GITHUB_PLUGIN_SYNC_CHANNEL, input),
   listGitHubRepositories: (input) =>
     ipcRenderer.invoke(IpcChannels.GITHUB_CLI_LIST_REPOSITORIES_CHANNEL, input),
   listGitHubPullRequests: (input) =>

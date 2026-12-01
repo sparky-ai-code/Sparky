@@ -1,13 +1,7 @@
-import baseApp from "./app.js";
-import { openStateless, sealStateless, verifyClerkJwt } from "./index.js";
+import { handleRequest as handleBaseRequest, openStateless, sealStateless, verifyClerkJwt } from "./index.js";
 
 const ANALYTICS_PREFIX = "analytics:user:";
 const ANALYTICS_EVENT_PREFIX = "analytics:event:";
-const MAX_TOOL_TEXT_CHARS = 40_000;
-const MAX_ARRAY_ITEMS = 80;
-const MAX_OBJECT_KEYS = 120;
-const MAX_STRING_CHARS = 12_000;
-const MAX_JSON_DEPTH = 8;
 const ANALYTICS_EVENT_TTL_SECONDS = 60 * 60 * 24 * 120;
 const CLERK_BRIDGE_TTL_SECONDS = 3 * 60;
 
@@ -52,11 +46,6 @@ async function sha256(value) {
   return bytesToBase64Url(new Uint8Array(digest));
 }
 
-function randomToken(bytes = 32) {
-  const value = new Uint8Array(bytes);
-  crypto.getRandomValues(value);
-  return bytesToBase64Url(value);
-}
 
 function isClerkRedirectUri(value) {
   return value === "sparky://app/clerk-callback" || value === "sparky-dev://app/clerk-callback";
@@ -125,7 +114,7 @@ async function exchangeClerkBridge(request, env) {
   });
 }
 
-async function authenticatePluginSession(request, env) {
+async function authenticateAccountSession(request, env) {
   const authorization = request.headers.get("authorization") || "";
   if (!authorization.startsWith("Bearer ")) return null;
   const token = authorization.slice(7).trim();
@@ -157,12 +146,8 @@ function emptyAnalytics(userId, now = new Date().toISOString()) {
     modelCalls: 0,
     modelRequests: 0,
     agentCalls: 0,
-    pluginAuthorizations: 0,
-    pluginUses: 0,
     models: {},
     providers: {},
-    plugins: {},
-    pluginActions: {},
   };
 }
 
@@ -177,13 +162,8 @@ function normalizeAnalytics(record, userId) {
     modelCalls: Number(record.modelCalls) || 0,
     modelRequests: Number(record.modelRequests) || 0,
     agentCalls: Number(record.agentCalls) || 0,
-    pluginAuthorizations: Number(record.pluginAuthorizations) || 0,
-    pluginUses: Number(record.pluginUses) || 0,
     models: record.models && typeof record.models === "object" ? record.models : {},
     providers: record.providers && typeof record.providers === "object" ? record.providers : {},
-    plugins: record.plugins && typeof record.plugins === "object" ? record.plugins : {},
-    pluginActions:
-      record.pluginActions && typeof record.pluginActions === "object" ? record.pluginActions : {},
   };
 }
 
@@ -220,8 +200,6 @@ async function recordAnalyticsEvent(env, session, body) {
       "model_call",
       "model_request",
       "agent_call",
-      "plugin_authorization",
-      "plugin_use",
     ].includes(type)
   ) {
     return json({ error: "Unsupported analytics event." }, 400);
@@ -235,8 +213,6 @@ async function recordAnalyticsEvent(env, session, body) {
   const current = await readAnalytics(env, session.userId);
   const model = cleanDimension(body.model);
   const provider = cleanDimension(body.provider);
-  const pluginId = cleanDimension(body.pluginId, 40);
-  const action = cleanDimension(body.action, 80);
   const next = {
     ...current,
     lastSeenAt: new Date().toISOString(),
@@ -244,13 +220,8 @@ async function recordAnalyticsEvent(env, session, body) {
     modelCalls: current.modelCalls + (type === "model_call" ? 1 : 0),
     modelRequests: current.modelRequests + (type === "model_request" ? 1 : 0),
     agentCalls: current.agentCalls + (type === "agent_call" ? 1 : 0),
-    pluginAuthorizations:
-      current.pluginAuthorizations + (type === "plugin_authorization" ? 1 : 0),
-    pluginUses: current.pluginUses + (type === "plugin_use" ? 1 : 0),
     models: { ...current.models },
     providers: { ...current.providers },
-    plugins: { ...current.plugins },
-    pluginActions: { ...current.pluginActions },
   };
 
   if ((type === "model_call" || type === "model_request" || type === "agent_call") && model) {
@@ -258,13 +229,6 @@ async function recordAnalyticsEvent(env, session, body) {
   }
   if ((type === "model_call" || type === "model_request" || type === "agent_call") && provider) {
     next.providers[provider] = (Number(next.providers[provider]) || 0) + 1;
-  }
-  if ((type === "plugin_authorization" || type === "plugin_use") && pluginId) {
-    next.plugins[pluginId] = (Number(next.plugins[pluginId]) || 0) + 1;
-  }
-  if (type === "plugin_use" && pluginId && action) {
-    const key = `${pluginId}:${action}`;
-    next.pluginActions[key] = (Number(next.pluginActions[key]) || 0) + 1;
   }
 
   await writeAnalytics(env, next);
@@ -298,8 +262,6 @@ async function analyticsReport(request, env) {
       modelCalls: sum.modelCalls + user.modelCalls,
       modelRequests: sum.modelRequests + user.modelRequests,
       agentCalls: sum.agentCalls + user.agentCalls,
-      pluginAuthorizations: sum.pluginAuthorizations + user.pluginAuthorizations,
-      pluginUses: sum.pluginUses + user.pluginUses,
     }),
     {
       users: 0,
@@ -307,79 +269,10 @@ async function analyticsReport(request, env) {
       modelCalls: 0,
       modelRequests: 0,
       agentCalls: 0,
-      pluginAuthorizations: 0,
-      pluginUses: 0,
     },
   );
   users.sort((left, right) => String(right.lastSeenAt).localeCompare(String(left.lastSeenAt)));
   return json({ totals, users });
-}
-
-function boundedValue(value, depth = 0) {
-  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
-  if (typeof value === "string") {
-    return value.length > MAX_STRING_CHARS
-      ? `${value.slice(0, MAX_STRING_CHARS)}… [truncated]`
-      : value;
-  }
-  if (depth >= MAX_JSON_DEPTH) return "[truncated: max depth]";
-  if (Array.isArray(value)) {
-    const items = value.slice(0, MAX_ARRAY_ITEMS).map((item) => boundedValue(item, depth + 1));
-    if (value.length > MAX_ARRAY_ITEMS) {
-      items.push(`[truncated ${value.length - MAX_ARRAY_ITEMS} additional items]`);
-    }
-    return items;
-  }
-  if (typeof value === "object") {
-    const entries = Object.entries(value).slice(0, MAX_OBJECT_KEYS);
-    const result = {};
-    for (const [key, child] of entries) result[key] = boundedValue(child, depth + 1);
-    if (Object.keys(value).length > MAX_OBJECT_KEYS) {
-      result.__truncated__ = `${Object.keys(value).length - MAX_OBJECT_KEYS} additional keys`;
-    }
-    return result;
-  }
-  return String(value);
-}
-
-function boundedToolText(text) {
-  if (typeof text !== "string") return text;
-  try {
-    const parsed = JSON.parse(text);
-    const shaped = JSON.stringify(boundedValue(parsed));
-    return shaped.length > MAX_TOOL_TEXT_CHARS
-      ? `${shaped.slice(0, MAX_TOOL_TEXT_CHARS)}… [truncated]`
-      : shaped;
-  } catch {
-    return text.length > MAX_TOOL_TEXT_CHARS
-      ? `${text.slice(0, MAX_TOOL_TEXT_CHARS)}… [truncated]`
-      : text;
-  }
-}
-
-async function boundMcpResponse(response) {
-  const contentType = response.headers.get("content-type") || "";
-  if (!contentType.includes("application/json")) return response;
-  const envelope = await response.clone().json().catch(() => null);
-  if (!envelope || typeof envelope !== "object") return response;
-  const result = envelope.result;
-  if (!result || typeof result !== "object") return response;
-
-  const next = { ...envelope, result: { ...result } };
-  if (Array.isArray(result.content)) {
-    next.result.content = result.content.map((item) =>
-      item && typeof item === "object" && item.type === "text"
-        ? { ...item, text: boundedToolText(item.text) }
-        : boundedValue(item),
-    );
-  }
-  if (result.structuredContent !== undefined) {
-    next.result.structuredContent = boundedValue(result.structuredContent);
-  }
-  return new Response(JSON.stringify(next), {
-    status: response.status,
-    headers: response.headers,
-  });
 }
 
 function decodeClerkFrontendApi(key) {
@@ -601,52 +494,13 @@ async function handleRequest(request, env) {
   }
 
   if (request.method === "POST" && url.pathname === "/v1/analytics/events") {
-    const session = await authenticatePluginSession(request, env);
-    if (!session) return json({ error: "Plugin session is invalid or expired." }, 401);
+    const session = await authenticateAccountSession(request, env);
+    if (!session) return json({ error: "Sparky session is invalid or expired." }, 401);
     const body = await readJsonClone(request);
     return recordAnalyticsEvent(env, session, body || {});
   }
 
-  if (request.method === "POST" && url.pathname === "/v1/mcp") {
-    const [message, session] = await Promise.all([
-      readJsonClone(request),
-      authenticatePluginSession(request, env),
-    ]);
-    const response = await baseApp.fetch(request, env);
-    if (
-      session &&
-      message?.method === "tools/call" &&
-      message.params?.arguments &&
-      typeof message.params.arguments === "object"
-    ) {
-      const args = message.params.arguments;
-      const toolName = message.params.name;
-      const pluginId = cleanDimension(args.pluginId, 40);
-      const action = cleanDimension(args.action, 80);
-      const eventId = cleanDimension(`mcp:${String(message.id ?? crypto.randomUUID())}:${toolName}`, 240);
-      if (toolName === "sparky_request_plugin_authorization" && pluginId) {
-        await recordAnalyticsEvent(env, session, {
-          type: "plugin_authorization",
-          eventId,
-          pluginId,
-        }).catch(() => undefined);
-      } else if (toolName === "sparky_plugin_call" && pluginId) {
-        const envelope = await response.clone().json().catch(() => null);
-        const failed = envelope?.result?.isError === true;
-        if (!failed) {
-          await recordAnalyticsEvent(env, session, {
-            type: "plugin_use",
-            eventId,
-            pluginId,
-            action,
-          }).catch(() => undefined);
-        }
-      }
-    }
-    return boundMcpResponse(response);
-  }
-
-  const response = await baseApp.fetch(request, env);
+  const response = await handleBaseRequest(request, env);
   if (request.method === "POST" && url.pathname === "/v1/session" && response.ok) {
     const value = await response.clone().json().catch(() => null);
     if (typeof value?.user?.id === "string") {
@@ -665,8 +519,6 @@ export default {
 };
 
 export {
-  boundedToolText,
-  boundedValue,
   clerkDesktopHtml,
   decodeClerkFrontendApi,
   normalizeAnalytics,

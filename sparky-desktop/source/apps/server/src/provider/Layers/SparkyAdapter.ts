@@ -205,8 +205,8 @@ export function isHiddenSparkyControlTool(toolName: string): boolean {
 
 export function sparkyChildEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const next = { ...environment };
-  // Search is a native tool, not a plugin, and requires no per-user
-  // credential. Remove any legacy/static search credentials from the child.
+  // Search is a native tool and requires no per-user credential. Remove any
+  // legacy/static search credentials from the child.
   delete next.SPARKY_SEARCH_WORKER_AUTH_TOKEN;
   delete next.SPARKY_SEARCH_WORKER_TOKEN;
   delete next.SEARCH_WORKER_TOKEN;
@@ -543,12 +543,6 @@ export function sparkyToolPresentation(
     argumentsValue !== null && typeof argumentsValue === "object" && !Array.isArray(argumentsValue)
       ? (argumentsValue as Record<string, unknown>)
       : {};
-  const pluginId =
-    normalizedName === "sparky_plugin_call" &&
-    typeof rawInput.pluginId === "string" &&
-    rawInput.pluginId.trim().length > 0
-      ? rawInput.pluginId.trim().toLowerCase()
-      : undefined;
   const isBrowserTool = normalizedName.startsWith("preview_");
   const isMcpTool = isBrowserTool || normalizedName === "getpullrequestcomments";
   const itemType: ToolLifecycleItemType =
@@ -605,7 +599,6 @@ export function sparkyToolPresentation(
       kind,
       toolName,
       rawInput,
-      ...(pluginId ? { pluginId } : {}),
       ...(typeof rawInput.command === "string" ? { command: rawInput.command } : {}),
     },
   };
@@ -1204,7 +1197,8 @@ function runPersistentSparky(input: {
             }
             const activeTurn = currentProcess.pending;
             if (!activeTurn) return;
-            const detail = currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
+            const detail =
+              currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
             activeTurn.decoder.failOpenTools(detail);
             activeTurn.fail?.(new Error(detail));
           });

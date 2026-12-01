@@ -38,7 +38,6 @@ import { COMPUTER_USE_SKILL } from "./computerUseSkill.ts";
 import packageJson from "../../../package.json" with { type: "json" };
 
 const DRIVER_KIND = ProviderDriverKind.make("sparky");
-const SPARKY_PLUGIN_INSTRUCTIONS = `Sparky Desktop can expose connected service plugins through the sparky_plugin_call MCP tool. Only use a plugin when the user's current request actually requires that service. An @plugin reference is context, not permission to perform unrelated actions. If the user explicitly asks for a supported service and it is not connected, call sparky_request_plugin_authorization with that plugin id and wait for the user's authorization card. If the user cancels or declines, treat that as a normal non-fatal outcome and continue the conversation without repeatedly asking. Never ask the user for OAuth tokens, passwords, provider client secrets, or other credentials in chat.`;
 
 const SparkySettings = Schema.Struct({
   binaryPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -67,13 +66,13 @@ export function makeSnapshot(input: {
     ? `Sparky runtime was not found at ${input.binaryPath}.`
     : isPending
       ? "Loading Sparky models…"
-    : discovery.configuredProviderCount === 0
-      ? "Connect a model in Models settings."
-      : hasDiscoveryErrors
-        ? `Model refresh failed for ${discovery.errors.join("; ")}. Check the API key and your connection.`
-        : !hasModels
-          ? "The configured providers returned no compatible models."
-          : undefined;
+      : discovery.configuredProviderCount === 0
+        ? "Connect a model in Models settings."
+        : hasDiscoveryErrors
+          ? `Model refresh failed for ${discovery.errors.join("; ")}. Check the API key and your connection.`
+          : !hasModels
+            ? "The configured providers returned no compatible models."
+            : undefined;
 
   return {
     instanceId: input.instanceId,
@@ -365,11 +364,11 @@ export const SparkyDriver: ProviderDriver<
                     .filter((part) => part.length > 0)
                     .join("\n\n")
                 : "";
-              return [personalityPrompt, custom, computerUse, SPARKY_PLUGIN_INSTRUCTIONS]
+              return [personalityPrompt, custom, computerUse]
                 .filter((instructions) => instructions.length > 0)
                 .join("\n\n");
             }),
-            Effect.orElseSucceed(() => SPARKY_PLUGIN_INSTRUCTIONS),
+            Effect.orElseSucceed(() => ""),
           ),
       });
       const maintenanceCapabilities = makeManualOnlyProviderMaintenanceCapabilities({

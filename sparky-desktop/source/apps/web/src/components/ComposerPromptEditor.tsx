@@ -77,8 +77,6 @@ import {
   SKILL_CHIP_ICON_SVG,
 } from "./composerInlineChip";
 import { FILE_TAG_CHIP_CLASS_NAME, FileTagChipContent } from "./chat/FileTagChip";
-import { getPluginById, serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
-import { PluginLogo } from "./plugins/PluginLogo";
 import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTerminalContexts";
 import { formatProviderSkillDisplayName } from "~/providerSkillPresentation";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
@@ -105,15 +103,6 @@ type SerializedComposerMentionNode = Spread<
   {
     path: string;
     type: "composer-mention";
-    version: 1;
-  },
-  SerializedLexicalNode
->;
-
-type SerializedComposerPluginNode = Spread<
-  {
-    pluginId: PluginId;
-    type: "composer-plugin";
     version: 1;
   },
   SerializedLexicalNode
@@ -233,79 +222,6 @@ function resolveSkillDescription(
   }
   const description = skill.description?.trim();
   return description || null;
-}
-
-function ComposerPluginDecorator(props: { pluginId: PluginId }) {
-  const plugin = getPluginById(props.pluginId);
-  if (!plugin) return null;
-
-  return (
-    <span
-      className={FILE_TAG_CHIP_CLASS_NAME}
-      contentEditable={false}
-      spellCheck={false}
-      data-composer-plugin-chip="true"
-    >
-      <PluginLogo pluginId={props.pluginId} className={COMPOSER_INLINE_CHIP_ICON_CLASS_NAME} />
-      <span className={COMPOSER_INLINE_CHIP_LABEL_CLASS_NAME}>{plugin.name}</span>
-    </span>
-  );
-}
-
-class ComposerPluginNode extends DecoratorNode<React.ReactElement> {
-  __pluginId: PluginId;
-
-  static override getType(): string {
-    return "composer-plugin";
-  }
-
-  static override clone(node: ComposerPluginNode): ComposerPluginNode {
-    return new ComposerPluginNode(node.__pluginId, node.__key);
-  }
-
-  static override importJSON(serializedNode: SerializedComposerPluginNode): ComposerPluginNode {
-    return $createComposerPluginNode(serializedNode.pluginId).updateFromJSON(serializedNode);
-  }
-
-  constructor(pluginId: PluginId, key?: NodeKey) {
-    super(key);
-    this.__pluginId = pluginId;
-  }
-
-  override exportJSON(): SerializedComposerPluginNode {
-    return {
-      ...super.exportJSON(),
-      pluginId: this.__pluginId,
-      type: "composer-plugin",
-      version: 1,
-    };
-  }
-
-  override createDOM(): HTMLElement {
-    const dom = document.createElement("span");
-    dom.className = "composer-inline-chip relative inline-flex align-middle leading-none";
-    return dom;
-  }
-
-  override updateDOM(): false {
-    return false;
-  }
-
-  override getTextContent(): string {
-    return serializePluginToken(this.__pluginId);
-  }
-
-  override isInline(): true {
-    return true;
-  }
-
-  override decorate(): React.ReactElement {
-    return <ComposerPluginDecorator pluginId={this.__pluginId} />;
-  }
-}
-
-function $createComposerPluginNode(pluginId: PluginId): ComposerPluginNode {
-  return $applyNodeReplacement(new ComposerPluginNode(pluginId));
 }
 
 type ComposerSkillMetadata = {
@@ -510,14 +426,12 @@ function $createComposerTerminalContextNode(
 
 type ComposerInlineTokenNode =
   | ComposerMentionNode
-  | ComposerPluginNode
   | ComposerSkillNode
   | ComposerTerminalContextNode;
 
 function isComposerInlineTokenNode(candidate: unknown): candidate is ComposerInlineTokenNode {
   return (
     candidate instanceof ComposerMentionNode ||
-    candidate instanceof ComposerPluginNode ||
     candidate instanceof ComposerSkillNode ||
     candidate instanceof ComposerTerminalContextNode
   );
@@ -917,10 +831,6 @@ function $setComposerEditorPrompt(
   for (const segment of segments) {
     if (segment.type === "mention") {
       paragraph.append($createComposerMentionNode(segment.path));
-      continue;
-    }
-    if (segment.type === "plugin") {
-      paragraph.append($createComposerPluginNode(segment.pluginId));
       continue;
     }
     if (segment.type === "skill") {
@@ -1896,12 +1806,7 @@ export function ComposerPromptEditor({
     () => ({
       namespace: "t3tools-composer-editor",
       editable: true,
-      nodes: [
-        ComposerMentionNode,
-        ComposerPluginNode,
-        ComposerSkillNode,
-        ComposerTerminalContextNode,
-      ],
+      nodes: [ComposerMentionNode, ComposerSkillNode, ComposerTerminalContextNode],
       editorState: () => {
         $setComposerEditorPrompt(
           initialValueRef.current,

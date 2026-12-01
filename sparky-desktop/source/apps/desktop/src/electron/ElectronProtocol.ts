@@ -90,7 +90,7 @@ export function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrat
   ];
 
   // The renderer connects directly to user-configured environments in addition to
-  // the build-configured account, relay, plugin, and OTLP endpoints. Those origins
+  // the build-configured account, relay, auth-worker, and OTLP endpoints. Those origins
   // are not known when this response policy is created, so restrict network access
   // by supported secure schemes. HTTPS frames are allowed for the isolated auth
   // broker surface; Clerk code remains cross-origin and never executes in the

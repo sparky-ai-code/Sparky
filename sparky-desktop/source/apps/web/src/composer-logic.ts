@@ -1,7 +1,6 @@
 import { splitPromptIntoComposerSegments } from "./composer-editor-mentions";
 import type { ComposerPromptSegment } from "./composer-editor-mentions";
 import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext";
-import { PLUGIN_TOKEN_PREFIX } from "./components/plugins/pluginCatalog";
 
 export type ComposerTriggerKind = "path" | "slash-command" | "skill";
 export type ComposerSlashCommand = "model" | "plan" | "default";
@@ -78,15 +77,6 @@ export function expandCollapsedComposerCursor(text: string, cursorInput: number)
     }
     if (segment.type === "skill") {
       const expandedLength = segment.name.length + 1;
-      if (remaining <= 1) {
-        return expandedCursor + (remaining === 0 ? 0 : expandedLength);
-      }
-      remaining -= 1;
-      expandedCursor += expandedLength;
-      continue;
-    }
-    if (segment.type === "plugin") {
-      const expandedLength = "@plugin:".length + segment.pluginId.length;
       if (remaining <= 1) {
         return expandedCursor + (remaining === 0 ? 0 : expandedLength);
       }
@@ -177,18 +167,6 @@ export function collapseExpandedComposerCursor(text: string, cursorInput: number
       collapsedCursor += 1;
       continue;
     }
-    if (segment.type === "plugin") {
-      const expandedLength = "@plugin:".length + segment.pluginId.length;
-      if (remaining === 0) {
-        return collapsedCursor;
-      }
-      if (remaining <= expandedLength) {
-        return collapsedCursor + 1;
-      }
-      remaining -= expandedLength;
-      collapsedCursor += 1;
-      continue;
-    }
     if (segment.type === "terminal-context") {
       if (remaining <= 1) {
         return collapsedCursor + remaining;
@@ -268,9 +246,6 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
     };
   }
   if (!token.startsWith("@")) {
-    return null;
-  }
-  if (token.startsWith(PLUGIN_TOKEN_PREFIX)) {
     return null;
   }
 

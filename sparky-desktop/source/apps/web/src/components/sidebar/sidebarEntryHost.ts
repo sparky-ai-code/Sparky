@@ -1,6 +1,6 @@
 // Shared placement for sidebar actions that live outside the main Sidebar tree
-// (Pull requests, Plugins). They portal into the Schedule action's container so
-// the order is New chat, Pull requests, Plugins, Schedule, Search in both layouts.
+// (Pull requests). They portal into the Schedule action's container so
+// the order is New chat, Pull requests, Schedule, Search in both layouts.
 
 export const SIDEBAR_ICON_ACTIONS_TESTID = "sidebar-icon-actions";
 

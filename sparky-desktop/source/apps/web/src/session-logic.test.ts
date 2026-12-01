@@ -705,40 +705,6 @@ describe("workEntryIndicatesToolFailure", () => {
 });
 
 describe("deriveWorkLogEntries", () => {
-  it("hides internal plugin authorization requests and keeps plugin identity on real calls", () => {
-    const entries = deriveWorkLogEntries([
-      makeActivity({
-        id: "plugin-auth-request",
-        summary: "Sparky Request Plugin Authorization",
-        payload: {
-          itemType: "mcp_tool_call",
-          data: {
-            toolName: "sparky_request_plugin_authorization",
-            item: { name: "sparky_request_plugin_authorization", arguments: { pluginId: "gmail" } },
-          },
-        },
-      }),
-      makeActivity({
-        id: "plugin-call",
-        summary: "Sparky plugin call",
-        kind: "tool.completed",
-        payload: {
-          itemType: "mcp_tool_call",
-          data: {
-            toolName: "sparky_plugin_call",
-            item: {
-              name: "sparky_plugin_call",
-              arguments: { pluginId: "gmail", action: "search_messages", input: {} },
-            },
-          },
-        },
-      }),
-    ]);
-
-    expect(entries.map((entry) => entry.id)).toEqual(["plugin-call"]);
-    expect(entries[0]?.toolData).toMatchObject({ pluginId: "gmail" });
-  });
-
   it("shows a running tool immediately and collapses it into its completion", () => {
     const activities: OrchestrationThreadActivity[] = [
       makeActivity({
@@ -1874,15 +1840,11 @@ describe("isLatestTurnSettled", () => {
 
 describe("derivePhase", () => {
   it("shows a running task only when the reusable session has an active turn", () => {
-    expect(
-      derivePhase(makeTestSession({ activeTurnId: TurnId.make("turn-1") })),
-    ).toBe("running");
+    expect(derivePhase(makeTestSession({ activeTurnId: TurnId.make("turn-1") }))).toBe("running");
   });
 
   it("returns ready for a warm provider session between turns", () => {
-    expect(
-      derivePhase(makeTestSession()),
-    ).toBe("ready");
+    expect(derivePhase(makeTestSession())).toBe("ready");
   });
 });
 

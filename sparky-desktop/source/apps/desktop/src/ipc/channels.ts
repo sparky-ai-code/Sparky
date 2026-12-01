@@ -24,8 +24,6 @@ export const GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL =
   "desktop:get-local-environment-bearer-token";
 export const GET_ACCOUNT_SESSION_TOKEN_CHANNEL = "desktop:get-account-session-token";
 export const SET_ACCOUNT_SESSION_TOKEN_CHANNEL = "desktop:set-account-session-token";
-export const GET_OR_CREATE_PLUGIN_INSTALLATION_ID_CHANNEL =
-  "desktop:get-or-create-plugin-installation-id";
 export const GET_CLIENT_SETTINGS_CHANNEL = "desktop:get-client-settings";
 export const SET_CLIENT_SETTINGS_CHANNEL = "desktop:set-client-settings";
 export const GET_CONNECTION_CATALOG_CHANNEL = "desktop:get-connection-catalog";
@@ -52,7 +50,6 @@ export const GITHUB_CLI_STATUS_CHANNEL = "desktop:github-cli-status";
 export const GITHUB_CLI_INSTALL_CHANNEL = "desktop:github-cli-install";
 export const GITHUB_CLI_AUTH_CHANNEL = "desktop:github-cli-auth";
 export const GITHUB_AUTH_DISCONNECT_CHANNEL = "desktop:github-auth-disconnect";
-export const GITHUB_PLUGIN_SYNC_CHANNEL = "desktop:github-plugin-sync";
 export const GITHUB_CLI_LIST_REPOSITORIES_CHANNEL = "desktop:github-cli-list-repositories";
 export const GITHUB_CLI_LIST_PULL_REQUESTS_CHANNEL = "desktop:github-cli-list-pull-requests";
 export const GITHUB_CLI_GET_PULL_REQUEST_CHANNEL = "desktop:github-cli-get-pull-request";

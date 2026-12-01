@@ -3,7 +3,6 @@ import { RouterProvider } from "@tanstack/react-router";
 import { AccountAuthProvider } from "./account/AccountAuthProvider";
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { LanguageDocumentSync } from "./components/LanguageDocumentSync";
-import { PluginAuthorizationCardHost } from "./components/plugins/PluginAuthorizationCardHost";
 import { PreviewAutomationHosts } from "./components/preview/PreviewAutomationHosts";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
@@ -19,7 +18,6 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
       <AccountAuthProvider>
         <LanguageDocumentSync />
         <RouterProvider router={router} />
-        <PluginAuthorizationCardHost />
       </AccountAuthProvider>
       <PreviewAutomationHosts />
       <ElectronBrowserHost />

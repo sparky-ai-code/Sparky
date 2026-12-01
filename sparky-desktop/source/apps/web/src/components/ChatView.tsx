@@ -219,11 +219,7 @@ import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
-import {
-  buildAgentNotificationBody,
-  isAgentTurnCompletion,
-  resolveAssistantMessageForTurn,
-} from "./agentCompletionNotification";
+import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
@@ -2047,64 +2043,18 @@ function ChatViewContent(props: ChatViewProps) {
   useEffect(() => {
     if (phase !== "running") setSteeringStartedAt(null);
   }, [phase]);
-  const notificationTurnStatesRef = useRef(
-    new Map<
-      string,
-      {
-        turnId: TurnId;
-        observedUnsettled: boolean;
-        settled: boolean;
-        notified: boolean;
-      }
-    >(),
-  );
+  // Completion notifications are raised by ThreadNotificationCenter for every
+  // thread. Here we only record which thread is on screen, so that viewing it
+  // in a focused window clears its unread badge.
+  const viewedThreadKey =
+    isElectron && isServerThread && activeThread
+      ? scopedThreadKey({ environmentId: activeThread.environmentId, threadId: activeThread.id })
+      : null;
   useEffect(() => {
-    if (!isElectron || !activeThread || !activeLatestTurn) return;
-
-    const turnId = activeLatestTurn.turnId;
-    const turnKey = `${activeThread.environmentId}:${activeThread.id}:${String(turnId)}`;
-    const states = notificationTurnStatesRef.current;
-    let state = states.get(turnKey);
-    if (!state) {
-      state = {
-        turnId,
-        observedUnsettled: !latestTurnSettled,
-        settled: latestTurnSettled,
-        notified: false,
-      };
-      states.set(turnKey, state);
-      return;
-    }
-
-    const justCompleted = isAgentTurnCompletion({
-      previousTurnId: state.turnId,
-      previousSettled: state.settled,
-      currentTurnId: turnId,
-      currentSettled: latestTurnSettled,
-    });
-    const wasSettled = state.settled;
-    state.settled = latestTurnSettled;
-    if (!latestTurnSettled) {
-      state.observedUnsettled = true;
-      return;
-    }
-    const canAttemptNotification = justCompleted || (wasSettled && latestTurnSettled);
-    if (!state.observedUnsettled || state.notified || !canAttemptNotification) {
-      return;
-    }
-
-    const assistantMessage = resolveAssistantMessageForTurn(activeThread.messages, turnId);
-    const body = assistantMessage ? buildAgentNotificationBody(assistantMessage.text) : "";
-    if (!body) return;
-
-    const desktopBridge = window.desktopBridge;
-    if (!desktopBridge?.showNotification) return;
-    state.notified = true;
-    const title = desktopBridge.getAppBranding?.()?.displayName ?? "Sparky";
-    void desktopBridge.showNotification({ title, body }).catch((error: unknown) => {
-      console.error("Failed to show agent completion notification.", error);
-    });
-  }, [activeLatestTurn, activeThread, isElectron, latestTurnSettled]);
+    const { setViewedThreadKey } = useThreadNotificationStore.getState();
+    setViewedThreadKey(viewedThreadKey);
+    return () => setViewedThreadKey(null);
+  }, [viewedThreadKey]);
   useEffect(() => {
     attachmentPreviewHandoffByMessageIdRef.current = attachmentPreviewHandoffByMessageId;
   }, [attachmentPreviewHandoffByMessageId]);

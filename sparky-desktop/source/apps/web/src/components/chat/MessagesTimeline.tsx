@@ -244,6 +244,7 @@ interface MessagesTimelineProps {
   contentInsetEndAdjustment: number;
   onIsAtEndChange: (isAtEnd: boolean) => void;
   onManualNavigation: () => void;
+  autoScrollThreads?: boolean;
   hideEmptyPlaceholder?: boolean;
 }
 
@@ -280,6 +281,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   contentInsetEndAdjustment,
   onIsAtEndChange,
   onManualNavigation,
+  autoScrollThreads = true,
   hideEmptyPlaceholder = false,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
@@ -569,9 +571,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
             contentInsetEndAdjustment={contentInsetEndAdjustment}
             maintainScrollAtEnd={
-              anchoredEndSpace
-                ? false
-                : {
+              autoScrollThreads && !anchoredEndSpace
+                ? {
                     animated: false,
                     on: {
                       dataChange: true,
@@ -579,6 +580,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
                       layout: true,
                     },
                   }
+                : false
             }
             maintainVisibleContentPosition={{
               data: true,

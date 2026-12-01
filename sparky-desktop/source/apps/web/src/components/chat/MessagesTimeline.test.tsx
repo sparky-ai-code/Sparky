@@ -693,6 +693,18 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain('data-user-message-footer="true"');
   });
 
+  it("disables automatic end-follow when thread auto-scroll is turned off", () => {
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        autoScrollThreads={false}
+        timelineEntries={[buildUserTimelineEntry("A message.")]}
+      />,
+    );
+
+    expect(markup).not.toContain('data-maintain-scroll-at-end="enabled"');
+  });
+
   it("does not render collapse controls for short user messages", async () => {
     const markup = renderToStaticMarkup(
       <MessagesTimeline

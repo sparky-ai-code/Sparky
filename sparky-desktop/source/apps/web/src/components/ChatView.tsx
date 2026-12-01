@@ -1183,6 +1183,7 @@ function ChatViewContent(props: ChatViewProps) {
     (store) => store.setStickyModelSelection,
   );
   const timestampFormat = settings.timestampFormat;
+  const autoScrollThreads = settings.autoScrollThreads;
   const autoOpenPlanSidebar = settings.autoOpenPlanSidebar;
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
@@ -3785,7 +3786,7 @@ function ChatViewContent(props: ChatViewProps) {
   }, []);
 
   useEffect(() => {
-    if (!activeThread?.id) {
+    if (!autoScrollThreads || !activeThread?.id) {
       return;
     }
     if (liveFollowUserScrollGenerationRef.current !== anchorUserScrollGenerationRef.current) {
@@ -3845,6 +3846,7 @@ function ChatViewContent(props: ChatViewProps) {
     };
   }, [
     activeThread?.id,
+    autoScrollThreads,
     timelineEntries,
     getActiveTimelineTurnMetrics,
     timelineRealContentOverflowsViewport,
@@ -5639,6 +5641,7 @@ function ChatViewContent(props: ChatViewProps) {
                 contentInsetEndAdjustment={composerOverlayHeight}
                 onIsAtEndChange={onIsAtEndChange}
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
+                autoScrollThreads={autoScrollThreads}
                 hideEmptyPlaceholder={isDraftHeroState}
               />
 

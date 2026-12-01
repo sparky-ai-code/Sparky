@@ -149,7 +149,7 @@ export function McpSettingsPanel() {
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
                   {connection.transport === "stdio"
-                    ? [connection.command, ...connection.args].join(" ")
+                    ? `Local program: ${connection.command.split(/[\\/]/u).pop() ?? connection.command}`
                     : connection.url}
                 </p>
               </div>

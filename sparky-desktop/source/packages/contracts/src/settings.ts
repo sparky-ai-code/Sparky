@@ -458,31 +458,49 @@ export type McpServerConnectionStatus = typeof McpServerConnectionStatus.Type;
 export const McpServerTransport = Schema.Literals(["http", "stdio"]);
 export type McpServerTransport = typeof McpServerTransport.Type;
 
-export const McpServerConfig = Schema.Struct({
+const McpServerBaseFields = {
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
-  // Streamable HTTP servers use `url`; local stdio servers use `command` and `args`.
-  transport: McpServerTransport.pipe(Schema.withDecodingDefault(Effect.succeed("http" as const))),
-  url: Schema.String.check(Schema.isPattern(/^(https?:\/\/.*)?$/u)).pipe(
-    Schema.withDecodingDefault(Effect.succeed("")),
-  ),
-  command: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   authorizationToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   authorizationTokenRedacted: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+};
+
+// A streamable HTTP server. Entries saved before `transport` existed are HTTP servers.
+export const HttpMcpServerConfig = Schema.Struct({
+  ...McpServerBaseFields,
+  transport: Schema.Literal("http").pipe(
+    Schema.withDecodingDefault(Effect.succeed("http" as const)),
+  ),
+  url: Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u)),
+  command: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
+
+// A local server started as a process: `command` plus `args`, with no shell.
+export const StdioMcpServerConfig = Schema.Struct({
+  ...McpServerBaseFields,
+  transport: Schema.Literal("stdio"),
+  url: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  command: TrimmedNonEmptyString,
+});
+
+export const McpServerConfig = Schema.Union([StdioMcpServerConfig, HttpMcpServerConfig]);
 export type McpServerConfig = typeof McpServerConfig.Type;
 
 // Sparky's own UI, customised at runtime by the agent (via the sparky_ui_* tools)
 // or by the user. `css` is injected as a stylesheet and `js` runs once per revision
 // as an inline script with a `sparky` helper object. The previous version is kept so
 // a change can be reverted.
+// JavaScript never runs until the user approves that exact revision in Settings. Any
+// change to `js` made through the agent tools clears approval, so a prompt-injected
+// script cannot execute on its own.
 export const UiCustomization = Schema.Struct({
   css: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   js: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  jsApproved: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   revision: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   previousCss: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   previousJs: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -492,6 +510,7 @@ export type UiCustomization = typeof UiCustomization.Type;
 const UiCustomizationPatch = Schema.Struct({
   css: Schema.optionalKey(Schema.String),
   js: Schema.optionalKey(Schema.String),
+  jsApproved: Schema.optionalKey(Schema.Boolean),
   revision: Schema.optionalKey(Schema.Number),
   previousCss: Schema.optionalKey(Schema.String),
   previousJs: Schema.optionalKey(Schema.String),

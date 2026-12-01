@@ -29,20 +29,22 @@ const CORNER_STYLE_OPTIONS = [
   { value: "sharp", label: "Square" },
 ];
 
-// Lets the user undo or remove the custom CSS and JavaScript applied to Sparky's UI.
-// Sparky can make the same changes from chat through the sparky_ui_* tools.
+// Lets the user undo, remove, or approve the custom CSS and JavaScript applied to
+// Sparky's UI. Sparky can propose the same changes from chat through the sparky_ui_*
+// tools, but JavaScript only runs after the user approves it here.
 function CustomUiSettingsSection() {
   const ui = usePrimarySettings((settings) => settings.uiCustomization);
   const updateSettings = useUpdatePrimarySettings();
   const hasCustomUi = ui.css.length > 0 || ui.js.length > 0;
   const hasPrevious = ui.previousCss !== ui.css || ui.previousJs !== ui.js;
+  const jsAwaitingApproval = ui.js.trim().length > 0 && !ui.jsApproved;
   return (
     <SettingsSection title="Custom UI" className="space-y-2">
       <SettingsRow
         title="Custom CSS and JavaScript"
         description={
           hasCustomUi
-            ? `Sparky's interface is customized (revision ${ui.revision}). Ask Sparky in chat to change it further.`
+            ? `Sparky's interface is customized (revision ${ui.revision}). If the screen breaks, restart Sparky with SPARKY_DISABLE_CUSTOM_UI=1 to start without customization.`
             : "Sparky's interface uses its default look. Ask Sparky in chat to change it."
         }
         className="py-2.5"
@@ -57,6 +59,7 @@ function CustomUiSettingsSection() {
                   uiCustomization: {
                     css: ui.previousCss,
                     js: ui.previousJs,
+                    jsApproved: ui.previousJs === ui.js ? ui.jsApproved : false,
                     previousCss: ui.css,
                     previousJs: ui.js,
                     revision: ui.revision + 1,
@@ -75,6 +78,7 @@ function CustomUiSettingsSection() {
                   uiCustomization: {
                     css: "",
                     js: "",
+                    jsApproved: false,
                     previousCss: ui.css,
                     previousJs: ui.js,
                     revision: ui.revision + 1,
@@ -87,6 +91,37 @@ function CustomUiSettingsSection() {
           </div>
         }
       />
+      {jsAwaitingApproval ? (
+        <SettingsRow
+          title="Custom JavaScript is waiting for your approval"
+          description="Sparky's JavaScript does not run until you review it. It runs with the same access as Sparky itself, so only approve code you trust."
+          className="py-2.5"
+          control={
+            <Button
+              size="sm"
+              onClick={() =>
+                void updateSettings({
+                  uiCustomization: {
+                    css: ui.css,
+                    js: ui.js,
+                    jsApproved: true,
+                    revision: ui.revision,
+                    previousCss: ui.previousCss,
+                    previousJs: ui.previousJs,
+                  },
+                })
+              }
+            >
+              Approve and run
+            </Button>
+          }
+        />
+      ) : null}
+      {ui.js.trim().length > 0 ? (
+        <pre className="max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs whitespace-pre-wrap">
+          {ui.js}
+        </pre>
+      ) : null}
     </SettingsSection>
   );
 }

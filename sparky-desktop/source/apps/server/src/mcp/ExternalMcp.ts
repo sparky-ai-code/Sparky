@@ -1,14 +1,16 @@
 import { spawn } from "node:child_process";
-import { isAbsolute } from "node:path";
+import { existsSync } from "node:fs";
+import { delimiter, extname, isAbsolute, join } from "node:path";
 
 import type { McpServerConfig } from "@sparky/contracts";
-
-const STDIO_REQUEST_TIMEOUT_MS = 20_000;
 
 type JsonRpcResponse = {
   readonly result?: Record<string, unknown>;
   readonly error?: { readonly message?: string };
 };
+
+const STDIO_REQUEST_TIMEOUT_MS = 20_000;
+const NEWLINE = String.fromCharCode(10);
 
 async function readSseData(response: Response): Promise<string> {
   if (!response.body) throw new Error("MCP server returned an empty event stream.");
@@ -98,34 +100,46 @@ async function initialize(config: McpServerConfig): Promise<string | undefined> 
 
 type StdioRequest = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 
-// Quotes an argument for `cmd.exe`, which Windows needs to run `npx`, `uvx` and other
-// shims. Node joins `args` with spaces when `shell` is set, so each argument is quoted here.
-function quoteWindowsShellArg(value: string): string {
-  // cmd.exe ends the command at a line break, so such arguments cannot be passed through a shell.
-  if (/[\r\n\0]/u.test(value)) {
-    throw new Error("MCP server arguments cannot contain line breaks on Windows.");
+/**
+ * Resolves a stdio command to a native executable that can be spawned without a shell.
+ *
+ * Windows `.cmd` and `.bat` shims (such as `npx`) are not supported: running them needs
+ * `cmd.exe`, which would interpret agent-supplied arguments as shell syntax. Point the
+ * server at `node.exe` and the package entry script instead.
+ */
+export function resolveStdioExecutable(command: string, platform = process.platform): string {
+  if (platform !== "win32") return command;
+  const hasPath = isAbsolute(command) || command.includes("/") || command.includes("\\");
+  const directories = hasPath ? [""] : (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  for (const directory of directories) {
+    const candidate = hasPath ? command : join(directory, command);
+    if (extname(candidate).toLowerCase() === ".exe") {
+      if (existsSync(candidate)) return candidate;
+    } else if (!extname(candidate) && existsSync(`${candidate}.exe`)) {
+      return `${candidate}.exe`;
+    }
   }
-  return /[\s"&|<>^()%!]/u.test(value) ? `"${value.replace(/"/gu, '\\"')}"` : value;
+  throw new Error(
+    `Cannot start '${command}': only .exe programs are supported on Windows. For an npm package, use the full path to node.exe with the package's entry script as the first argument.`,
+  );
 }
 
 /**
  * Runs `run` against a local stdio MCP server. The server is spawned for the duration
  * of the call (the same one-shot model as HTTP), initialized, and killed afterwards.
+ * No shell is involved, so arguments reach the server exactly as configured.
  */
 async function withStdioSession<T>(
   config: McpServerConfig,
   run: (request: StdioRequest) => Promise<T>,
 ): Promise<T> {
   if (!config.command) throw new Error(`MCP server ${config.name} has no command.`);
-  // Native executables (for example node.exe or a full path to a .exe) run without a
-  // shell. Commands such as `npx` are .cmd shims on Windows and need one.
-  const windows = process.platform === "win32";
-  const useShell = windows && !(isAbsolute(config.command) && /\.exe$/iu.test(config.command));
-  const child = spawn(
-    config.command,
-    useShell ? config.args.map(quoteWindowsShellArg) : config.args,
-    { stdio: ["pipe", "pipe", "pipe"], shell: useShell, windowsHide: true },
-  );
+  const executable = resolveStdioExecutable(config.command);
+  const child = spawn(executable, config.args, {
+    stdio: ["pipe", "pipe", "pipe"],
+    shell: false,
+    windowsHide: true,
+  });
   const pending = new Map<
     number,
     { resolve: (value: unknown) => void; reject: (error: Error) => void }
@@ -143,36 +157,44 @@ async function withStdioSession<T>(
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
     buffer += chunk;
-    let newline = buffer.indexOf("\n");
+    let newline = buffer.indexOf(NEWLINE);
     while (newline >= 0) {
       const line = buffer.slice(0, newline).trim();
       buffer = buffer.slice(newline + 1);
-      newline = buffer.indexOf("\n");
+      newline = buffer.indexOf(NEWLINE);
       if (!line) continue;
-      let message: { id?: unknown; result?: unknown; error?: { message?: string } };
+      let message: unknown;
       try {
-        message = JSON.parse(line) as typeof message;
+        message = JSON.parse(line);
       } catch {
         continue; // Non-JSON lines are server logs written to stdout; ignore them.
       }
-      if (typeof message.id !== "number") continue;
-      const entry = pending.get(message.id);
+      if (typeof message !== "object" || message === null) continue;
+      const record = message as { id?: unknown; result?: unknown; error?: { message?: string } };
+      if (typeof record.id !== "number") continue;
+      const entry = pending.get(record.id);
       if (!entry) continue;
-      pending.delete(message.id);
-      if (message.error) {
+      pending.delete(record.id);
+      if (record.error) {
         entry.reject(
-          new Error(message.error.message ?? `MCP server ${config.name} returned an error.`),
+          new Error(record.error.message ?? `MCP server ${config.name} returned an error.`),
         );
       } else {
-        entry.resolve(message.result ?? null);
+        entry.resolve(record.result ?? null);
       }
     }
   });
   child.stderr.resume();
+  // Stream errors (for example writing to a child that already closed stdin) must not
+  // crash the host process; they fail the outstanding requests instead.
+  child.stdin.on("error", (error) =>
+    failAll(new Error(`MCP server ${config.name} stopped accepting input: ${error.message}`)),
+  );
   child.on("error", (error) =>
     failAll(new Error(`MCP server ${config.name} could not start: ${error.message}`)),
   );
-  child.on("exit", (code, signal) =>
+  // 'close' fires after stdout has drained, so a final response is still delivered.
+  child.on("close", (code, signal) =>
     failAll(
       new Error(
         `MCP server ${config.name} exited (${signal ? `signal ${signal}` : `code ${code ?? "unknown"}`}).`,
@@ -199,7 +221,7 @@ async function withStdioSession<T>(
         },
       });
       child.stdin.write(
-        `${JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? {} })}\n`,
+        `${JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? {} })}${NEWLINE}`,
       );
     });
 
@@ -211,7 +233,7 @@ async function withStdioSession<T>(
     });
     if (!closed) {
       child.stdin.write(
-        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}${NEWLINE}`,
       );
     }
     return await run(request);

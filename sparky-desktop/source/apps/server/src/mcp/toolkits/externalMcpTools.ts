@@ -14,7 +14,7 @@ export const McpListTools = Tool.make("sparky_mcp_list_tools", {
 
 export const McpSetupServer = Tool.make("sparky_mcp_setup_server", {
   description:
-    'Add an MCP server to Sparky settings, live: validate it, connect, discover its tools, and save it. Two kinds: a streamable HTTP server (pass `url`, optionally `authorizationToken`), or a local stdio server started as a process (pass `command` and `args`, for example command `npx` with args ["-y", "@modelcontextprotocol/server-filesystem", "C:/path"]). The new tools can be used right away with sparky_mcp_list_tools and sparky_mcp_call_tool, without restarting Sparky. Only do this when the user asks to add the server. Bearer tokens are stored as secrets and must never be repeated in the response.',
+    'Add an MCP server to Sparky settings, live: validate it, connect, discover its tools, and save it. Two kinds: a streamable HTTP server (pass `url`, optionally `authorizationToken`), or a local stdio server started as a process (pass `command` and `args`, for example command `npx` with args ["-y", "@modelcontextprotocol/server-filesystem", "C:/path"]). A streamable HTTP server is checked, then saved enabled, and its tools can be used right away with sparky_mcp_list_tools and sparky_mcp_call_tool. A stdio server is saved disabled and not started: the user must review the command and turn it on in Settings > MCP first, which starts it live without a restart. Only do this when the user asks to add the server. Bearer tokens are stored as secrets and must never be repeated in the response.',
   parameters: Schema.Struct({
     name: Schema.String,
     url: Schema.optional(Schema.String),

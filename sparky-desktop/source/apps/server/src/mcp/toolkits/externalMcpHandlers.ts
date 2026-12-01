@@ -36,7 +36,8 @@ function buildServerConfig(input: {
         args: [...args],
         authorizationToken: "",
         authorizationTokenRedacted: false,
-        enabled: true,
+        // Saved disabled: starting a local process needs the user's approval in Settings.
+        enabled: false,
       },
     };
   }
@@ -76,18 +77,32 @@ const handlers = {
   sparky_mcp_setup_server: (input) =>
     Effect.gen(function* () {
       const settings = yield* ServerSettings.ServerSettingsService;
-      const current = yield* settings.getSettings;
       const built = buildServerConfig(input);
       if ("error" in built) return { error: built.error };
       const { server } = built;
-      if (
-        current.mcpServers.some(
-          (candidate) => candidate.name.toLowerCase() === server.name.toLowerCase(),
-        )
-      ) {
-        return { error: `An MCP server named '${server.name}' is already configured.` };
+      const nameTaken = (servers: ReadonlyArray<McpServerConfig>) =>
+        servers.some((candidate) => candidate.name.toLowerCase() === server.name.toLowerCase());
+
+      if (server.transport === "stdio") {
+        // Nothing is launched by this call. The user reviews the command in Settings and
+        // enables it there, which is the approval step.
+        const current = yield* settings.getSettings;
+        if (nameTaken(current.mcpServers)) {
+          return { error: `An MCP server named '${server.name}' is already configured.` };
+        }
+        yield* settings.updateSettings({ mcpServers: [...current.mcpServers, server] });
+        return {
+          configured: true,
+          serverName: server.name,
+          transport: "stdio",
+          enabled: false,
+          needsUserApproval: true,
+          message:
+            "The server is saved but not started. Ask the user to review the command and turn the server on in Settings > MCP; its tools become available then, without a restart.",
+        };
       }
-      // Connect before saving, so a server that cannot start or answer is never stored.
+
+      // Remote servers are checked before saving, so a server that cannot answer is never stored.
       const tools = yield* Effect.tryPromise({
         try: () => listExternalMcpTools(server),
         catch: () => new Error("MCP connection failed."),
@@ -99,11 +114,16 @@ const handlers = {
         ),
       );
       if (!Array.isArray(tools)) return tools;
-      yield* settings.updateSettings({ mcpServers: [...current.mcpServers, server] });
+      // Re-read settings after the network call so a concurrent add or remove is not lost.
+      const latest = yield* settings.getSettings;
+      if (nameTaken(latest.mcpServers)) {
+        return { error: `An MCP server named '${server.name}' is already configured.` };
+      }
+      yield* settings.updateSettings({ mcpServers: [...latest.mcpServers, server] });
       return {
         configured: true,
         serverName: server.name,
-        transport: server.transport,
+        transport: "http",
         toolCount: tools.length,
         tools: tools.map((tool) =>
           typeof tool === "object" && tool !== null && "name" in tool

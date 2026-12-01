@@ -95,8 +95,7 @@ const swell = (dur = 2.2) => mk(dur, (t, p) => {
   return (Math.sin(2 * Math.PI * (200 + 400 * p) * t) * 0.15 + (rnd() * 2 - 1) * 0.1) * env;
 });
 
-const S = (s) => s; // clarity: all times are seconds on the master timeline
-const sc = { hook: 0, reveal: 3.9, claude: 8.2, notify: 19.3, polish: 26.3, language: 30.8, browser: 37.4, also: 43.5, outro: 47.7 };
+const sc = { intro: 0, claude: 8.2, window: 19.3, language: 30.8, browser: 37.4, also: 43.5, outro: 47.7 };
 const fr = (f) => f / 60;
 const at = (scene, f) => sc[scene] + fr(f);
 
@@ -135,73 +134,79 @@ const typeTicks = (t0, n, cps, g = 0.3, pitch = 1) => {
 };
 const whooshAt = (t, dur = 0.9, g = 0.5, up = true) => add(t, whoosh(dur, up), g);
 
-// hook (0–4.4): letters assemble, markers settle, bloom builds
+// intro (0 → 8.6): letters assemble, StepWhip, match-cut dot→orb, wordmark, tag, squares, zoom into orb
 add(0.05, whoosh(0.9, true), 0.18);
 typeTicks(0.2, 9, 14, 0.18, 0.8);
 add(1.75, slap(), 0.25);
-typeTicks(1.9, 8, 18, 0.2, 1.1);
-add(3.1, swell(1.3), 0.5);
-whooshAt(3.35, 1.0, 0.45, true);
-// reveal (3.9)
-add(at("reveal", 24), bell(hz(81), 1.8), 0.35);
-add(at("reveal", 26), kick(), 0.6);
-typeTicks(at("reveal", 50), 6, 12, 0.34, 1.05);
-add(at("reveal", 112), slap(), 0.55);
-for (let i = 0; i < 8; i++) add(at("reveal", 176 + i * 5), bell(hz(76 + i * 2), 0.6), 0.2, -0.5 + i / 7);
+whooshAt(at("intro", 104), 0.5, 0.35, true);
+whooshAt(at("intro", 113), 0.5, 0.35, true);
+add(at("intro", 140), bell(hz(88), 0.9), 0.3);
+add(3.1, swell(1.2), 0.5);
+whooshAt(at("intro", 198), 1.1, 0.5, true);
+add(at("intro", 246), bell(hz(81), 1.8), 0.4);
+add(at("intro", 258), kick(), 0.7);
+typeTicks(at("intro", 278), 6, 12, 0.34, 1.05);
+add(at("intro", 322), slap(), 0.55);
+whooshAt(at("intro", 346), 0.6, 0.25, true);
+for (let i = 0; i < 8; i++) add(at("intro", 372 + i * 5), bell(hz(76 + i * 2), 0.6), 0.2, -0.5 + i / 7);
+whooshAt(at("intro", 476), 0.9, 0.5, true);
 // claude (8.2)
-whooshAt(8.0, 0.9, 0.5, true);
 add(at("claude", 6), kick(), 0.5);
 add(at("claude", 8), bell(hz(69), 2.0), 0.22);
-typeTicks(at("claude", 54), 25, 19, 0.28);
-whooshAt(at("claude", 140), 0.9, 0.4, true);
-add(at("claude", 248), click(), 0.7);
-add(at("claude", 252), bell(hz(88), 0.8), 0.18);
-add(at("claude", 304), click(), 0.7);
-add(at("claude", 308), bell(hz(93), 0.9), 0.2);
-typeTicks(at("claude", 340), 37, 24, 0.22);
-add(at("claude", 410), click(), 0.8);
-whooshAt(at("claude", 412), 0.7, 0.3, true);
-whooshAt(at("claude", 410), 0.9, 0.45, false);
-[434, 476, 518].forEach((f, i) => add(at("claude", f), pluck(hz(64 + i * 3), 0.7), 0.3));
-[532, 540, 548].forEach((f, i) => add(at("claude", f), bell(hz(85 + i * 2), 0.7), 0.2));
-add(at("claude", 588), slap(), 0.6);
-add(at("claude", 590), bell(hz(76), 1.6), 0.25);
-// notify (19.3)
+whooshAt(at("claude", 14), 0.45, 0.35, true);
+whooshAt(at("claude", 24), 0.45, 0.35, true);
+typeTicks(at("claude", 64), 25, 19, 0.28);
+whooshAt(at("claude", 150), 0.9, 0.5, true);
+const cg = (g) => at("claude", 150 + g);
+add(cg(88), click(), 0.7); add(cg(92), bell(hz(88), 0.8), 0.18);
+add(cg(140), click(), 0.7); add(cg(144), bell(hz(93), 0.9), 0.2);
+typeTicks(cg(172), 37, 24, 0.22);
+add(cg(252), click(), 0.8); whooshAt(cg(252), 0.6, 0.4, true);
+[284, 306].forEach((g, i) => add(cg(g), pluck(hz(64 + i * 3), 0.7), 0.3));
+add(cg(330), bell(hz(88), 1.0), 0.3);
+whooshAt(cg(350), 0.9, 0.5, true);
+[400, 440, 480].forEach((g, i) => add(cg(g), pluck(hz(66 + i * 3), 0.6), 0.28));
+[480, 488, 496].forEach((g, i) => add(cg(g), bell(hz(85 + i * 2), 0.7), 0.2));
+add(cg(508), slap(), 0.6); add(cg(510), bell(hz(76), 1.6), 0.25);
+// window (19.3)
 whooshAt(19.05, 0.8, 0.4, true);
-[44, 122, 200].forEach((f, i) => {
-  add(at("notify", f), bell(hz(88), 1.0), 0.45, 0.45);
-  add(at("notify", f) + 0.11, bell(hz(95), 1.1), 0.4, 0.45);
-  add(at("notify", f) + 0.05, whoosh(0.35, true), 0.2, 0.4);
+[44, 122, 200].forEach((f) => {
+  add(at("window", f), bell(hz(88), 1.0), 0.45, 0.45);
+  add(at("window", f) + 0.11, bell(hz(95), 1.1), 0.4, 0.45);
+  add(at("window", f) + 0.05, whoosh(0.35, true), 0.2, 0.4);
 });
-[90, 112, 134].forEach((f) => add(at("notify", f), slap(), 0.4));
-add(at("notify", 322), click(), 0.8);
-add(at("notify", 326), bell(hz(83), 1.3), 0.28);
-whooshAt(at("notify", 330), 0.7, 0.3, true);
-// polish (26.3)
-whooshAt(26.1, 0.7, 0.4, true);
-add(at("polish", 72), tick(1.1), 0.6);
-add(at("polish", 76), bell(hz(88), 1.0), 0.32);
-add(at("polish", 152), whoosh(0.35, false), 0.3);
-add(at("polish", 186), click(), 0.5);
+add(at("window", 322), click(), 0.8);
+add(at("window", 326), bell(hz(83), 1.3), 0.28);
+whooshAt(at("window", 330), 0.9, 0.45, true);
+add(at("window", 340), bell(hz(90), 0.9), 0.25);
+whooshAt(at("window", 446), 0.8, 0.45, true);
+add(at("window", 458), tick(1.1), 0.6); add(at("window", 462), bell(hz(88), 1.0), 0.32);
+whooshAt(at("window", 520), 0.9, 0.5, true);
+add(at("window", 592), whoosh(0.35, false), 0.3);
+add(at("window", 630), click(), 0.5);
+whooshAt(at("window", 700), 0.8, 0.4, true);
 // language (30.8)
 whooshAt(30.6, 0.8, 0.4, true);
-[154, 284].forEach((f, i) => {
-  whooshAt(at("language", f) - 0.1, 0.5, 0.3, true);
-  add(at("language", f) + 0.1, bell(hz(81 + i * 3), 1.4), 0.3);
-});
 add(at("language", 24), bell(hz(76), 1.2), 0.25);
+[154, 286].forEach((f, i) => {
+  add(at("language", f - 20), click(), 0.6);
+  whooshAt(at("language", f) - 0.05, 0.7, 0.4, true);
+  add(at("language", f) + 0.25, bell(hz(81 + i * 3), 1.4), 0.3);
+});
 // browser (37.4)
 whooshAt(37.2, 0.8, 0.45, true);
-for (let i = 0; i < 13; i++) add(at("browser", 40 + i * 4), tick(0.9 + i * 0.04), 0.4, -0.7 + (i / 12) * 1.4);
-[150, 164].forEach((f) => add(at("browser", f), slap(), 0.45));
+add(at("browser", 14), kick(), 0.8); add(at("browser", 16), bell(hz(88), 1.4), 0.3);
+whooshAt(at("browser", 22), 0.5, 0.35, true);
+for (let i = 0; i < 13; i++) add(at("browser", 36 + i * 4), tick(0.9 + i * 0.04), 0.4, -0.7 + (i / 12) * 1.4);
+[170, 184].forEach((f) => add(at("browser", f), slap(), 0.45));
 const pent = [0, 2, 4, 7, 9];
-for (let i = 0; i < 13; i++) add(at("browser", 236 + i * 7), bell(hz(76 + pent[i % 5] + 12 * Math.floor(i / 5)), 0.7), 0.2, -0.6 + (i / 12) * 1.2);
+for (let i = 0; i < 13; i++) add(at("browser", 250 + i * 7), bell(hz(76 + pent[i % 5] + 12 * Math.floor(i / 5)), 0.7), 0.2, -0.6 + (i / 12) * 1.2);
 // also (43.5)
 whooshAt(43.3, 0.7, 0.4, true);
 add(at("also", 96), click(), 0.7);
 add(at("also", 112), whoosh(0.3, true), 0.25);
-add(at("also", 150), slap(), 0.6);
-add(at("also", 152), bell(hz(72), 1.0), 0.2);
+add(at("also", 140), kick(), 0.7); add(at("also", 140), noise(0.4, 7000, 800, (t) => Math.exp(-t * 9)), 0.4);
+add(at("also", 150), slap(), 0.6); add(at("also", 152), bell(hz(72), 1.0), 0.2);
 // outro (47.7)
 whooshAt(47.5, 0.8, 0.45, true);
 for (let i = 0; i < 4; i++) {
@@ -212,12 +217,13 @@ for (let i = 0; i < 4; i++) {
 }
 add(at("outro", 196), swell(1.2), 0.6);
 whooshAt(at("outro", 205), 0.9, 0.5, true);
-add(at("outro", 216), kick(), 0.9);
-add(at("outro", 217), bell(hz(88), 3.0), 0.4);
-add(at("outro", 217), bell(hz(76), 3.0), 0.3);
-add(at("outro", 217), bell(hz(81), 3.0), 0.3);
-add(at("outro", 280), slap(), 0.6);
-add(at("outro", 312), bell(hz(100), 2.4), 0.22);
+add(at("outro", 226), kick(), 0.9);
+add(at("outro", 227), bell(hz(88), 3.0), 0.4);
+add(at("outro", 227), bell(hz(76), 3.0), 0.3);
+add(at("outro", 227), bell(hz(81), 3.0), 0.3);
+add(at("outro", 284), slap(), 0.6);
+add(at("outro", 316), bell(hz(100), 2.4), 0.22);
+[262, 326, 390, 454].forEach((f, i) => add(at("outro", f), bell(hz(88 - i * 2), 1.6), 0.14));
 
 // normalise to −3 dBFS peak, write 16-bit WAV
 let peak = 0;

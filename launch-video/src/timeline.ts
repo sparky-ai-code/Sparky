@@ -5,11 +5,9 @@ export const H = 1080;
 
 // [start, end] in seconds. Scenes overlap ~0.5s so hand-offs are blur/bloom, never hard cuts.
 export const SCENES = {
-  hook: [0, 4.4],
-  reveal: [3.9, 8.6],
+  intro: [0, 8.6],
   claude: [8.2, 19.8],
-  notify: [19.3, 26.8],
-  polish: [26.3, 31.3],
+  window: [19.3, 31.3],
   language: [30.8, 37.9],
   browser: [37.4, 44.0],
   also: [43.5, 48.2],

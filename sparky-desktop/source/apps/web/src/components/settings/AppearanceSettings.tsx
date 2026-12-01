@@ -31,7 +31,9 @@ const CORNER_STYLE_OPTIONS = [
 
 // Lets the user undo, remove, or approve the custom CSS and JavaScript applied to
 // Sparky's UI. Sparky can propose the same changes from chat through the sparky_ui_*
-// tools, but JavaScript only runs after the user approves it here.
+// tools, but JavaScript only runs after the user approves it here. The buttons send
+// intents, which the server applies to the latest customization, so they cannot
+// overwrite a change that arrived after this panel last rendered.
 function CustomUiSettingsSection() {
   const ui = usePrimarySettings((settings) => settings.uiCustomization);
   const updateSettings = useUpdatePrimarySettings();
@@ -54,18 +56,7 @@ function CustomUiSettingsSection() {
               variant="outline"
               size="sm"
               disabled={!hasPrevious}
-              onClick={() =>
-                void updateSettings({
-                  uiCustomization: {
-                    css: ui.previousCss,
-                    js: ui.previousJs,
-                    jsApproved: ui.previousJs === ui.js ? ui.jsApproved : false,
-                    previousCss: ui.css,
-                    previousJs: ui.js,
-                    revision: ui.revision + 1,
-                  },
-                })
-              }
+              onClick={() => void updateSettings({ uiCustomization: { action: "undo" } })}
             >
               Undo last change
             </Button>
@@ -73,18 +64,7 @@ function CustomUiSettingsSection() {
               variant="outline"
               size="sm"
               disabled={!hasCustomUi}
-              onClick={() =>
-                void updateSettings({
-                  uiCustomization: {
-                    css: "",
-                    js: "",
-                    jsApproved: false,
-                    previousCss: ui.css,
-                    previousJs: ui.js,
-                    revision: ui.revision + 1,
-                  },
-                })
-              }
+              onClick={() => void updateSettings({ uiCustomization: { action: "remove" } })}
             >
               Remove customization
             </Button>
@@ -100,16 +80,7 @@ function CustomUiSettingsSection() {
             <Button
               size="sm"
               onClick={() =>
-                void updateSettings({
-                  uiCustomization: {
-                    css: ui.css,
-                    js: ui.js,
-                    jsApproved: true,
-                    revision: ui.revision,
-                    previousCss: ui.previousCss,
-                    previousJs: ui.previousJs,
-                  },
-                })
+                void updateSettings({ uiCustomization: { approveRevision: ui.revision } })
               }
             >
               Approve and run

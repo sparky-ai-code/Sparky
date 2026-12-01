@@ -507,7 +507,13 @@ export const UiCustomization = Schema.Struct({
 });
 export type UiCustomization = typeof UiCustomization.Type;
 
+// Intents are applied by the server to the latest settings, under the settings write lock.
+// They never send a whole list or record, so a stale client cannot overwrite a newer change.
 const UiCustomizationPatch = Schema.Struct({
+  // "undo" restores the previous revision; "remove" clears CSS and JS.
+  action: Schema.optionalKey(Schema.Literals(["undo", "remove"])),
+  // Approves the JavaScript only if the stored revision still equals this value.
+  approveRevision: Schema.optionalKey(Schema.Number),
   css: Schema.optionalKey(Schema.String),
   js: Schema.optionalKey(Schema.String),
   jsApproved: Schema.optionalKey(Schema.Boolean),
@@ -696,6 +702,12 @@ const CheckpointSettingsPatch = Schema.Struct({
 
 export const ServerSettingsPatch = Schema.Struct({
   mcpServers: Schema.optionalKey(Schema.Array(McpServerConfig)),
+  // Intents for MCP servers: applied to the latest list, so concurrent edits are kept.
+  mcpServerAdd: Schema.optionalKey(McpServerConfig),
+  mcpServerRemove: Schema.optionalKey(TrimmedNonEmptyString),
+  mcpServerEnabled: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, enabled: Schema.Boolean }),
+  ),
   computerUse: Schema.optionalKey(ComputerUseSettingsPatch),
   uiCustomization: Schema.optionalKey(UiCustomizationPatch),
   // Server settings

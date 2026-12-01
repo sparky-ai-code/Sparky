@@ -1,4 +1,9 @@
-import { ServerSettings, type ServerSettingsPatch } from "@sparky/contracts";
+import {
+  ServerSettings,
+  type McpServerConfig,
+  type ServerSettingsPatch,
+  type UiCustomization,
+} from "@sparky/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { deepMerge } from "./Struct.ts";
@@ -71,12 +76,95 @@ function mergeModelSelectionOptionsById(input: {
  * replace-on-provider/model updates. This prevents stale nested options from
  * surviving a reset patch that intentionally omits options.
  */
+type UiCustomizationPatch = NonNullable<ServerSettingsPatch["uiCustomization"]>;
+
+/**
+ * Applies MCP server intents to the list as it is now. An add whose name is already
+ * taken is ignored, so a stale client cannot create a duplicate.
+ */
+function applyMcpServerIntents(
+  servers: ReadonlyArray<McpServerConfig>,
+  intents: {
+    readonly mcpServerAdd?: McpServerConfig | undefined;
+    readonly mcpServerRemove?: string | undefined;
+    readonly mcpServerEnabled?: { readonly id: string; readonly enabled: boolean } | undefined;
+  },
+): McpServerConfig[] {
+  let result = [...servers];
+  if (intents.mcpServerRemove !== undefined) {
+    const id = intents.mcpServerRemove;
+    result = result.filter((server) => server.id !== id);
+  }
+  if (intents.mcpServerEnabled !== undefined) {
+    const { id, enabled } = intents.mcpServerEnabled;
+    result = result.map((server) => (server.id === id ? { ...server, enabled } : server));
+  }
+  if (intents.mcpServerAdd !== undefined) {
+    const added = intents.mcpServerAdd;
+    const nameTaken = result.some(
+      (server) => server.name.toLowerCase() === added.name.toLowerCase(),
+    );
+    if (!nameTaken) result = [...result, added];
+  }
+  return result;
+}
+
+/**
+ * Applies a customization patch to the customization as it is now. `action` and
+ * `approveRevision` are intents; the remaining fields are plain values merged as before.
+ */
+function applyUiCustomizationPatch(
+  current: UiCustomization,
+  patch: UiCustomizationPatch | undefined,
+): UiCustomization {
+  if (!patch) return current;
+  const { action, approveRevision, ...values } = patch;
+  let ui: UiCustomization = { ...current, ...values };
+  if (action === "undo") {
+    const hasPrevious = current.previousCss !== current.css || current.previousJs !== current.js;
+    if (!hasPrevious) return current;
+    ui = {
+      ...ui,
+      css: current.previousCss,
+      js: current.previousJs,
+      // Undo brings back the previous JavaScript, which must be approved again if it differs.
+      jsApproved: current.previousJs === current.js ? current.jsApproved : false,
+      previousCss: current.css,
+      previousJs: current.js,
+      revision: current.revision + 1,
+    };
+  } else if (action === "remove") {
+    if (current.css === "" && current.js === "") return current;
+    ui = {
+      ...ui,
+      css: "",
+      js: "",
+      jsApproved: false,
+      previousCss: current.css,
+      previousJs: current.js,
+      revision: current.revision + 1,
+    };
+  }
+  // Approval applies only to the revision the user actually reviewed.
+  if (approveRevision !== undefined && approveRevision === ui.revision && ui.js.trim() !== "") {
+    ui = { ...ui, jsApproved: true };
+  }
+  return ui;
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   patch: ServerSettingsPatch,
 ): ServerSettings {
   const selectionPatch = patch.textGenerationModelSelection;
-  const { automaticGitFetchInterval, ...patchForMerge } = patch;
+  const {
+    automaticGitFetchInterval,
+    mcpServerAdd,
+    mcpServerRemove,
+    mcpServerEnabled,
+    uiCustomization: uiPatch,
+    ...patchForMerge
+  } = patch;
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacements = {
     ...next,
@@ -84,6 +172,12 @@ export function applyServerSettingsPatch(
       ? { providerInstances: patch.providerInstances }
       : {}),
     ...(automaticGitFetchInterval !== undefined ? { automaticGitFetchInterval } : {}),
+    mcpServers: applyMcpServerIntents(next.mcpServers, {
+      mcpServerAdd,
+      mcpServerRemove,
+      mcpServerEnabled,
+    }),
+    uiCustomization: applyUiCustomizationPatch(current.uiCustomization, uiPatch),
   };
   if (!selectionPatch) {
     return nextWithReplacements;

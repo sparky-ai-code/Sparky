@@ -29,7 +29,6 @@ export function McpSettingsPanel() {
     reportFailure: false,
   });
 
-  const save = (next: typeof connections) => updateSettings({ mcpServers: next });
   const refreshServerStatuses = useCallback(async () => {
     if (!environmentId) return;
     setCheckingStatus(true);
@@ -65,9 +64,9 @@ export function McpSettingsPanel() {
       ) {
         throw new Error("Choose a unique server name.");
       }
-      save([
-        ...connections,
-        {
+      // Sent as an intent: the server adds it to the latest list, so a concurrent change is not lost.
+      void updateSettings({
+        mcpServerAdd: {
           id: crypto.randomUUID(),
           name: normalizedName,
           transport: "http",
@@ -78,7 +77,7 @@ export function McpSettingsPanel() {
           authorizationTokenRedacted: false,
           enabled: true,
         },
-      ]);
+      });
       setName("");
       setEndpoint("");
       setAuthorizationToken("");
@@ -176,13 +175,9 @@ export function McpSettingsPanel() {
               <Switch
                 checked={connection.enabled}
                 onCheckedChange={(enabled) =>
-                  save(
-                    connections.map((server) =>
-                      server.id === connection.id
-                        ? { ...server, enabled: Boolean(enabled) }
-                        : server,
-                    ),
-                  )
+                  void updateSettings({
+                    mcpServerEnabled: { id: connection.id, enabled: Boolean(enabled) },
+                  })
                 }
                 aria-label={`${connection.enabled ? "Disable" : "Enable"} ${connection.name}`}
               />
@@ -191,7 +186,7 @@ export function McpSettingsPanel() {
                 size="icon-sm"
                 variant="ghost"
                 aria-label={`Remove ${connection.name}`}
-                onClick={() => save(connections.filter((item) => item.id !== connection.id))}
+                onClick={() => void updateSettings({ mcpServerRemove: connection.id })}
               >
                 <Trash2Icon className="size-4" />
               </Button>

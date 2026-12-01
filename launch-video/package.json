@@ -1,0 +1,24 @@
+{
+  "name": "sparky-151-launch",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sparky 1.5.1 launch film (Remotion). Not part of the app build.",
+  "scripts": {
+    "assets": "node scripts/sync-assets.mjs",
+    "audio": "node gen-audio.mjs && node scripts/master-audio.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Sparky151Launch out/sparky-1.5.1-launch.mp4 --concurrency=4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/media-utils": "4.0.548",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "4.0.548",
+    "typescript": "^5.9.0"
+  }
+}

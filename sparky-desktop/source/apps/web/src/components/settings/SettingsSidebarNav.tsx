@@ -8,6 +8,7 @@ import {
   BrainIcon,
   GaugeIcon,
   KeyboardIcon,
+  LanguagesIcon,
   MousePointer2Icon,
   PlugZapIcon,
   SearchIcon,
@@ -16,6 +17,8 @@ import {
 import { useCanGoBack, useNavigate } from "@tanstack/react-router";
 
 import { isElectron } from "../../env";
+import { useClientSettings } from "../../hooks/useSettings";
+import { translate } from "../../language";
 import { McpIcon } from "./McpIcon";
 import {
   SidebarContent,
@@ -35,6 +38,7 @@ export type SettingsSectionPath =
   | "/settings/personalize"
   | "/settings/appearance"
   | "/settings/keybindings"
+  | "/settings/language"
   | "/settings/models"
   | "/settings/plugins"
   | "/settings/mcp"
@@ -78,6 +82,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
     icon: GaugeIcon,
   },
   { label: "Keybindings", section: "Preferences", to: "/settings/keybindings", icon: KeyboardIcon },
+  { label: "Language", section: "Preferences", to: "/settings/language", icon: LanguagesIcon },
   { label: "Archive", section: "Data", to: "/settings/archived", icon: ArchiveIcon },
 ];
 
@@ -87,11 +92,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const navigate = useNavigate();
   const canGoBack = useCanGoBack();
   const { isMobile, setOpenMobile } = useSidebar();
+  const language = useClientSettings((settings) => settings.language);
+  const t = (text: string) => translate(language, text);
   const [search, setSearch] = useState("");
   const filteredItems = SETTINGS_NAV_ITEMS.filter(
     (item) =>
       (isElectron || item.to !== "/settings/computer-use") &&
-      item.label.toLowerCase().includes(search.trim().toLowerCase()),
+      t(item.label).toLowerCase().includes(search.trim().toLowerCase()),
   );
   const handleSectionClick = useCallback(
     (to: SettingsSectionPath) => {
@@ -123,8 +130,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.currentTarget.value)}
-              placeholder="Search settings"
-              aria-label="Search settings sections"
+              placeholder={t("Search settings")}
+              aria-label={t("Search settings sections")}
               className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
             />
           </label>
@@ -135,7 +142,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           return (
             <SidebarGroup key={section} className="px-2 py-0.5">
               <SidebarGroupLabel className="h-7 px-2.5 text-[11px] font-medium text-muted-foreground/75">
-                {section}
+                {t(section)}
               </SidebarGroupLabel>
               <SidebarMenu className="gap-1">
                 {sectionItems.map((item) => {
@@ -160,7 +167,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                               : "size-4 shrink-0 text-muted-foreground/60"
                           }
                         />
-                        <span className="truncate">{item.label}</span>
+                        <span className="truncate">{t(item.label)}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   );
@@ -170,7 +177,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           );
         })}
         {filteredItems.length === 0 ? (
-          <p className="px-5 py-4 text-xs text-muted-foreground">No settings sections found.</p>
+          <p className="px-5 py-4 text-xs text-muted-foreground">{t("No settings sections found.")}</p>
         ) : null}
       </SidebarContent>
 
@@ -185,7 +192,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 onClick={handleBackClick}
               >
                 <ArrowLeftIcon className="size-4" />
-                <span>Back</span>
+                <span>{t("Back")}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

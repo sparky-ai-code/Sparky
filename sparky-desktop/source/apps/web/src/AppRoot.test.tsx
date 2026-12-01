@@ -25,9 +25,10 @@ describe("AppRoot", () => {
     const accountChildren = isValidElement<{ readonly children: ReactNode }>(accountRoot)
       ? Children.toArray(accountRoot.props.children)
       : [];
-    expect(accountChildren).toHaveLength(2);
-    expect(isValidElement(accountChildren[0]) && accountChildren[0].type).toBe(RouterProvider);
-    expect(isValidElement(accountChildren[1]) && accountChildren[1].type).toBe(
+    expect(accountChildren).toHaveLength(3);
+    expect(isValidElement(accountChildren[0])).toBe(true);
+    expect(isValidElement(accountChildren[1]) && accountChildren[1].type).toBe(RouterProvider);
+    expect(isValidElement(accountChildren[2]) && accountChildren[2].type).toBe(
       PluginAuthorizationCardHost,
     );
 

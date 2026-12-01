@@ -9,6 +9,10 @@ import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.t
 
 // ── Client Settings (local-only) ───────────────────────────────
 
+export const AppLanguage = Schema.Literals(["en", "ar", "es"]);
+export type AppLanguage = typeof AppLanguage.Type;
+export const DEFAULT_APP_LANGUAGE: AppLanguage = "en";
+
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 export const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
@@ -62,6 +66,7 @@ export type PullRequestReviewEffort = typeof PullRequestReviewEffort.Type;
 export const DEFAULT_PULL_REQUEST_REVIEW_EFFORT: PullRequestReviewEffort = "thorough";
 
 export const ClientSettingsSchema = Schema.Struct({
+  language: AppLanguage.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_APP_LANGUAGE))),
   onboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   onboardingUseCase: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   cloudDataSharingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -682,6 +687,7 @@ export const ServerSettingsPatch = Schema.Struct({
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
 export const ClientSettingsPatch = Schema.Struct({
+  language: Schema.optionalKey(AppLanguage),
   onboardingCompleted: Schema.optionalKey(Schema.Boolean),
   onboardingUseCase: Schema.optionalKey(TrimmedString),
   cloudDataSharingEnabled: Schema.optionalKey(Schema.Boolean),

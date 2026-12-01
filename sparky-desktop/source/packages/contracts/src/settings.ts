@@ -497,10 +497,27 @@ export type McpServerConfig = typeof McpServerConfig.Type;
 // JavaScript never runs until the user approves that exact revision in Settings. Any
 // change to `js` made through the agent tools clears approval, so a prompt-injected
 // script cannot execute on its own.
+// A saved design in the customization library. Each design keeps its own JavaScript
+// approval, so switching to it re-applies exactly what the user approved for it.
+export const UiDesign = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  css: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  js: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  jsApproved: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  archived: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  createdAt: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  updatedAt: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+});
+export type UiDesign = typeof UiDesign.Type;
+
 export const UiCustomization = Schema.Struct({
   css: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   js: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   jsApproved: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // The library of designs, and the id of the design currently applied ("" when none).
+  designs: Schema.Array(UiDesign).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  activeDesignId: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   revision: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   previousCss: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   previousJs: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -512,6 +529,18 @@ export type UiCustomization = typeof UiCustomization.Type;
 const UiCustomizationPatch = Schema.Struct({
   // "undo" restores the previous revision; "remove" clears CSS and JS.
   action: Schema.optionalKey(Schema.Literals(["undo", "remove"])),
+  // Adds the current CSS and JavaScript to the library as a new design, with the given id and name.
+  // The design never starts approved, so it cannot grant approval by being added.
+  designCreate: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, name: TrimmedNonEmptyString }),
+  ),
+  // Library actions: apply a design, archive or restore it, or delete it.
+  designAction: Schema.optionalKey(
+    Schema.Struct({
+      type: Schema.Literals(["activate", "archive", "unarchive", "delete"]),
+      id: TrimmedNonEmptyString,
+    }),
+  ),
   // Approves the JavaScript only if the stored revision still equals this value.
   approveRevision: Schema.optionalKey(Schema.Number),
   css: Schema.optionalKey(Schema.String),

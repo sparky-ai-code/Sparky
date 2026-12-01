@@ -3,6 +3,7 @@ import {
   type McpServerConfig,
   type ServerSettingsPatch,
   type UiCustomization,
+  type UiDesign,
 } from "@sparky/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -109,17 +110,59 @@ function applyMcpServerIntents(
   return result;
 }
 
+/** Finds a design whose CSS and JavaScript match exactly, preferring one that is not archived. */
+function designMatching(designs: ReadonlyArray<UiDesign>, css: string, js: string): string {
+  const matches = designs.filter((design) => design.css === css && design.js === js);
+  return (matches.find((design) => !design.archived) ?? matches[0])?.id ?? "";
+}
+
 /**
- * Applies a customization patch to the customization as it is now. `action` and
- * `approveRevision` are intents; the remaining fields are plain values merged as before.
+ * Adds a design to the library for new CSS and JavaScript and makes it the active one.
+ * `jsApproved` is the approval that carries over to the design.
+ */
+export function recordUiDesign(
+  current: UiCustomization,
+  design: {
+    readonly id: string;
+    readonly name: string;
+    readonly css: string;
+    readonly js: string;
+    readonly jsApproved: boolean;
+    readonly now: number;
+  },
+): UiCustomization {
+  return {
+    ...current,
+    designs: [
+      ...current.designs,
+      {
+        id: design.id,
+        name: design.name,
+        css: design.css,
+        js: design.js,
+        jsApproved: design.jsApproved,
+        archived: false,
+        createdAt: design.now,
+        updatedAt: design.now,
+      },
+    ],
+    activeDesignId: design.id,
+  };
+}
+
+/**
+ * Applies a customization patch to the customization as it is now. `action`,
+ * `designAction` and `approveRevision` are intents; the remaining fields are plain
+ * values merged as before.
  */
 function applyUiCustomizationPatch(
   current: UiCustomization,
   patch: UiCustomizationPatch | undefined,
 ): UiCustomization {
   if (!patch) return current;
-  const { action, approveRevision, ...values } = patch;
+  const { action, designAction, designCreate, approveRevision, ...values } = patch;
   let ui: UiCustomization = { ...current, ...values };
+
   if (action === "undo") {
     const hasPrevious = current.previousCss !== current.css || current.previousJs !== current.js;
     if (!hasPrevious) return current;
@@ -133,6 +176,7 @@ function applyUiCustomizationPatch(
       previousJs: current.js,
       revision: current.revision + 1,
     };
+    ui = { ...ui, activeDesignId: designMatching(ui.designs, ui.css, ui.js) };
   } else if (action === "remove") {
     if (current.css === "" && current.js === "") return current;
     ui = {
@@ -143,11 +187,83 @@ function applyUiCustomizationPatch(
       previousCss: current.css,
       previousJs: current.js,
       revision: current.revision + 1,
+      activeDesignId: "",
     };
   }
-  // Approval applies only to the revision the user actually reviewed.
+
+  if (designCreate && !ui.designs.some((design) => design.id === designCreate.id)) {
+    // The design records the JavaScript approval the content has right now. New JavaScript
+    // is never approved by being added (the agent path always changes it to unapproved).
+    ui = recordUiDesign(ui, {
+      id: designCreate.id,
+      name: designCreate.name,
+      css: ui.css,
+      js: ui.js,
+      jsApproved: ui.jsApproved,
+      now: Date.now(),
+    });
+  }
+
+  if (designAction) {
+    const { type, id } = designAction;
+    const design = ui.designs.find((candidate) => candidate.id === id);
+    if (type === "archive" || type === "unarchive") {
+      if (design) {
+        ui = {
+          ...ui,
+          designs: ui.designs.map((candidate) =>
+            candidate.id === id ? { ...candidate, archived: type === "archive" } : candidate,
+          ),
+        };
+      }
+    } else if (type === "activate") {
+      if (design) {
+        const sameContent = design.css === ui.css && design.js === ui.js;
+        ui = sameContent
+          ? { ...ui, activeDesignId: id, jsApproved: design.jsApproved }
+          : {
+              ...ui,
+              css: design.css,
+              js: design.js,
+              jsApproved: design.jsApproved,
+              previousCss: ui.css,
+              previousJs: ui.js,
+              revision: ui.revision + 1,
+              activeDesignId: id,
+            };
+      }
+    } else if (type === "delete") {
+      if (design) {
+        const wasActive = ui.activeDesignId === id;
+        ui = {
+          ...ui,
+          designs: ui.designs.filter((candidate) => candidate.id !== id),
+          ...(wasActive
+            ? {
+                css: "",
+                js: "",
+                jsApproved: false,
+                previousCss: ui.css,
+                previousJs: ui.js,
+                revision: ui.revision + 1,
+                activeDesignId: "",
+              }
+            : {}),
+        };
+      }
+    }
+  }
+
+  // Approval applies only to the revision the user actually reviewed. It is also kept on
+  // the active design, so switching back to that design does not ask again.
   if (approveRevision !== undefined && approveRevision === ui.revision && ui.js.trim() !== "") {
-    ui = { ...ui, jsApproved: true };
+    ui = {
+      ...ui,
+      jsApproved: true,
+      designs: ui.designs.map((candidate) =>
+        candidate.id === ui.activeDesignId ? { ...candidate, jsApproved: true } : candidate,
+      ),
+    };
   }
   return ui;
 }

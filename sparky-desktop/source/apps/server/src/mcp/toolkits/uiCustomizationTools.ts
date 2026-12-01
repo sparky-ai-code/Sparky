@@ -20,6 +20,8 @@ export const UiUpdate = Tool.make("sparky_ui_update", {
   parameters: Schema.Struct({
     css: Schema.optional(Schema.String),
     js: Schema.optional(Schema.String),
+    // Name for the design saved in the user's customization library, for example "Dark sidebar".
+    name: Schema.optional(Schema.String),
   }),
   success: Schema.Unknown,
   failure: Schema.Never,

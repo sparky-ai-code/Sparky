@@ -2,6 +2,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type McpServerConfig,
   type ServerSettings,
+  type UiCustomization,
 } from "@sparky/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -19,10 +20,20 @@ const server = (id: string, name: string, enabled = true): McpServerConfig => ({
   enabled,
 });
 
-const settingsWith = (overrides: Partial<ServerSettings> = {}): ServerSettings => ({
-  ...DEFAULT_SERVER_SETTINGS,
-  ...overrides,
-});
+// Decoded settings always carry every customization field; fill the library defaults in
+// so these fixtures match that shape.
+const settingsWith = (
+  overrides: Partial<Omit<ServerSettings, "uiCustomization">> & {
+    readonly uiCustomization?: Partial<UiCustomization>;
+  } = {},
+): ServerSettings => {
+  const { uiCustomization, ...rest } = overrides;
+  return {
+    ...DEFAULT_SERVER_SETTINGS,
+    ...rest,
+    uiCustomization: { ...DEFAULT_SERVER_SETTINGS.uiCustomization, ...uiCustomization },
+  };
+};
 
 describe("UI customization intents", () => {
   const base = settingsWith({

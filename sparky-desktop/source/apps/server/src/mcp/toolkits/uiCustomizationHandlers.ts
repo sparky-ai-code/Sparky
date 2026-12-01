@@ -40,6 +40,9 @@ const handlers = {
         const revision = current.revision + 1;
         // Changing the JavaScript revokes approval: the user must review the new code.
         const jsChanged = js !== current.js;
+        // Every change is also saved as a design in the library, named by the agent or "Design N".
+        const contentChanged = css !== current.css || js !== current.js;
+        const designName = input.name?.trim() || `Design ${current.designs.length + 1}`;
         yield* settings.updateSettings({
           uiCustomization: {
             css,
@@ -48,6 +51,9 @@ const handlers = {
             revision,
             previousCss: current.css,
             previousJs: current.js,
+            ...(contentChanged
+              ? { designCreate: { id: crypto.randomUUID(), name: designName } }
+              : {}),
           },
         });
         return {

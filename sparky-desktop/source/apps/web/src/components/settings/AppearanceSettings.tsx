@@ -7,7 +7,6 @@ import {
   DEFAULT_APPEARANCE,
   readAppearance,
 } from "../../appearance";
-import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -28,74 +27,6 @@ const CORNER_STYLE_OPTIONS = [
   { value: "rounded", label: "Rounded" },
   { value: "sharp", label: "Square" },
 ];
-
-// Lets the user undo, remove, or approve the custom CSS and JavaScript applied to
-// Sparky's UI. Sparky can propose the same changes from chat through the sparky_ui_*
-// tools, but JavaScript only runs after the user approves it here. The buttons send
-// intents, which the server applies to the latest customization, so they cannot
-// overwrite a change that arrived after this panel last rendered.
-function CustomUiSettingsSection() {
-  const ui = usePrimarySettings((settings) => settings.uiCustomization);
-  const updateSettings = useUpdatePrimarySettings();
-  const hasCustomUi = ui.css.length > 0 || ui.js.length > 0;
-  const hasPrevious = ui.previousCss !== ui.css || ui.previousJs !== ui.js;
-  const jsAwaitingApproval = ui.js.trim().length > 0 && !ui.jsApproved;
-  return (
-    <SettingsSection title="Custom UI" className="space-y-2">
-      <SettingsRow
-        title="Custom CSS and JavaScript"
-        description={
-          hasCustomUi
-            ? `Sparky's interface is customized (revision ${ui.revision}). If the screen breaks, press Ctrl+Alt+Shift+U to turn safe mode on or off. Safe mode hides all custom CSS and JavaScript without changing what is saved.`
-            : "Sparky's interface uses its default look. Ask Sparky in chat to change it."
-        }
-        className="py-2.5"
-        control={
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!hasPrevious}
-              onClick={() => void updateSettings({ uiCustomization: { action: "undo" } })}
-            >
-              Undo last change
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!hasCustomUi}
-              onClick={() => void updateSettings({ uiCustomization: { action: "remove" } })}
-            >
-              Remove customization
-            </Button>
-          </div>
-        }
-      />
-      {jsAwaitingApproval ? (
-        <SettingsRow
-          title="Custom JavaScript is waiting for your approval"
-          description="Sparky's JavaScript does not run until you review it. It runs with the same access as Sparky itself, so only approve code you trust."
-          className="py-2.5"
-          control={
-            <Button
-              size="sm"
-              onClick={() =>
-                void updateSettings({ uiCustomization: { approveRevision: ui.revision } })
-              }
-            >
-              Approve and run
-            </Button>
-          }
-        />
-      ) : null}
-      {ui.js.trim().length > 0 ? (
-        <pre className="max-h-64 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs whitespace-pre-wrap">
-          {ui.js}
-        </pre>
-      ) : null}
-    </SettingsSection>
-  );
-}
 
 export function AppearanceSettingsPanel() {
   const { theme: mode, setTheme: setMode } = useTheme();
@@ -346,7 +277,6 @@ export function AppearanceSettingsPanel() {
           }
         />
       </SettingsSection>
-      <CustomUiSettingsSection />
       <div className="flex justify-end pb-6">
         <Button variant="outline" size="sm" onClick={resetAppearance}>
           <RotateCcwIcon className="size-3.5" />

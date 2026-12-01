@@ -5,6 +5,7 @@ import {
   BoxesIcon,
   SlidersHorizontalIcon,
   PaletteIcon,
+  SparklesIcon,
   BrainIcon,
   GaugeIcon,
   KeyboardIcon,
@@ -34,6 +35,7 @@ export type SettingsSectionPath =
   | "/settings/computer-use"
   | "/settings/personalize"
   | "/settings/appearance"
+  | "/settings/customization"
   | "/settings/keybindings"
   | "/settings/models"
   | "/settings/plugins"
@@ -66,6 +68,12 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
     section: "Your workspace",
     to: "/settings/appearance",
     icon: PaletteIcon,
+  },
+  {
+    label: "Customization",
+    section: "Your workspace",
+    to: "/settings/customization",
+    icon: SparklesIcon,
   },
   { label: "Models", section: "AI & tools", to: "/settings/models", icon: BoxesIcon },
   { label: "Plugins", section: "AI & tools", to: "/settings/plugins", icon: PlugZapIcon },

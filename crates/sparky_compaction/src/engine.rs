@@ -10,6 +10,10 @@ use uuid::Uuid;
 // context on large-window models.
 const KEEP_RECENT_TOKENS: usize = 48_000;
 const COMPACTION_TIMEOUT: Duration = Duration::from_secs(120);
+// Idle pre-compaction runs between turns, when nobody is waiting on it. It uses
+// a lower threshold than the in-turn path (80%) so the summary is ready before
+// the next message, and a long tool loop is less likely to cross 80% mid-turn.
+const IDLE_PRECOMPACTION_THRESHOLD_PERCENT: f32 = 70.0;
 
 #[derive(Debug, Clone)]
 pub struct ContextUsage {
@@ -45,6 +49,12 @@ impl CompactionEngine {
             threshold_percent,
             timeout,
         }
+    }
+
+    /// Engine used when the host is idle between turns. See
+    /// `IDLE_PRECOMPACTION_THRESHOLD_PERCENT` for why it differs from the default.
+    pub fn for_idle_precompaction() -> Self {
+        Self::new(IDLE_PRECOMPACTION_THRESHOLD_PERCENT)
     }
 
     pub fn estimate_tokens(messages: &[Message]) -> usize {
@@ -207,5 +217,16 @@ mod tests {
         let usage = engine.calculate_usage(&[Message::user("hello")], 1_000);
         assert_eq!(usage.max_tokens, 1_000);
         assert!(usage.estimated_tokens > 0);
+    }
+
+    #[test]
+    fn idle_precompaction_starts_before_the_in_turn_threshold() {
+        let usage = ContextUsage {
+            estimated_tokens: 750,
+            max_tokens: 1_000,
+            percentage: 75.0,
+        };
+        assert!(CompactionEngine::for_idle_precompaction().should_compact(&usage));
+        assert!(!CompactionEngine::default().should_compact(&usage));
     }
 }

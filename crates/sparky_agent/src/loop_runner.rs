@@ -218,6 +218,13 @@ mod tests {
 
     struct IncompleteStreamProvider;
 
+    struct IdleCompactionProvider {
+        summary_calls: std::sync::atomic::AtomicUsize,
+        turn_calls: std::sync::atomic::AtomicUsize,
+        /// Whether a turn request carried the idle summary, not just the call count.
+        turn_saw_summary: std::sync::atomic::AtomicBool,
+    }
+
     struct BrowserToolProvider {
         calls: std::sync::atomic::AtomicUsize,
     }
@@ -579,6 +586,51 @@ mod tests {
     }
 
     #[async_trait]
+    impl LlmProvider for IdleCompactionProvider {
+        fn provider_name(&self) -> &str {
+            "test"
+        }
+
+        async fn complete(
+            &self,
+            _messages: &[Message],
+            _options: &CompletionOptions,
+        ) -> anyhow::Result<Message> {
+            anyhow::bail!("the streaming agent loop must not call complete")
+        }
+
+        async fn stream(
+            &self,
+            messages: &[Message],
+            _options: &CompletionOptions,
+        ) -> anyhow::Result<EventStream> {
+            let transcript = messages
+                .iter()
+                .map(Message::text)
+                .collect::<Vec<_>>()
+                .join("\n");
+            if transcript.contains("Summarize this conversation context") {
+                self.summary_calls
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Ok(Box::pin(stream::iter(vec![
+                    AssistantMessageEvent::TextDelta("Summary of earlier work.".to_string()),
+                    AssistantMessageEvent::Done { usage: None },
+                ])));
+            }
+            self.turn_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if transcript.contains("Summary of earlier work.") {
+                self.turn_saw_summary
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(Box::pin(stream::iter(vec![
+                AssistantMessageEvent::TextDelta("Next answer.".to_string()),
+                AssistantMessageEvent::Done { usage: None },
+            ])))
+        }
+    }
+
+    #[async_trait]
     impl LlmProvider for ContinuityProvider {
         fn provider_name(&self) -> &str {
             "test"
@@ -780,6 +832,99 @@ mod tests {
         assert!(error
             .to_string()
             .contains("ended before a completion event"));
+        remove_temporary_workspace(workspace).await;
+    }
+
+    #[tokio::test]
+    async fn idle_precompaction_moves_the_summary_off_the_next_turn() {
+        let workspace = temporary_workspace();
+        tokio::fs::create_dir_all(&workspace).await.unwrap();
+        let cwd = workspace.to_string_lossy().to_string();
+        let mut session = SessionManager::create_new(&cwd, None).await.unwrap();
+        for index in 0..4 {
+            session
+                .append_message(Message::user(format!(
+                    "prior-{index}:{}",
+                    "x".repeat(2_000)
+                )))
+                .await
+                .unwrap();
+        }
+        // Size the window so the session sits at about 75%: above the idle
+        // threshold, but below the in-turn threshold that would summarize on
+        // the critical path.
+        let estimated = CompactionEngine::estimate_tokens(&session.build_context_messages());
+        let context_window_tokens = estimated * 4 / 3;
+        let usage = CompactionEngine::default()
+            .calculate_usage(&session.build_context_messages(), context_window_tokens);
+        assert!(!CompactionEngine::default().should_compact(&usage));
+
+        let session_id = session.session_id().to_string();
+        let provider = Arc::new(IdleCompactionProvider {
+            summary_calls: std::sync::atomic::AtomicUsize::new(0),
+            turn_calls: std::sync::atomic::AtomicUsize::new(0),
+            turn_saw_summary: std::sync::atomic::AtomicBool::new(false),
+        });
+        let agent = AgentLoop::new(
+            provider.clone(),
+            ToolRegistry::new(),
+            EventBus::new(),
+            AgentLoopOptions {
+                cwd: cwd.clone(),
+                context_window_tokens: Some(context_window_tokens),
+                ..AgentLoopOptions::default()
+            },
+        );
+
+        assert!(agent
+            .precompact_session_when_idle(&mut session)
+            .await
+            .unwrap());
+        let summaries = || {
+            provider
+                .summary_calls
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let turns = || {
+            provider
+                .turn_calls
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
+        assert_eq!(summaries(), 1);
+        assert_eq!(turns(), 0);
+        assert_eq!(session.session_id(), session_id);
+
+        let response = agent
+            .run_turn_streaming("next question", &mut session, |_| {})
+            .await
+            .unwrap();
+
+        assert_eq!(response, "Next answer.");
+        assert_eq!(
+            summaries(),
+            1,
+            "the next turn must reuse the idle summary instead of summarizing again"
+        );
+        assert_eq!(turns(), 1);
+        assert!(
+            provider
+                .turn_saw_summary
+                .load(std::sync::atomic::Ordering::SeqCst),
+            "the next provider request must carry the idle summary"
+        );
+        assert!(session
+            .build_context_messages()
+            .iter()
+            .any(|message| message.text().contains("[Compaction Summary]")));
+
+        drop(agent);
+        drop(provider);
+        drop(session);
+        let resumed = SessionManager::load(&cwd, &session_id).await.unwrap();
+        assert!(resumed
+            .build_context_messages()
+            .iter()
+            .any(|message| message.text().contains("[Compaction Summary]")));
         remove_temporary_workspace(workspace).await;
     }
 
@@ -1190,6 +1335,7 @@ pub struct AgentLoop {
     event_bus: EventBus,
     pending_background_tools: tokio::sync::Mutex<HashMap<String, PendingBackgroundTool>>,
     compaction: CompactionEngine,
+    idle_compaction: CompactionEngine,
     options: AgentLoopOptions,
     access_mode: AccessMode,
     approval_sender: Option<mpsc::UnboundedSender<ToolApprovalRequest>>,
@@ -1232,6 +1378,7 @@ impl AgentLoop {
             event_bus,
             pending_background_tools: tokio::sync::Mutex::new(HashMap::new()),
             compaction: CompactionEngine::default(),
+            idle_compaction: CompactionEngine::for_idle_precompaction(),
             options,
             access_mode: AccessMode::FullAccess,
             approval_sender: None,
@@ -1325,6 +1472,27 @@ impl AgentLoop {
             return Ok(false);
         };
         self.compaction
+            .compact(
+                session,
+                self.provider.clone(),
+                &self.options.model_name,
+                context_window_tokens,
+            )
+            .await
+    }
+
+    /// Summarize older context while the host is idle between turns, so the next
+    /// turn starts from an already-compacted session instead of waiting on the
+    /// summary. Writes the same compaction entry as `compact_session`; the
+    /// session id does not change, so the provider resume cursor stays valid.
+    pub async fn precompact_session_when_idle(
+        &self,
+        session: &mut SessionManager,
+    ) -> anyhow::Result<bool> {
+        let Some(context_window_tokens) = self.options.context_window_tokens else {
+            return Ok(false);
+        };
+        self.idle_compaction
             .compact(
                 session,
                 self.provider.clone(),

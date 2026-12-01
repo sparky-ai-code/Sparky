@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -27,6 +28,8 @@ import {
   isHiddenSparkyControlTool,
   sparkyChildEnvironment,
   writeSparkySessionBinding,
+  requestIdleSparkyCompaction,
+  type PersistentSparkyProcess,
 } from "./SparkyAdapter.ts";
 import { ProviderAdapterProcessError } from "../Errors.ts";
 
@@ -103,12 +106,14 @@ describe("makeSparkyStreamDecoder", () => {
     });
     decoder.push('{"type":"approval.requested","requestId":"req-1","toolCallId":"call-1",');
     decoder.push('"toolName":"bash","arguments":{"command":"echo hello"}}\n');
-    expect(requests).toEqual([{
-      requestId: "req-1",
-      toolCallId: "call-1",
-      toolName: "bash",
-      arguments: { command: "echo hello" },
-    }]);
+    expect(requests).toEqual([
+      {
+        requestId: "req-1",
+        toolCallId: "call-1",
+        toolName: "bash",
+        arguments: { command: "echo hello" },
+      },
+    ]);
     decoder.push('{"type":"result","response":"Denied"}\n');
     expect(decoder.finish()).toEqual({ response: "Denied" });
   });
@@ -744,5 +749,137 @@ describe("Sparky session continuity", () => {
     } finally {
       NodeFS.rmSync(cwd, { recursive: true, force: true });
     }
+  });
+});
+
+// A stand-in for the Sparky runtime's persistent stream: it answers each idle
+// compaction request with the given frame, the way the Rust CLI does. Stdout is
+// routed into the pending turn exactly as runPersistentSparky wires it.
+// `frame: null` models a runtime that accepts the request and never answers.
+function spawnFakeIdleRuntime(frame: Record<string, unknown> | null): PersistentSparkyProcess {
+  const script = [
+    'const readline = require("node:readline");',
+    `const frame = ${JSON.stringify(frame)};`,
+    "const rl = readline.createInterface({ input: process.stdin });",
+    'rl.on("line", (line) => {',
+    "  const request = JSON.parse(line);",
+    '  if (request.idleCompaction && frame) process.stdout.write(JSON.stringify(frame) + "\\n");',
+    "});",
+  ].join("\n");
+  const child = NodeChildProcess.spawn(process.execPath, ["-e", script], {
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  const processState: PersistentSparkyProcess = { child, signature: "test", stderr: "" };
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    processState.pending?.decoder.push(chunk);
+  });
+  // Mirrors runPersistentSparky: a child that exits fails the pending request.
+  child.once("close", () => {
+    processState.pending?.fail?.(new Error("Sparky exited during idle compaction."));
+  });
+  child.stdin.on("error", (error) => {
+    processState.pending?.fail?.(
+      new Error(`Unable to send the prompt to Sparky: ${error.message}`),
+    );
+  });
+  return processState;
+}
+
+describe("idle Sparky compaction", () => {
+  it("compacts the live session through the existing stream and keeps the process", async () => {
+    const processState = spawnFakeIdleRuntime({
+      type: "result",
+      response: "Context compacted while idle.",
+      sessionId: "11111111-1111-4111-8111-111111111111",
+    });
+    let failures = 0;
+    try {
+      const response = await requestIdleSparkyCompaction(processState, () => {
+        failures += 1;
+      });
+
+      expect(response).toBe("Context compacted while idle.");
+      expect(failures).toBe(0);
+      expect(processState.pending).toBeUndefined();
+      expect(processState.child.exitCode).toBeNull();
+    } finally {
+      processState.child.kill();
+    }
+  });
+
+  it("discards the process when the runtime reports a compaction failure", async () => {
+    const processState = spawnFakeIdleRuntime({
+      type: "error",
+      message: "Compaction provider timed out",
+    });
+    let failures = 0;
+    try {
+      await expect(
+        requestIdleSparkyCompaction(processState, () => {
+          failures += 1;
+        }),
+      ).rejects.toThrow("Compaction provider timed out");
+
+      expect(failures).toBe(1);
+      expect(processState.pending).toBeUndefined();
+    } finally {
+      processState.child.kill();
+    }
+  });
+
+  it("discards a runtime that accepts the request but never answers", async () => {
+    const processState = spawnFakeIdleRuntime(null);
+    let failures = 0;
+    try {
+      await expect(
+        requestIdleSparkyCompaction(
+          processState,
+          () => {
+            failures += 1;
+          },
+          100,
+        ),
+      ).rejects.toThrow("timed out");
+
+      expect(failures).toBe(1);
+      expect(processState.pending).toBeUndefined();
+    } finally {
+      processState.child.kill();
+    }
+  });
+
+  it("settles a request whose stdin write fails asynchronously", async () => {
+    const processState = spawnFakeIdleRuntime(null);
+    const stdin = processState.child.stdin;
+    if (!stdin) throw new Error("fake runtime must expose stdin");
+    stdin.destroy();
+    let failures = 0;
+    try {
+      await expect(
+        requestIdleSparkyCompaction(processState, () => {
+          failures += 1;
+        }),
+      ).rejects.toThrow();
+
+      expect(failures).toBe(1);
+      expect(processState.pending).toBeUndefined();
+    } finally {
+      processState.child.kill();
+    }
+  });
+
+  it("cancels an in-flight request when its process is killed, so a turn never waits on it", async () => {
+    const processState = spawnFakeIdleRuntime(null);
+    let failures = 0;
+    const pending = requestIdleSparkyCompaction(processState, () => {
+      failures += 1;
+    });
+    processState.child.kill();
+
+    await expect(pending).rejects.toThrow();
+    expect(failures).toBe(1);
+    expect(processState.pending).toBeUndefined();
   });
 });

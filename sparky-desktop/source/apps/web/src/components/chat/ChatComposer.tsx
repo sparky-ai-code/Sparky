@@ -122,6 +122,8 @@ import { getProviderDisplayName, getProviderInteractionModeToggle } from "../../
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
+  pickDefaultComposerInstance,
+  resolveInheritedComposerInstanceId,
   resolveProviderDriverKindForInstanceSelection,
   sortProviderInstanceEntries,
   type ProviderInstanceEntry,
@@ -667,19 +669,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [providerStatuses, settings],
   );
   const selectedProviderByThreadId = composerDraft.activeProvider ?? null;
-  const threadProvider =
+  const inheritedThreadProvider =
     activeThread?.session?.providerInstanceId ??
     activeThreadModelSelection?.instanceId ??
     activeProjectDefaultModelSelection?.instanceId ??
     null;
+  // An unstarted thread only inherits its instance (seeded draft selection or
+  // project default), so an inherited instance with no models, such as an
+  // unconnected Sparky, yields to one that has models. Started threads keep
+  // theirs.
+  const threadProvider = lockedProvider
+    ? inheritedThreadProvider
+    : resolveInheritedComposerInstanceId(providerInstanceEntries, inheritedThreadProvider);
   const explicitSelectedInstanceId = selectedProviderByThreadId ?? threadProvider;
 
+  // With no explicit selection, default to an instance that has models: Sparky
+  // when connected, otherwise e.g. a configured Claude Code instance.
   const unlockedSelectedProvider =
     resolveProviderDriverKindForInstanceSelection(
       providerInstanceEntries,
       providerStatuses,
       explicitSelectedInstanceId,
-    ) ?? ProviderDriverKind.make("sparky");
+    ) ??
+    pickDefaultComposerInstance(providerInstanceEntries)?.driverKind ??
+    ProviderDriverKind.make("sparky");
   const selectedProvider: ProviderDriverKind = lockedProvider ?? unlockedSelectedProvider;
   const lockedContinuationGroupKey = useMemo((): string | null => {
     if (!lockedProvider || !activeThread) return null;
@@ -700,6 +713,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedInstanceId = useMemo<ProviderInstanceId>(() => {
     const candidates: Array<string | null | undefined> = [
       composerDraft.activeProvider,
+      threadProvider,
       activeThread?.session?.providerInstanceId,
       activeThreadModelSelection?.instanceId,
       activeProjectDefaultModelSelection?.instanceId,
@@ -752,6 +766,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     lockedProvider,
     providerInstanceEntries,
     selectedProvider,
+    threadProvider,
   ]);
 
   const { modelOptions: composerModelOptions, selectedModel } = useEffectiveComposerModelState({

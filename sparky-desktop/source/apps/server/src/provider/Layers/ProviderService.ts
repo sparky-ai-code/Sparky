@@ -340,6 +340,28 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       if (credential) McpProviderSession.setMcpProviderSession(credential.config);
       return credential;
     });
+  // A long-lived provider process (Claude Code) holds one credential for its
+  // whole life, so keep the one it has while it is valid. A new credential is
+  // issued only after it lapses; the adapter then restarts an idle process.
+  const ensureMcpSession = (
+    threadId: ThreadId,
+    providerInstanceId: ProviderInstanceId,
+    cwd?: string,
+  ) =>
+    Effect.gen(function* () {
+      const authSessionId = yield* currentAuthSessionId;
+      const current = McpProviderSession.readMcpProviderSession(
+        threadId,
+        providerInstanceId,
+        authSessionId ?? undefined,
+      );
+      if (
+        current &&
+        (yield* McpSessionRegistry.touchActiveMcpCredential(current.authorizationHeader))
+      )
+        return current;
+      return (yield* prepareMcpSession(threadId, providerInstanceId, cwd))?.config;
+    });
   const clearMcpSession = (threadId: ThreadId) =>
     Effect.gen(function* () {
       const authSessionId = yield* currentAuthSessionId;
@@ -1068,6 +1090,12 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       // restarted MCP registry cannot leave the child with an expired token.
       if (String(routed.adapter.provider) === "sparky") {
         yield* prepareMcpSession(
+          input.threadId,
+          routed.instanceId,
+          bindingMatchesInstance ? readPersistedCwd(binding?.runtimePayload) : undefined,
+        );
+      } else if (String(routed.adapter.provider) === "claudeAgent") {
+        yield* ensureMcpSession(
           input.threadId,
           routed.instanceId,
           bindingMatchesInstance ? readPersistedCwd(binding?.runtimePayload) : undefined,

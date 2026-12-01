@@ -17,9 +17,20 @@ const decodeProviderStatusCache = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ServerProviderSchema),
 );
 
+/**
+ * Claude Code's model list is fully derived from the driver (stock models plus
+ * configured custom models), so a cached model that the live driver no longer
+ * reports is stale. Keeping it resurrects old aliases such as `sonnet` next to
+ * `claude-sonnet-5-5`.
+ */
+const LIVE_MODEL_LIST_DRIVERS: ReadonlySet<string> = new Set([
+  ProviderDriverKind.make("claudeAgent"),
+]);
+
 const mergeProviderModels = (
   fallbackModels: ReadonlyArray<ServerProvider["models"][number]>,
   cachedModels: ReadonlyArray<ServerProvider["models"][number]>,
+  options: { readonly retainCachedOnlyModels: boolean },
 ): ReadonlyArray<ServerProvider["models"][number]> => {
   const retainedFallbackModels = fallbackModels.filter(
     (model) => !model.slug.startsWith("opencode/"),
@@ -32,7 +43,9 @@ const mergeProviderModels = (
       const cached = cachedBySlug.get(model.slug);
       return cached ? mergeStableModelContext(cached, model) : model;
     }),
-    ...retainedCachedModels.filter((model) => !fallbackSlugs.has(model.slug)),
+    ...(options.retainCachedOnlyModels
+      ? retainedCachedModels.filter((model) => !fallbackSlugs.has(model.slug))
+      : []),
   ];
 };
 
@@ -74,7 +87,9 @@ export const hydrateCachedProvider = (input: {
   const { message: _fallbackMessage, ...fallbackWithoutMessage } = input.fallbackProvider;
   const hydratedProvider: ServerProvider = {
     ...fallbackWithoutMessage,
-    models: mergeProviderModels(input.fallbackProvider.models, input.cachedProvider.models),
+    models: mergeProviderModels(input.fallbackProvider.models, input.cachedProvider.models, {
+      retainCachedOnlyModels: !LIVE_MODEL_LIST_DRIVERS.has(input.fallbackProvider.driver),
+    }),
     installed: input.cachedProvider.installed,
     version: input.cachedProvider.version,
     status: input.cachedProvider.status,

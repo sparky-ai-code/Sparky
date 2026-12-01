@@ -132,6 +132,8 @@ import {
   resolveTimelineMinimapInteractiveWidth,
   resolveTimelineMinimapTopPercent,
   resolveStreamingMarkdownFlushDelay,
+  resolveWorkEntryToolKey,
+  claudeCodeToolHeading,
   type StableMessagesTimelineRowsState,
   type MessagesTimelineRow,
   TIMELINE_MINIMAP_MIN_ITEMS,
@@ -1150,11 +1152,7 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
           </div>
         ) : null}
         {row.visualReplyEntries?.map((entry) => (
-          <HtmlRenderCard
-            key={entry.id}
-            toolData={entry.toolData}
-            appearance={ctx.resolvedTheme}
-          />
+          <HtmlRenderCard key={entry.id} toolData={entry.toolData} appearance={ctx.resolvedTheme} />
         ))}
       </div>
     </>
@@ -2548,7 +2546,23 @@ export function resolveWorkEntryToolIconName(
     case "write":
       return "file-plus-2";
     case "edit":
+    case "multiedit":
+    case "notebookedit":
       return "file-pen-line";
+    // Claude Code tools (names not already mapped above).
+    case "bash":
+      return "terminal";
+    case "glob":
+      return "folder-search";
+    case "task":
+    case "agent":
+      return "bot";
+    case "todowrite":
+      return "list-checks";
+    case "webfetch":
+      return "globe";
+    case "websearch":
+      return "search-web";
     case "image_view":
     case "t3-code_image_view":
       return "eye";
@@ -2576,7 +2590,7 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   }
   const computerUseAction = resolveComputerUseAction(workEntry.toolName, workEntry.toolData);
   if (computerUseAction) return computerUseAction.icon;
-  const toolIconName = resolveWorkEntryToolIconName(workEntry.toolName);
+  const toolIconName = resolveWorkEntryToolIconName(resolveWorkEntryToolKey(workEntry));
   if (toolIconName) return toolIconName;
   if (workEntry.requestKind === "command") return "terminal";
   if (workEntry.requestKind === "file-read") return "eye";
@@ -2650,6 +2664,8 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
   if (workEntry.toolName === "sparky_mcp_setup_server") return "Set up MCP server";
   if (workEntry.toolName === "sparky_mcp_list_tools") return "Discover MCP tools";
   if (workEntry.toolName === "sparky_mcp_call_tool") return "Run MCP tool";
+  const claudeHeading = claudeCodeToolHeading(resolveWorkEntryToolKey(workEntry));
+  if (claudeHeading) return claudeHeading;
   const pluginTitle = pluginToolPresentationTitle(workEntry);
   if (pluginTitle) return pluginTitle;
   if (workEntry.itemType === "web_search") {

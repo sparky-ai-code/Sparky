@@ -165,6 +165,12 @@ import {
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
 } from "../modelSelection";
+import {
+  applyProviderInstanceSettings,
+  deriveProviderInstanceEntries,
+  resolveInheritedComposerInstanceId,
+  sortProviderInstanceEntries,
+} from "../providerInstances";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { resolveNewDraftStartFromOrigin } from "../lib/chatThreadActions";
 import {
@@ -2149,7 +2155,9 @@ function ChatViewContent(props: ChatViewProps) {
     if (!serverMessages) return [];
     return serverMessages.map((message) => {
       if (!message.attachments || message.attachments.length === 0) {
-        return steeredMessageIds.has(String(message.id)) ? { ...message, isSteered: true } : message;
+        return steeredMessageIds.has(String(message.id))
+          ? { ...message, isSteered: true }
+          : message;
       }
       return {
         ...message,
@@ -2402,12 +2410,27 @@ function ChatViewContent(props: ChatViewProps) {
   const selectedProviderInstanceId =
     providerStatuses.find((status) => status.instanceId === selectedProviderByThreadId)
       ?.instanceId ?? null;
-  const activeProviderInstanceId =
-    selectedProviderInstanceId ??
+  const providerInstanceEntries = useMemo(
+    () =>
+      sortProviderInstanceEntries(
+        applyProviderInstanceSettings(deriveProviderInstanceEntries(providerStatuses), settings),
+      ),
+    [providerStatuses, settings],
+  );
+  const inheritedProviderInstanceId =
     activeThread?.session?.providerInstanceId ??
     activeThread?.modelSelection.instanceId ??
     activeProject?.defaultModelSelection?.instanceId ??
     null;
+  // Keep the banner on the same instance the composer resolves: an unstarted
+  // thread whose inherited instance has no models (an unconnected Sparky) must
+  // not surface that instance's "connect a model" status while another
+  // instance, such as Claude Code, is ready.
+  const activeProviderInstanceId =
+    selectedProviderInstanceId ??
+    (lockedProvider
+      ? inheritedProviderInstanceId
+      : resolveInheritedComposerInstanceId(providerInstanceEntries, inheritedProviderInstanceId));
   const activeProviderStatus = useMemo(() => {
     if (activeProviderInstanceId) {
       return (
@@ -2550,12 +2573,9 @@ function ChatViewContent(props: ChatViewProps) {
   }, [focusComposer]);
   const addPluginToComposer = useCallback(
     (pluginId: PluginId) => {
-      composerRef.current?.insertTextAtEnd(
-        `${serializePluginToken(pluginId)} `,
-        {
-          ensureLeadingBoundary: true,
-        },
-      );
+      composerRef.current?.insertTextAtEnd(`${serializePluginToken(pluginId)} `, {
+        ensureLeadingBoundary: true,
+      });
     },
     [composerRef],
   );

@@ -1,7 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off
 import { EventEmitter } from "node:events";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import {
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
@@ -13,6 +16,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { makeClaudeCodeAdapter } from "./ClaudeCodeAdapter.ts";
 import type { ClaudeChildProcess, ClaudeJson } from "./claudeCodeProcess.ts";
 
@@ -95,9 +99,25 @@ let scope: Scope.Closeable | undefined;
 afterEach(async () => {
   if (scope) await Effect.runPromise(Scope.close(scope, Exit.void));
   scope = undefined;
+  McpProviderSession.clearAllMcpProviderSessions();
 });
 
-async function setup() {
+const issueMcpSession = (token: string) =>
+  McpProviderSession.setMcpProviderSession({
+    environmentId: EnvironmentId.make("environment-1"),
+    threadId: THREAD_ID,
+    providerSessionId: `provider-session-${token}`,
+    providerInstanceId: INSTANCE_ID,
+    endpoint: "http://127.0.0.1:43123/mcp",
+    authorizationHeader: `Bearer ${token}`,
+  });
+
+async function setup(
+  session: {
+    readonly workspaceContext?: "none" | "project";
+    readonly launchArgs?: ReadonlyArray<string>;
+  } = {},
+) {
   const children: FakeChild[] = [];
   const events: ProviderRuntimeEvent[] = [];
   scope = await Effect.runPromise(Scope.make("sequential"));
@@ -107,7 +127,8 @@ async function setup() {
       environment: {},
       instanceId: INSTANCE_ID,
       attachmentsDir: "/attachments",
-      privateWorkspaceDir: "/private",
+      privateWorkspaceDir: join(tmpdir(), "sparky-claude-adapter-test"),
+      ...(session.launchArgs ? { launchArgs: session.launchArgs } : {}),
       spawnProcess: (_command, args) => {
         const child = new FakeChild(args);
         children.push(child);
@@ -127,6 +148,7 @@ async function setup() {
       provider: ProviderDriverKind.make("claudeAgent"),
       cwd: "/workspace/project",
       runtimeMode: "full-access",
+      ...(session.workspaceContext ? { workspaceContext: session.workspaceContext } : {}),
     }),
   );
   const send = (text: string) =>
@@ -514,5 +536,138 @@ describe("ClaudeCodeAdapter long-lived process", () => {
 
     await send("again");
     expect(children).toHaveLength(2);
+  });
+});
+
+describe("ClaudeCodeAdapter Sparky tools", () => {
+  const argAfter = (args: ReadonlyArray<string>, flag: string) => args[args.indexOf(flag) + 1]!;
+
+  it("connects Claude Code to Sparky's MCP server and appends the Sparky instructions", async () => {
+    issueMcpSession("token-1");
+    const { children, send } = await setup();
+
+    await send("start a thread");
+    const args = children[0]!.args;
+    expect(JSON.parse(argAfter(args, "--mcp-config"))).toEqual({
+      mcpServers: {
+        sparky: {
+          type: "http",
+          url: "http://127.0.0.1:43123/mcp",
+          headers: { Authorization: "Bearer token-1" },
+        },
+      },
+    });
+    // The user's own MCP servers are not switched off in a project thread.
+    expect(args).not.toContain("--strict-mcp-config");
+    const instructions = argAfter(args, "--append-system-prompt");
+    expect(instructions).toMatch(/running inside Sparky/u);
+    expect(instructions).toContain("mcp__sparky__sparky_thread_create");
+  });
+
+  it("starts without Sparky's MCP server when the thread has no credential, but still says it runs in Sparky", async () => {
+    const { children, send } = await setup();
+
+    await send("hello");
+    const args = children[0]!.args;
+    expect(args).not.toContain("--mcp-config");
+    const instructions = argAfter(args, "--append-system-prompt");
+    expect(instructions).toMatch(/running inside Sparky/u);
+    expect(instructions).not.toContain("mcp__");
+  });
+
+  it("keeps project-free chats tool-free: no Sparky MCP server even with a credential", async () => {
+    issueMcpSession("token-1");
+    const { children, send } = await setup({ workspaceContext: "none" });
+
+    await send("hello");
+    const args = children[0]!.args;
+    expect(args).toEqual(
+      expect.arrayContaining(["--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']),
+    );
+    expect(args.filter((arg) => arg === "--mcp-config")).toHaveLength(1);
+    expect(args.join(" ")).not.toContain("127.0.0.1:43123");
+    expect(argAfter(args, "--append-system-prompt")).not.toContain("mcp__");
+  });
+
+  it("merges the user's own --append-system-prompt launch argument instead of overriding it", async () => {
+    const { children, send } = await setup({
+      launchArgs: ["--append-system-prompt", "Be brief.", "--chrome"],
+    });
+
+    await send("hello");
+    const args = children[0]!.args;
+    expect(args.filter((arg) => arg === "--append-system-prompt")).toHaveLength(1);
+    expect(args).toContain("--chrome");
+    expect(argAfter(args, "--append-system-prompt")).toMatch(
+      /^Be brief\.\n\nYou are running inside Sparky/u,
+    );
+  });
+
+  it("keeps the same process across turns while the credential is unchanged", async () => {
+    issueMcpSession("token-1");
+    const { children, send, types } = await setup();
+
+    await send("one");
+    const child = children[0]!;
+    child.emitFrame(resultFrame(argAfter(child.args, "--session-id")));
+    await until(() => types().includes("turn.completed"), "turn.completed");
+
+    await send("two");
+    expect(children).toHaveLength(1);
+    expect(child.killCount).toBe(0);
+  });
+
+  it("replaces an idle process with --resume when its credential was re-issued", async () => {
+    issueMcpSession("token-1");
+    const { children, send, types } = await setup();
+
+    await send("one");
+    const first = children[0]!;
+    const sessionId = argAfter(first.args, "--session-id");
+    first.emitFrame(resultFrame(sessionId));
+    await until(() => types().includes("turn.completed"), "turn.completed");
+
+    issueMcpSession("token-2");
+    await send("two");
+    expect(first.killCount).toBe(1);
+    expect(children).toHaveLength(2);
+    expect(children[1]!.args).toEqual(expect.arrayContaining(["--resume", sessionId]));
+    expect(argAfter(children[1]!.args, "--mcp-config")).toContain("Bearer token-2");
+  });
+
+  it("shows Sparky's tools by their plain names, like other providers", async () => {
+    issueMcpSession("token-1");
+    const { children, events, send } = await setup();
+    await send("make a thread");
+    const child = children[0]!;
+    const sessionId = argAfter(child.args, "--session-id");
+    const toolStart = (id: string, name: string): ClaudeJson => ({
+      type: "stream_event",
+      parent_tool_use_id: null,
+      session_id: sessionId,
+      event: {
+        type: "content_block_start",
+        index: 0,
+        content_block: { type: "tool_use", id, name },
+      },
+    });
+    const startedTools = () =>
+      events.flatMap((event) =>
+        event.type === "item.started" && event.payload.itemType === "dynamic_tool_call"
+          ? [event.payload]
+          : [],
+      );
+
+    child.emitFrame(toolStart("t1", "mcp__sparky__sparky_thread_create"));
+    child.emitFrame(toolStart("t2", "mcp__github__create_issue"));
+    await until(() => startedTools().length === 2, "both tool calls to start");
+
+    const [sparkyCall, otherCall] = startedTools();
+    expect(sparkyCall).toMatchObject({
+      title: "sparky_thread_create",
+      data: { toolName: "sparky_thread_create" },
+    });
+    expect(otherCall).toMatchObject({ title: "mcp__github__create_issue" });
+    expect(otherCall).not.toHaveProperty("data");
   });
 });

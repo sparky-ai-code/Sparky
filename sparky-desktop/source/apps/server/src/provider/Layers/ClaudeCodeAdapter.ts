@@ -24,7 +24,14 @@ import {
   ProviderAdapterSessionNotFoundError,
   type ProviderAdapterError,
 } from "../Errors.ts";
+import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import { currentAuthSessionId } from "../ProviderExecutionContext.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
+import {
+  claudeSparkyArgs,
+  sparkyToolNameOf,
+  splitClaudeAppendSystemPrompt,
+} from "./claudeCodeSparky.ts";
 import {
   asClaudeJson,
   claudeResultError,
@@ -413,12 +420,21 @@ export const makeClaudeCodeAdapter = (
         segments.close();
         if (!id || !name || startedTools.has(id)) return;
         startedTools.add(id);
-        toolItems.set(id, name);
+        // Sparky's own tools are shown by their plain names, as for other
+        // providers, instead of Claude Code's `mcp__sparky__` form.
+        const sparkyTool = sparkyToolNameOf(name);
+        const title = sparkyTool ?? name;
+        toolItems.set(id, title);
         emit({
           ...b(),
           type: "item.started",
           itemId: RuntimeItemId.make(id),
-          payload: { itemType: "dynamic_tool_call", status: "inProgress", title: name },
+          payload: {
+            itemType: "dynamic_tool_call",
+            status: "inProgress",
+            title,
+            ...(sparkyTool ? { data: { toolName: sparkyTool } } : {}),
+          },
         });
       };
       if (frame.type === "stream_event") {
@@ -655,6 +671,18 @@ export const makeClaudeCodeAdapter = (
           const { threadId } = input;
           const model =
             input.modelSelection?.model ?? state.session.model ?? CLAUDE_CODE_DEFAULT_MODEL;
+          // Sparky's MCP server is only offered in workspace threads, as for
+          // Sparky's own provider. Project-free chats run without tools.
+          const authSessionId = yield* currentAuthSessionId;
+          const mcpSession =
+            state.session.workspaceContext === "none"
+              ? undefined
+              : McpProviderSession.readMcpProviderSession(
+                  threadId,
+                  options.instanceId,
+                  authSessionId ?? undefined,
+                );
+          const userLaunchArgs = splitClaudeAppendSystemPrompt(options.launchArgs ?? []);
           const resume = state.cursor !== undefined;
           const cursor = state.cursor ?? {
             claudeSessionId: randomUUID(),
@@ -662,7 +690,7 @@ export const makeClaudeCodeAdapter = (
             cwd: state.cwd,
           };
           const processArgs = (resumeSession: boolean): ReadonlyArray<string> => [
-            ...(options.launchArgs ?? []),
+            ...userLaunchArgs.args,
             "--model",
             claudeCliModel(
               model,
@@ -689,6 +717,7 @@ export const makeClaudeCodeAdapter = (
                   ? "acceptEdits"
                   : "default",
             ...(state.session.workspaceContext === "none" ? CLAUDE_NO_WORKSPACE_ARGS : []),
+            ...claudeSparkyArgs({ mcp: mcpSession, userPrompt: userLaunchArgs.prompt }),
           ];
           // Model, effort, workspace and permission mode are fixed when the
           // process starts. A signature that differs from the live process's

@@ -1,7 +1,7 @@
 import {
   ArchiveIcon,
   ArrowUpDownIcon,
-  CheckIcon,
+  CheckmarkCircleIcon,
   ChevronRightIcon,
   CloudIcon,
   Columns2Icon,
@@ -554,7 +554,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const prStatus = prStatusIndicator(pr, gitStatus.data?.sourceControlProvider);
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds);
   const isConfirmingArchive = confirmingArchiveThreadKey === threadKey && !isThreadRunning;
-  const isDimmedInFocusMode = focusMode && threadStatus?.label !== "Completed";
+  const isDimmedInFocusMode = focusMode && threadStatus?.label !== "Done";
   const clearConfirmingArchive = useCallback(() => {
     setConfirmingArchiveThreadKey((current) => (current === threadKey ? null : current));
   }, [setConfirmingArchiveThreadKey, threadKey]);
@@ -858,8 +858,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 {threadStatus.label === "Working" || threadStatus.label === "Connecting" ? (
                   <LoaderIcon className="size-3 shrink-0 animate-spin text-sky-500" />
-                ) : threadStatus.label === "Completed" ? (
-                  <CheckIcon className="size-3 shrink-0" aria-hidden="true" />
+                ) : threadStatus.label === "Done" ? (
+                  <CheckmarkCircleIcon className="size-3 shrink-0" aria-hidden="true" />
                 ) : threadStatus.label === "Error" ? (
                   <TriangleAlertIcon className="size-3 shrink-0" aria-hidden="true" />
                 ) : (

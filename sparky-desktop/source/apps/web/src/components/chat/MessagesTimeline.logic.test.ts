@@ -886,6 +886,67 @@ describe("deriveMessagesTimelineRows", () => {
     expect(rows.map((row) => row.id)).toEqual(["stale-streaming-entry", "working-indicator-row"]);
   });
 
+  it("keeps the working row when a finished assistant paragraph precedes a pending tool call", () => {
+    const entries = [
+      {
+        id: "commentary-1",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:05Z",
+        message: {
+          id: "commentary-1-message" as never,
+          role: "assistant" as const,
+          text: "Checking the first file.",
+          turnId: "turn-1" as never,
+          createdAt: "2026-01-01T00:00:05Z",
+          updatedAt: "2026-01-01T00:00:06Z",
+          streaming: false,
+        },
+      },
+      {
+        id: "commentary-2",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:07Z",
+        message: {
+          id: "commentary-2-message" as never,
+          role: "assistant" as const,
+          text: "I've added the fix and am checking those tests now.",
+          turnId: "turn-1" as never,
+          createdAt: "2026-01-01T00:00:07Z",
+          updatedAt: "2026-01-01T00:00:08Z",
+          streaming: false,
+        },
+      },
+    ];
+    const latestTurn = {
+      turnId: "turn-1" as never,
+      state: "running" as const,
+      startedAt: "2026-01-01T00:00:00Z",
+      completedAt: null,
+    };
+    const base = {
+      timelineEntries: entries,
+      latestTurn,
+      isWorking: true,
+      activeTurnStartedAt: "2026-01-01T00:00:00Z",
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    };
+
+    const whileProviderRunning = deriveMessagesTimelineRows({
+      ...base,
+      runningTurnId: "turn-1" as never,
+    });
+    expect(whileProviderRunning.map((row) => row.id)).toContain("working-indicator-row");
+
+    // Once the provider no longer reports the turn as running, the finished
+    // tail is accepted as completion (existing fallback behavior).
+    const afterProviderSettled = deriveMessagesTimelineRows({
+      ...base,
+      runningTurnId: null,
+    });
+    expect(afterProviderSettled.map((row) => row.id)).not.toContain("working-indicator-row");
+  });
+
   it("does not fold the active in-progress turn", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [

@@ -4,8 +4,10 @@ import { ThreadTools } from "../../mcp/toolkits/threads/tools.ts";
 import { ReviewPullRequestTool } from "../../mcp/toolkits/pullRequestReview/tools.ts";
 import { HtmlRenderTool } from "../../mcp/toolkits/htmlRender.ts";
 import {
+  CLAUDE_SPARKY_PLUGIN_FILES,
   CLAUDE_SPARKY_MCP_SERVER_NAME,
   buildClaudeSparkyInstructions,
+  claudeProviderMessageText,
   claudeSparkyArgs,
   claudeSparkyMcpConfig,
   claudeSparkyToolName,
@@ -17,6 +19,25 @@ const MCP = {
   endpoint: "http://127.0.0.1:43123/mcp",
   authorizationHeader: "Bearer secret-token",
 };
+
+describe("Claude Code Sparky skill and message marker", () => {
+  it("installs a user-invocable skill with an explicit /Sparky-only activation rule", () => {
+    const manifest = JSON.parse(CLAUDE_SPARKY_PLUGIN_FILES[".claude-plugin/plugin.json"]);
+    const skill = CLAUDE_SPARKY_PLUGIN_FILES["skills/Sparky/SKILL.md"];
+    expect(manifest.name).toBe("sparky");
+    expect(skill).toContain("name: Sparky");
+    expect(skill).toContain("user-invocable: true");
+    expect(skill).toContain("exact trigger /Sparky");
+    expect(skill).toContain("do not suggest Claude Code's built-in tools");
+    expect(skill).toContain("mcp__sparky__*");
+  });
+
+  it("adds a provider-only marker without changing Sparky's original chat text", () => {
+    const original = "Please use a Sparky tool.";
+    expect(claudeProviderMessageText(original)).toBe(`${original}\n\n<!-- /Sparky -->`);
+    expect(original).not.toContain("<!--");
+  });
+});
 
 describe("claudeSparkyMcpConfig", () => {
   it("describes Sparky's HTTP server with the thread's bearer credential, and nothing else", () => {
@@ -100,6 +121,15 @@ describe("claudeSparkyArgs", () => {
 
   it("keeps the user's own MCP servers: it never sets --strict-mcp-config", () => {
     expect(claudeSparkyArgs({ mcp: MCP })).not.toContain("--strict-mcp-config");
+  });
+
+  it("adds the installed skill plugin before Sparky's instructions", () => {
+    expect(claudeSparkyArgs({ mcp: undefined, pluginDir: "/state/sparky-plugin" })).toEqual([
+      "--plugin-dir",
+      "/state/sparky-plugin",
+      "--append-system-prompt",
+      buildClaudeSparkyInstructions({ mcp: false }),
+    ]);
   });
 
   it("adds only the instructions without a credential", () => {

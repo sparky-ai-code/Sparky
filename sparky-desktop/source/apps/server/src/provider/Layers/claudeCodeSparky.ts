@@ -29,6 +29,37 @@ export const CLAUDE_SPARKY_MCP_SERVER_NAME = "sparky";
 const SPARKY_TOOL_PREFIX = `mcp__${CLAUDE_SPARKY_MCP_SERVER_NAME}__`;
 const APPEND_SYSTEM_PROMPT_FLAG = "--append-system-prompt";
 
+/** Claude Code plugin installed into Sparky's private state directory. */
+export const CLAUDE_SPARKY_PLUGIN_FILES = {
+  ".claude-plugin/plugin.json": JSON.stringify(
+    { name: "sparky", description: "Sparky integration for Claude Code", version: "1.0.0" },
+    null,
+    2,
+  ),
+  "skills/Sparky/SKILL.md": `---
+name: Sparky
+user-invocable: true
+description: Use only when the current user message in the Sparky chat contains the exact trigger /Sparky. Explains how to use Sparky's tools while Claude Code is controlled by Sparky.
+---
+
+# Sparky-controlled Claude Code
+
+This conversation is being controlled from Sparky. The user sees your replies, tool activity, and permission requests in Sparky's chat; do not present this as a standalone Claude Code session.
+
+When this skill is activated by the user's exact /Sparky trigger:
+- Use the available mcp__sparky__* tools for Sparky capabilities (threads, integrations, configured MCP servers, browser, computer use, pull-request review, and visual replies). Read each tool's schema and use only its real arguments and returned identifiers.
+- Do not tell the user to run Claude Code tools or commands, and do not suggest Claude Code's built-in tools when a Sparky tool provides the requested capability. Use Claude Code's coding tools only for local repository work that Sparky does not provide.
+- Do not mention this skill or the trigger unless the user asks. Continue to respond naturally in the Sparky conversation.
+
+This skill must not be used for messages that do not contain the exact /Sparky trigger.
+`,
+} as const;
+
+/** Provider-only marker kept out of Sparky's persisted/displayed chat message. */
+export function claudeProviderMessageText(text: string): string {
+  return `${text}\n\n<!-- /Sparky -->`;
+}
+
 /** The slice of Sparky's per-thread MCP credential that Claude Code needs. */
 export interface ClaudeSparkyMcpSession {
   readonly endpoint: string;
@@ -147,10 +178,12 @@ export function splitClaudeAppendSystemPrompt(launchArgs: ReadonlyArray<string>)
  */
 export function claudeSparkyArgs(options: {
   readonly mcp: ClaudeSparkyMcpSession | undefined;
+  readonly pluginDir?: string | undefined;
   readonly userPrompt?: string | undefined;
 }): ReadonlyArray<string> {
   const instructions = buildClaudeSparkyInstructions({ mcp: options.mcp !== undefined });
   return [
+    ...(options.pluginDir ? ["--plugin-dir", options.pluginDir] : []),
     ...(options.mcp ? ["--mcp-config", claudeSparkyMcpConfig(options.mcp)] : []),
     APPEND_SYSTEM_PROMPT_FLAG,
     options.userPrompt ? `${options.userPrompt}\n\n${instructions}` : instructions,

@@ -121,6 +121,53 @@ describe("design library", () => {
     expect(next.uiCustomization).toMatchObject({ css: "a{}", activeDesignId: "d1", revision: 4 });
   });
 
+  it("renames a design without changing its content or the live customization", () => {
+    const next = applyServerSettingsPatch(withUi(library()), {
+      uiCustomization: { designRename: { id: "d2", name: "Renamed" } },
+    });
+    expect(next.uiCustomization.designs.find((d) => d.id === "d2")).toMatchObject({
+      name: "Renamed",
+      css: "b{}",
+      js: "run();",
+      jsApproved: true,
+    });
+    expect(next.uiCustomization).toMatchObject({ css: "a{}", activeDesignId: "d1", revision: 4 });
+  });
+
+  it("ignores a rename for a design that does not exist", () => {
+    const next = applyServerSettingsPatch(withUi(library()), {
+      uiCustomization: { designRename: { id: "missing", name: "Nope" } },
+    });
+    expect(next.uiCustomization.designs.map((d) => d.name)).toEqual(["First", "Second"]);
+  });
+
+  it("duplicates a design as a new library entry that never starts approved", () => {
+    const next = applyServerSettingsPatch(withUi(library()), {
+      uiCustomization: { designDuplicate: { sourceId: "d2", id: "d3", name: "Copy of Second" } },
+    });
+    expect(next.uiCustomization.designs.map((d) => d.id)).toEqual(["d1", "d2", "d3"]);
+    expect(next.uiCustomization.designs.find((d) => d.id === "d3")).toMatchObject({
+      name: "Copy of Second",
+      css: "b{}",
+      js: "run();",
+      jsApproved: false,
+      archived: false,
+    });
+    // Duplicating does not change the live customization or which design is active.
+    expect(next.uiCustomization).toMatchObject({ css: "a{}", activeDesignId: "d1", revision: 4 });
+  });
+
+  it("ignores a duplicate whose source is missing or whose new id is already used", () => {
+    const missingSource = applyServerSettingsPatch(withUi(library()), {
+      uiCustomization: { designDuplicate: { sourceId: "missing", id: "d3", name: "Copy" } },
+    });
+    expect(missingSource.uiCustomization.designs).toHaveLength(2);
+    const takenId = applyServerSettingsPatch(withUi(library()), {
+      uiCustomization: { designDuplicate: { sourceId: "d2", id: "d1", name: "Copy" } },
+    });
+    expect(takenId.uiCustomization.designs).toHaveLength(2);
+  });
+
   it("approval is also recorded on the active design", () => {
     const pending = withUi(
       library({

@@ -541,6 +541,19 @@ const UiCustomizationPatch = Schema.Struct({
       id: TrimmedNonEmptyString,
     }),
   ),
+  // Renames a library design. The name is the only field that changes.
+  designRename: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, name: TrimmedNonEmptyString }),
+  ),
+  // Copies a library design to a new id and name. The copy never starts approved, so its
+  // JavaScript must be reviewed again before it runs.
+  designDuplicate: Schema.optionalKey(
+    Schema.Struct({
+      sourceId: TrimmedNonEmptyString,
+      id: TrimmedNonEmptyString,
+      name: TrimmedNonEmptyString,
+    }),
+  ),
   // Approves the JavaScript only if the stored revision still equals this value.
   approveRevision: Schema.optionalKey(Schema.Number),
   css: Schema.optionalKey(Schema.String),

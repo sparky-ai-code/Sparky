@@ -1,8 +1,9 @@
 import { useState } from "react";
 import type { UiDesign } from "@sparky/contracts";
-import { ArchiveIcon, ArchiveRestoreIcon, Trash2Icon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, CopyIcon, PencilIcon, Trash2Icon } from "lucide-react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
+import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import {
@@ -18,9 +19,39 @@ const JS_STATUS_LABEL: Record<DesignJsStatus, string> = {
   "needs-approval": "JavaScript waiting for approval",
 };
 
+const NAME_INPUT_CLASS =
+  "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring";
+
 function formatUpdated(updatedAt: number): string {
   if (!updatedAt) return "Saved before dates were recorded";
   return `Updated ${new Date(updatedAt).toLocaleString()}`;
+}
+
+function SaveCurrentDesign(props: { readonly onSave: (name: string) => void }) {
+  const [name, setName] = useState("");
+  const trimmed = name.trim();
+  return (
+    <form
+      className="flex min-w-0 flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!trimmed) return;
+        props.onSave(trimmed);
+        setName("");
+      }}
+    >
+      <input
+        aria-label="Name for the current design"
+        placeholder="Name this design"
+        value={name}
+        onChange={(event) => setName(event.currentTarget.value)}
+        className={NAME_INPUT_CLASS}
+      />
+      <Button type="submit" size="sm" disabled={!trimmed} className="sm:shrink-0">
+        Save to library
+      </Button>
+    </form>
+  );
 }
 
 function DesignRow(props: {
@@ -30,23 +61,62 @@ function DesignRow(props: {
   readonly onArchive: () => void;
   readonly onUnarchive: () => void;
   readonly onDelete: () => void;
+  readonly onRename: (name: string) => void;
+  readonly onDuplicate: () => void;
 }) {
   const { design, isCurrent } = props;
   const status = designJsStatus(design);
+  const [renaming, setRenaming] = useState(false);
+  const [draftName, setDraftName] = useState(design.name);
+  const trimmedDraft = draftName.trim();
+
+  const startRename = () => {
+    setDraftName(design.name);
+    setRenaming(true);
+  };
+  const finishRename = () => {
+    if (trimmedDraft && trimmedDraft !== design.name) props.onRename(trimmedDraft);
+    setRenaming(false);
+  };
+
   return (
     <div className="min-w-0 space-y-2 border-t border-border px-4 py-3 first:border-t-0 sm:px-5">
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="min-w-0 break-words text-sm font-medium text-foreground">
-              {design.name}
-            </span>
-            {isCurrent ? (
-              <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-xs text-primary">
-                In use
+          {renaming ? (
+            <form
+              className="flex min-w-0 flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                finishRename();
+              }}
+            >
+              <input
+                aria-label="Design name"
+                autoFocus
+                value={draftName}
+                onChange={(event) => setDraftName(event.currentTarget.value)}
+                className={`${NAME_INPUT_CLASS} min-w-40`}
+              />
+              <Button type="submit" size="sm" disabled={!trimmedDraft}>
+                Save name
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setRenaming(false)}>
+                Cancel
+              </Button>
+            </form>
+          ) : (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="min-w-0 break-words text-sm font-medium text-foreground">
+                {design.name}
               </span>
-            ) : null}
-          </div>
+              {isCurrent ? (
+                <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-xs text-primary">
+                  In use
+                </span>
+              ) : null}
+            </div>
+          )}
           <p className="break-words text-xs text-muted-foreground">
             {JS_STATUS_LABEL[status]} · {formatUpdated(design.updatedAt)}
           </p>
@@ -57,6 +127,14 @@ function DesignRow(props: {
               Use this design
             </Button>
           )}
+          <Button variant="outline" size="sm" onClick={startRename} disabled={renaming}>
+            <PencilIcon className="size-3.5" />
+            Rename
+          </Button>
+          <Button variant="outline" size="sm" onClick={props.onDuplicate}>
+            <CopyIcon className="size-3.5" />
+            Duplicate
+          </Button>
           {design.archived ? (
             <Button variant="outline" size="sm" onClick={props.onUnarchive}>
               <ArchiveRestoreIcon className="size-3.5" />
@@ -95,6 +173,7 @@ export function CustomizationSettingsPanel() {
   const hasCustomUi = ui.css.length > 0 || ui.js.length > 0;
   const hasPrevious = ui.previousCss !== ui.css || ui.previousJs !== ui.js;
   const jsAwaitingApproval = ui.js.trim().length > 0 && !ui.jsApproved;
+  const canSaveCurrent = hasCustomUi && current === undefined;
 
   const sendDesignAction = (
     type: "activate" | "archive" | "unarchive" | "delete",
@@ -109,6 +188,36 @@ export function CustomizationSettingsPanel() {
     }
     void updateSettings({ uiCustomization: { designAction: { type, id: design.id } } });
   };
+
+  const renameDesign = (design: UiDesign, name: string) => {
+    void updateSettings({ uiCustomization: { designRename: { id: design.id, name } } });
+  };
+
+  const duplicateDesign = (design: UiDesign) => {
+    void updateSettings({
+      uiCustomization: {
+        designDuplicate: { sourceId: design.id, id: randomUUID(), name: `${design.name} copy` },
+      },
+    });
+  };
+
+  const saveCurrentDesign = (name: string) => {
+    void updateSettings({ uiCustomization: { designCreate: { id: randomUUID(), name } } });
+  };
+
+  const renderDesignRow = (design: UiDesign) => (
+    <DesignRow
+      key={design.id}
+      design={design}
+      isCurrent={current?.id === design.id}
+      onUse={() => sendDesignAction("activate", design)}
+      onArchive={() => sendDesignAction("archive", design)}
+      onUnarchive={() => sendDesignAction("unarchive", design)}
+      onDelete={() => sendDesignAction("delete", design)}
+      onRename={(name) => renameDesign(design, name)}
+      onDuplicate={() => duplicateDesign(design)}
+    />
+  );
 
   return (
     <SettingsPageContainer>
@@ -162,23 +271,14 @@ export function CustomizationSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection title="Library" className="space-y-2">
+        {canSaveCurrent ? <SaveCurrentDesign onSave={saveCurrentDesign} /> : null}
         {active.length === 0 ? (
           <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
             No designs yet. Each change Sparky makes to its look is saved here, so you can switch
             back to any of them.
           </p>
         ) : (
-          active.map((design) => (
-            <DesignRow
-              key={design.id}
-              design={design}
-              isCurrent={current?.id === design.id}
-              onUse={() => sendDesignAction("activate", design)}
-              onArchive={() => sendDesignAction("archive", design)}
-              onUnarchive={() => sendDesignAction("unarchive", design)}
-              onDelete={() => sendDesignAction("delete", design)}
-            />
-          ))
+          active.map(renderDesignRow)
         )}
       </SettingsSection>
 
@@ -194,19 +294,7 @@ export function CustomizationSettingsPanel() {
               </Button>
             }
           />
-          {showArchived
-            ? archived.map((design) => (
-                <DesignRow
-                  key={design.id}
-                  design={design}
-                  isCurrent={current?.id === design.id}
-                  onUse={() => sendDesignAction("activate", design)}
-                  onArchive={() => sendDesignAction("archive", design)}
-                  onUnarchive={() => sendDesignAction("unarchive", design)}
-                  onDelete={() => sendDesignAction("delete", design)}
-                />
-              ))
-            : null}
+          {showArchived ? archived.map(renderDesignRow) : null}
         </SettingsSection>
       ) : null}
     </SettingsPageContainer>

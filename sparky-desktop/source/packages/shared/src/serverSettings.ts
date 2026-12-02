@@ -160,7 +160,15 @@ function applyUiCustomizationPatch(
   patch: UiCustomizationPatch | undefined,
 ): UiCustomization {
   if (!patch) return current;
-  const { action, designAction, designCreate, approveRevision, ...values } = patch;
+  const {
+    action,
+    designAction,
+    designCreate,
+    designRename,
+    designDuplicate,
+    approveRevision,
+    ...values
+  } = patch;
   let ui: UiCustomization = { ...current, ...values };
 
   if (action === "undo") {
@@ -202,6 +210,40 @@ function applyUiCustomizationPatch(
       jsApproved: ui.jsApproved,
       now: Date.now(),
     });
+  }
+
+  if (designRename) {
+    const { id, name } = designRename;
+    if (ui.designs.some((design) => design.id === id)) {
+      ui = {
+        ...ui,
+        designs: ui.designs.map((design) => (design.id === id ? { ...design, name } : design)),
+      };
+    }
+  }
+
+  if (designDuplicate && !ui.designs.some((design) => design.id === designDuplicate.id)) {
+    const source = ui.designs.find((design) => design.id === designDuplicate.sourceId);
+    if (source) {
+      const now = Date.now();
+      ui = {
+        ...ui,
+        designs: [
+          ...ui.designs,
+          {
+            id: designDuplicate.id,
+            name: designDuplicate.name,
+            css: source.css,
+            js: source.js,
+            // A copy never inherits approval; its JavaScript is reviewed again before it runs.
+            jsApproved: false,
+            archived: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+      };
+    }
   }
 
   if (designAction) {

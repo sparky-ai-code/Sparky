@@ -127,6 +127,33 @@ export const SteerThreadTool = Tool.make("sparky_thread_steer", {
   .annotate(Tool.OpenWorld, false)
   .annotate(Tool.Destructive, true);
 
+export const SpawnSubagentTool = Tool.make("sparky_subagent_spawn", {
+  description:
+    "Spawn a subagent: a separate agent in this thread's project that runs alongside you and reports back to you. Use ONLY when the user explicitly asks you to use sub-agents; never spawn one on your own initiative. Set name (shown in the Agents panel), modelSelection (provider instanceId, model, and options such as reasoning effort; call sparky_thread_models for valid choices; omit to use this thread's model) and task (the instructions for it). The subagent starts immediately. Subagents cannot spawn subagents. Read its progress with sparky_thread_read and message it with sparky_thread_message using its threadId.",
+  parameters: Schema.Struct({
+    name: NonEmptyText,
+    modelSelection: Schema.optional(ModelSelection),
+    task: NonWhitespaceText,
+  }),
+  success: Schema.Unknown,
+  failure: Schema.Never,
+})
+  .annotate(Tool.Title, "Spawn subagent")
+  .annotate(Tool.OpenWorld, false)
+  .annotate(Tool.Destructive, true);
+
+export const ListSubagentsTool = Tool.make("sparky_subagent_list", {
+  description:
+    "List your agent group: the parent thread and every subagent spawned from it, with threadId, name, model and run state. Use it to find the subagent to read or message. Peers in the group can read and message each other with sparky_thread_read and sparky_thread_message.",
+  parameters: Schema.Struct({}),
+  success: Schema.Unknown,
+  failure: Schema.Never,
+})
+  .annotate(Tool.Title, "List subagents")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true);
+
 export const ThreadTools = [
   ListThreadsTool,
   ProjectBranchesTool,
@@ -135,4 +162,6 @@ export const ThreadTools = [
   CreateThreadTool,
   MessageThreadTool,
   SteerThreadTool,
+  SpawnSubagentTool,
+  ListSubagentsTool,
 ] as const;

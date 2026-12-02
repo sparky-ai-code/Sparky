@@ -3,14 +3,23 @@ import { ProviderInstanceId } from "@sparky/contracts";
 import * as Schema from "effect/Schema";
 
 import {
+  agentGroupRootId,
   canAgentSendThreadMessage,
+  subagentSpawnRefusal,
   formatAgentThreadMessage,
   formatInitialThreadMessage,
   resolveAgentThreadModelSelection,
   resolveCurrentWorkspaceBranch,
   resolveExistingWorktreeRef,
 } from "./handlers.ts";
-import { CreateThreadTool, ProjectBranchesTool, ReadThreadTool, ThreadTools } from "./tools.ts";
+import {
+  CreateThreadTool,
+  ListSubagentsTool,
+  ProjectBranchesTool,
+  ReadThreadTool,
+  SpawnSubagentTool,
+  ThreadTools,
+} from "./tools.ts";
 
 describe("agent-managed thread collaboration tools", () => {
   it("exposes each operation to MCP with a stable name", () => {
@@ -22,17 +31,58 @@ describe("agent-managed thread collaboration tools", () => {
       "sparky_thread_create",
       "sparky_thread_message",
       "sparky_thread_steer",
+      "sparky_subagent_spawn",
+      "sparky_subagent_list",
     ]);
+  });
+
+  it("requires a name and a non-blank task to spawn a subagent", () => {
+    const decode = Schema.decodeUnknownSync(SpawnSubagentTool.parametersSchema);
+    expect(decode({ name: "Reviewer", task: "Check the diff." })).toEqual({
+      name: "Reviewer",
+      task: "Check the diff.",
+    });
+    expect(() => decode({ name: "Reviewer", task: "   " })).toThrow();
+    expect(() => decode({ task: "Check the diff." })).toThrow();
+    expect(() => decode({ name: "", task: "Check the diff." })).toThrow();
+  });
+
+  it("refuses subagent spawns when the setting is off, and nested spawns from subagents", () => {
+    expect(subagentSpawnRefusal({ enabled: true, callerParentThreadId: null })).toBeNull();
+    expect(subagentSpawnRefusal({ enabled: false, callerParentThreadId: null })).toBe(
+      "Subagents are turned off in Sparky settings.",
+    );
+    expect(subagentSpawnRefusal({ enabled: true, callerParentThreadId: "parent-thread" })).toBe(
+      "Subagents cannot spawn subagents.",
+    );
+  });
+
+  it("anchors an agent group at the parent so peers can see each other", () => {
+    expect(agentGroupRootId({ id: "parent-thread", parentThreadId: null })).toBe("parent-thread");
+    expect(agentGroupRootId({ id: "sub-a", parentThreadId: "parent-thread" })).toBe(
+      "parent-thread",
+    );
+    expect(agentGroupRootId({ id: "sub-b", parentThreadId: "parent-thread" })).toBe(
+      "parent-thread",
+    );
+  });
+
+  it("lists subagents without any input", () => {
+    expect(Schema.decodeUnknownSync(ListSubagentsTool.parametersSchema)({})).toEqual({});
   });
 
   it("includes the authenticated source address and reply instructions in first turns and peer messages", () => {
     const message = formatAgentThreadMessage("parent-thread", "local-env", "Review tests.  ");
-    expect(message).toContain("[Message from Sparky agent in thread parent-thread (environment local-env)]");
+    expect(message).toContain(
+      "[Message from Sparky agent in thread parent-thread (environment local-env)]",
+    );
     expect(message).toContain(
       'sparky_thread_message(threadId="parent-thread", environmentId="local-env")',
     );
     expect(message.endsWith("\n\nReview tests.")).toBe(true);
-    expect(formatInitialThreadMessage("parent-thread", "local-env", "Review tests.  ")).toBe(message);
+    expect(formatInitialThreadMessage("parent-thread", "local-env", "Review tests.  ")).toBe(
+      message,
+    );
   });
 
   it("inherits the caller's Codex OAuth model instead of an API-key project default", () => {

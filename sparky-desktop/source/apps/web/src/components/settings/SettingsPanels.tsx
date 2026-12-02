@@ -349,9 +349,7 @@ function AboutVersionSection() {
                 aria-label="Update track"
                 disabled={isChangingUpdateChannel}
               >
-                <SelectValue>
-                  {selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}
-                </SelectValue>
+                <SelectValue>{selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value="latest">
@@ -427,6 +425,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ...(settings.enableAssistantStreaming !== DEFAULT_UNIFIED_SETTINGS.enableAssistantStreaming
         ? ["Assistant output"]
         : []),
+      ...(settings.enableSubagents !== DEFAULT_UNIFIED_SETTINGS.enableSubagents
+        ? ["Subagents"]
+        : []),
       ...(settings.streamingTextAnimation !== DEFAULT_UNIFIED_SETTINGS.streamingTextAnimation
         ? ["Streaming text animation"]
         : []),
@@ -446,6 +447,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.diffIgnoreWhitespace,
       settings.automaticGitFetchInterval,
       settings.enableAssistantStreaming,
+      settings.enableSubagents,
       settings.streamingTextAnimation,
       settings.sidebarThreadPreviewCount,
       settings.timestampFormat,
@@ -473,6 +475,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       sidebarThreadPreviewCount: DEFAULT_UNIFIED_SETTINGS.sidebarThreadPreviewCount,
       enableAssistantStreaming: DEFAULT_UNIFIED_SETTINGS.enableAssistantStreaming,
+      enableSubagents: DEFAULT_UNIFIED_SETTINGS.enableSubagents,
       streamingTextAnimation: DEFAULT_UNIFIED_SETTINGS.streamingTextAnimation,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
@@ -804,7 +807,8 @@ export function GeneralSettingsPanel() {
           title="Prewarm Sparky process"
           description="Keep one idle Sparky process ready so new threads can start faster."
           resetAction={
-            settings.sparkyProcessPrewarming !== DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
+            settings.sparkyProcessPrewarming !==
+            DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
               <SettingResetButton
                 label="Sparky process prewarming"
                 onClick={() =>
@@ -822,6 +826,30 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sparkyProcessPrewarming: Boolean(checked) })
               }
               aria-label="Prewarm Sparky process"
+            />
+          }
+        />
+
+        <SettingsRow
+          title="Subagents"
+          description="Let agents spawn subagents in the same thread when you explicitly ask them to. Subagents appear in the Agents panel."
+          resetAction={
+            settings.enableSubagents !== DEFAULT_UNIFIED_SETTINGS.enableSubagents ? (
+              <SettingResetButton
+                label="subagents"
+                onClick={() =>
+                  updateSettings({
+                    enableSubagents: DEFAULT_UNIFIED_SETTINGS.enableSubagents,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.enableSubagents}
+              onCheckedChange={(checked) => updateSettings({ enableSubagents: Boolean(checked) })}
+              aria-label="Enable subagents"
             />
           }
         />

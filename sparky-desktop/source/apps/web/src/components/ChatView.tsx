@@ -228,6 +228,7 @@ import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
+import { AgentsPanel, useSubagentsOf, type AgentTabInfo } from "./agents/AgentsPanel";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import { resolveEffectiveEnvMode } from "./BranchToolbar.logic";
@@ -449,6 +450,7 @@ export type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      agentTab?: boolean;
       routeKind: "server";
       draftId?: never;
     }
@@ -458,6 +460,7 @@ export type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
+      agentTab?: boolean;
       routeKind: "draft";
       draftId: DraftId;
     };
@@ -1112,6 +1115,7 @@ function ChatViewContent(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
+    agentTab = false,
   } = props;
   const draftId = routeKind === "draft" ? props.draftId : null;
   const routeThreadRef = useMemo(
@@ -1565,7 +1569,8 @@ function ChatViewContent(props: ChatViewProps) {
     [rightPanelState.surfaces],
   );
   const previewPanelOpen = activeRightPanelKind === "preview" && isPreviewSupportedInRuntime();
-  const rightPanelOpen = rightPanelState.isOpen;
+  // An agent tab is a nested chat: its own right panel stays hidden.
+  const rightPanelOpen = rightPanelState.isOpen && !agentTab;
   const canMaximizeRightPanel = rightPanelOpen && !shouldUsePlanSidebarSheet;
   const rightPanelMaximized =
     canMaximizeRightPanel && maximizedRightPanelThreadKey === routeThreadKey;
@@ -3103,6 +3108,16 @@ function ChatViewContent(props: ChatViewProps) {
     if (!workspaceContextEnabled || !activeThreadRef || !activeProject) return;
     useRightPanelStore.getState().open(activeThreadRef, "files");
   }, [activeProject, activeThreadRef, workspaceContextEnabled]);
+  // Subagents of this thread, plus the tab info the right panel shows for agent tabs.
+  const subagentsOfThread = useSubagentsOf(activeThreadRef);
+  const agentsById = useMemo(
+    () => new Map<string, AgentTabInfo>(subagentsOfThread.map((agent) => [agent.threadId, agent])),
+    [subagentsOfThread],
+  );
+  const addAgentsSurface = useCallback(() => {
+    if (!workspaceContextEnabled || !activeThreadRef) return;
+    useRightPanelStore.getState().open(activeThreadRef, "agents");
+  }, [activeThreadRef, workspaceContextEnabled]);
   const addEnvironmentSurface = useCallback(() => {
     if (!workspaceContextEnabled || !activeThreadRef) return;
     useRightPanelStore.getState().open(activeThreadRef, "environment");
@@ -5456,7 +5471,7 @@ function ChatViewContent(props: ChatViewProps) {
       terminalAvailable={activeProject !== null}
       terminalOpen={terminalUiState.terminalOpen}
       terminalShortcutLabel={shortcutLabelForCommand(keybindings, "terminal.toggle")}
-      rightPanelAvailable={activeProject !== null}
+      rightPanelAvailable={activeProject !== null && !agentTab}
       rightPanelOpen={rightPanelOpen}
       rightPanelShortcutLabel={shortcutLabelForCommand(keybindings, "rightPanel.toggle")}
       onToggleTerminal={toggleTerminalVisibility}
@@ -5475,7 +5490,18 @@ function ChatViewContent(props: ChatViewProps) {
     </div>
   );
   const rightPanelContent = activeThreadRef ? (
-    activeRightPanelSurface?.kind === "preview" ? (
+    activeRightPanelSurface?.kind === "agents" ? (
+      <AgentsPanel threadRef={activeThreadRef} />
+    ) : activeRightPanelSurface?.kind === "agent" ? (
+      <ChatView
+        key={`${activeRightPanelSurface.environmentId}:${activeRightPanelSurface.threadId}`}
+        environmentId={activeRightPanelSurface.environmentId as EnvironmentId}
+        threadId={activeRightPanelSurface.threadId as ThreadId}
+        routeKind="server"
+        agentTab
+        reserveTitleBarControlInset={false}
+      />
+    ) : activeRightPanelSurface?.kind === "preview" ? (
       <Suspense fallback={null}>
         <PreviewPanel
           mode="embedded"
@@ -5958,6 +5984,9 @@ function ChatViewContent(props: ChatViewProps) {
           onAddDiff={addDiffSurface}
           onAddFiles={addFilesSurface}
           onAddEnvironment={addEnvironmentSurface}
+          onAddAgents={addAgentsSurface}
+          agentsAvailable={workspaceContextEnabled && activeThreadRef !== null}
+          agentsById={agentsById}
           browserAvailable={isPreviewSupportedInRuntime()}
           diffAvailable={isServerThread && isGitRepo}
           filesAvailable={activeProject !== null}
@@ -5988,6 +6017,9 @@ function ChatViewContent(props: ChatViewProps) {
             onAddDiff={addDiffSurface}
             onAddFiles={addFilesSurface}
             onAddEnvironment={addEnvironmentSurface}
+            onAddAgents={addAgentsSurface}
+            agentsAvailable={workspaceContextEnabled && activeThreadRef !== null}
+            agentsById={agentsById}
             browserAvailable={isPreviewSupportedInRuntime()}
             diffAvailable={isServerThread && isGitRepo}
             filesAvailable={activeProject !== null}

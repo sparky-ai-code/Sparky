@@ -466,7 +466,9 @@ export const McpServerConfig = Schema.Struct({
   name: TrimmedNonEmptyString,
   url: Schema.String.check(Schema.isPattern(/^https?:\/\//u)),
   authorizationToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  authorizationTokenRedacted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  authorizationTokenRedacted: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
@@ -489,6 +491,8 @@ export const ServerSettings = Schema.Struct({
   // Buffered delivery makes the final segment appear to be missing until the
   // user interrupts or the provider emits turn.completed.
   enableAssistantStreaming: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // When off, agents cannot spawn subagents (sparky_subagent_spawn is refused).
+  enableSubagents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sparkyProcessPrewarming: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   checkpoints: CheckpointSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   enableProviderUpdateChecks: Schema.Boolean.pipe(
@@ -655,6 +659,7 @@ export const ServerSettingsPatch = Schema.Struct({
   customInstructions: Schema.optionalKey(TrimmedString),
   sparkyPersonality: Schema.optionalKey(SparkyPersonality),
   enableAssistantStreaming: Schema.optionalKey(Schema.Boolean),
+  enableSubagents: Schema.optionalKey(Schema.Boolean),
   sparkyProcessPrewarming: Schema.optionalKey(Schema.Boolean),
   checkpoints: Schema.optionalKey(CheckpointSettingsPatch),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),

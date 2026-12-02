@@ -22,6 +22,7 @@ export const RIGHT_PANEL_KINDS = [
   "preview",
   "terminal",
   "environment",
+  "agents",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -46,7 +47,9 @@ export type RightPanelSurface =
       revealRequestId: number;
     }
   | { id: "plan"; kind: "plan" }
-  | { id: "environment"; kind: "environment" };
+  | { id: "environment"; kind: "environment" }
+  | { id: "agents"; kind: "agents" }
+  | { id: `agent:${string}`; kind: "agent"; environmentId: string; threadId: string };
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 const RIGHT_PANEL_STORAGE_VERSION = 8;
@@ -60,6 +63,7 @@ export interface ThreadRightPanelState {
 interface RightPanelStoreState {
   byThreadKey: Record<string, ThreadRightPanelState>;
   open: (ref: ScopedThreadRef, kind: Exclude<RightPanelKind, "file" | "terminal">) => void;
+  openAgent: (ref: ScopedThreadRef, agent: { environmentId: string; threadId: string }) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
   openFile: (ref: ScopedThreadRef, relativePath: string, line?: number) => void;
   openTerminal: (ref: ScopedThreadRef, terminalId: string) => void;
@@ -103,8 +107,17 @@ const singletonSurface = (
       return { id: "plan", kind };
     case "environment":
       return { id: "environment", kind };
+    case "agents":
+      return { id: "agents", kind };
   }
 };
+
+const agentSurface = (agent: { environmentId: string; threadId: string }): RightPanelSurface => ({
+  id: `agent:${agent.threadId}`,
+  kind: "agent",
+  environmentId: agent.environmentId,
+  threadId: agent.threadId,
+});
 
 const browserSurface = (tabId: string | null): RightPanelSurface =>
   tabId
@@ -250,6 +263,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
   persist(
     (set) => ({
       byThreadKey: {},
+      openAgent: (ref, agent) =>
+        set((state) => ({
+          byThreadKey: updateThread(state.byThreadKey, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, agentSurface(agent)),
+          ),
+        })),
       open: (ref, kind) =>
         set((state) => ({
           byThreadKey: updateThread(state.byThreadKey, scopedThreadKey(ref), (current) => {
@@ -555,7 +574,7 @@ export function selectThreadRightPanelState(
 export function selectActiveRightPanel(
   byThreadKey: Record<string, ThreadRightPanelState>,
   ref: ScopedThreadRef | null | undefined,
-): RightPanelKind | null {
+): RightPanelSurface["kind"] | null {
   const state = selectThreadRightPanelState(byThreadKey, ref);
   if (!state.isOpen) return null;
   return state.surfaces.find((surface) => surface.id === state.activeSurfaceId)?.kind ?? null;

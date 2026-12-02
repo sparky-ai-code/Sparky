@@ -63,6 +63,22 @@ describe("partitionSidebarThreadsByScope", () => {
       projectThreads: [projectThread],
     });
   });
+
+  it("keeps subagents out of the thread list", () => {
+    const parent = {
+      projectId: ProjectId.make("project-1"),
+      parentThreadId: null,
+    } as SidebarThreadSummary;
+    const subagent = {
+      projectId: ProjectId.make("project-1"),
+      parentThreadId: ThreadId.make("parent-thread"),
+    } as SidebarThreadSummary;
+
+    expect(partitionSidebarThreadsByScope([parent, subagent])).toEqual({
+      chatThreads: [],
+      projectThreads: [parent],
+    });
+  });
 });
 
 describe("archiveSelectedThreadEntries", () => {

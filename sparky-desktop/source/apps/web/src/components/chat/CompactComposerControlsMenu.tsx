@@ -1,4 +1,4 @@
-import { ProviderInteractionMode, RuntimeMode } from "@sparky/contracts";
+import { ProviderDriverKind, ProviderInteractionMode, RuntimeMode } from "@sparky/contracts";
 import { memo, type ReactNode } from "react";
 import { EllipsisIcon, ListTodoIcon, PencilRulerIcon } from "../Hugeicons";
 import { Button } from "../ui/button";
@@ -12,6 +12,10 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import "./composerPlanModeChip.css";
+import {
+  getRuntimeModeGroupLabel,
+  getRuntimeModePresentation,
+} from "./runtimeModePresentation";
 
 export const CompactComposerControlsMenu = memo(function CompactComposerControlsMenu(props: {
   activePlan: boolean;
@@ -19,6 +23,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   planSidebarLabel: string;
   planSidebarOpen: boolean;
   runtimeMode: RuntimeMode;
+  provider: ProviderDriverKind;
   showInteractionModeToggle: boolean;
   traitsMenuContent?: ReactNode;
   onToggleInteractionMode: () => void;
@@ -75,7 +80,9 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
               <MenuDivider />
             </>
           ) : null}
-          <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">Access</div>
+          <div className="px-2 py-1.5 font-medium text-muted-foreground text-xs">
+            {getRuntimeModeGroupLabel(props.provider)}
+          </div>
           <MenuRadioGroup
             value={props.runtimeMode}
             onValueChange={(value) => {
@@ -85,7 +92,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
                 nextMode === "full-access" &&
                 props.runtimeMode !== "full-access" &&
                 !window.confirm(
-                  "Enable Full access? This lets the model run commands and make file changes without asking first. Destructive actions, including deleting or overwriting files, could happen.",
+                  getRuntimeModePresentation(nextMode, props.provider).confirmation,
                 )
               ) {
                 return;
@@ -93,9 +100,15 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
               props.onRuntimeModeChange(nextMode);
             }}
           >
-            <MenuRadioItem value="approval-required">Supervised</MenuRadioItem>
-            <MenuRadioItem value="auto-accept-edits">Auto-accept edits</MenuRadioItem>
-            <MenuRadioItem value="full-access">Full access</MenuRadioItem>
+            <MenuRadioItem value="approval-required">
+              {getRuntimeModePresentation("approval-required", props.provider).label}
+            </MenuRadioItem>
+            <MenuRadioItem value="auto-accept-edits">
+              {getRuntimeModePresentation("auto-accept-edits", props.provider).label}
+            </MenuRadioItem>
+            <MenuRadioItem value="full-access">
+              {getRuntimeModePresentation("full-access", props.provider).label}
+            </MenuRadioItem>
           </MenuRadioGroup>
           {props.activePlan ? (
             <>

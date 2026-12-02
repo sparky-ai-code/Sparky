@@ -13,6 +13,20 @@
     <link rel="apple-touch-icon" href="/sparky-logo.png?v=real-sparky-2" />
     <script>
       (() => {
+        // Apply the saved interface language before first paint so Arabic never
+        // flashes as English/LTR. Keep the key and values in sync with
+        // LANGUAGE_STORAGE_KEY and APP_LANGUAGES in src/language.ts.
+        try {
+          const storedLanguage = window.localStorage.getItem("sparky-language");
+          const language =
+            storedLanguage === "ar" || storedLanguage === "es" ? storedLanguage : "en";
+          document.documentElement.lang = language;
+          document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+        } catch {
+          // Storage unavailable: keep the default English document attributes.
+        }
+      })();
+      (() => {
         const LIGHT_BACKGROUND = "#ffffff";
         const DARK_BACKGROUND = "#161616";
         const themeColorMeta = document.querySelector('meta[name="theme-color"]');

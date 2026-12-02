@@ -139,7 +139,7 @@ export function AppearanceSettingsPanel() {
                       type="button"
                       aria-label={`Delete ${item.name} theme`}
                       onClick={() => removeTheme(item.id)}
-                      className="absolute right-0.5 top-0.5 grid size-6 place-items-center rounded text-muted-foreground opacity-70 hover:bg-destructive/10 hover:text-destructive"
+                      className="absolute end-0.5 top-0.5 grid size-6 place-items-center rounded text-muted-foreground opacity-70 hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2Icon className="size-3" />
                     </button>

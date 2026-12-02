@@ -165,6 +165,8 @@ describe("showNotification", () => {
             Effect.sync(() => {
               received.push(input);
             }),
+          setBadge: () => Effect.void,
+          takePendingActivations: Effect.succeed([]),
         }),
       ),
     );

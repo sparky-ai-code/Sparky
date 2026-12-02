@@ -568,7 +568,6 @@ export function sparkyToolPresentation(
         ? "search"
         : normalizedName;
   const titleByName: Record<string, string> = {
-    ask_user: "Ask user",
     bash: "Terminal",
     bash_monitor: "Terminal",
     edit: "Edit file",
@@ -1205,7 +1204,8 @@ function runPersistentSparky(input: {
             }
             const activeTurn = currentProcess.pending;
             if (!activeTurn) return;
-            const detail = currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
+            const detail =
+              currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
             activeTurn.decoder.failOpenTools(detail);
             activeTurn.fail?.(new Error(detail));
           });

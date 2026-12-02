@@ -25,6 +25,7 @@ import {
 } from "@sparky/contracts/settings";
 import { safeErrorLogAttributes } from "@sparky/client-runtime/errors";
 import { ensureLocalApi } from "~/localApi";
+import { readStoredLanguage } from "~/language";
 import * as Struct from "effect/Struct";
 import { primaryServerSettingsAtom, serverEnvironment } from "~/state/server";
 import { usePrimaryEnvironment } from "~/state/environments";
@@ -34,7 +35,12 @@ const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
 
 const clientSettingsListeners = new Set<() => void>();
 const clientSettingsHydrationListeners = new Set<() => void>();
-let clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;
+// Seed the language from the localStorage mirror so translated UI renders in the
+// saved language before the async settings hydration completes.
+let clientSettingsSnapshot: ClientSettings = {
+  ...DEFAULT_CLIENT_SETTINGS,
+  language: readStoredLanguage() ?? DEFAULT_CLIENT_SETTINGS.language,
+};
 let clientSettingsHydrated = false;
 let clientSettingsHydrationPromise: Promise<void> | null = null;
 let clientSettingsHydrationGeneration = 0;

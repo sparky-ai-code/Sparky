@@ -136,6 +136,8 @@ import {
   resolveTimelineMinimapInteractiveWidth,
   resolveTimelineMinimapTopPercent,
   resolveStreamingMarkdownFlushDelay,
+  resolveWorkEntryToolKey,
+  claudeCodeToolHeading,
   type StableMessagesTimelineRowsState,
   type MessagesTimelineRow,
   TIMELINE_MINIMAP_MIN_ITEMS,
@@ -248,6 +250,7 @@ interface MessagesTimelineProps {
   contentInsetEndAdjustment: number;
   onIsAtEndChange: (isAtEnd: boolean) => void;
   onManualNavigation: () => void;
+  autoScrollThreads?: boolean;
   hideEmptyPlaceholder?: boolean;
 }
 
@@ -284,6 +287,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   contentInsetEndAdjustment,
   onIsAtEndChange,
   onManualNavigation,
+  autoScrollThreads = true,
   hideEmptyPlaceholder = false,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
@@ -573,9 +577,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
             contentInsetEndAdjustment={contentInsetEndAdjustment}
             maintainScrollAtEnd={
-              anchoredEndSpace
-                ? false
-                : {
+              autoScrollThreads && !anchoredEndSpace
+                ? {
                     animated: false,
                     on: {
                       dataChange: true,
@@ -583,6 +586,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
                       layout: true,
                     },
                   }
+                : false
             }
             maintainVisibleContentPosition={{
               data: true,
@@ -2569,7 +2573,23 @@ export function resolveWorkEntryToolIconName(
     case "write":
       return "file-plus-2";
     case "edit":
+    case "multiedit":
+    case "notebookedit":
       return "file-pen-line";
+    // Claude Code tools (names not already mapped above).
+    case "bash":
+      return "terminal";
+    case "glob":
+      return "folder-search";
+    case "task":
+    case "agent":
+      return "bot";
+    case "todowrite":
+      return "list-checks";
+    case "webfetch":
+      return "globe";
+    case "websearch":
+      return "search-web";
     case "image_view":
     case "t3-code_image_view":
       return "eye";
@@ -2597,7 +2617,7 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   }
   const computerUseAction = resolveComputerUseAction(workEntry.toolName, workEntry.toolData);
   if (computerUseAction) return computerUseAction.icon;
-  const toolIconName = resolveWorkEntryToolIconName(workEntry.toolName);
+  const toolIconName = resolveWorkEntryToolIconName(resolveWorkEntryToolKey(workEntry));
   if (toolIconName) return toolIconName;
   if (workEntry.requestKind === "command") return "terminal";
   if (workEntry.requestKind === "file-read") return "eye";
@@ -2675,6 +2695,8 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
   if (workEntry.toolName === "sparky_ui_get") return "Read Sparky UI";
   if (workEntry.toolName === "sparky_ui_update") return "Update Sparky UI";
   if (workEntry.toolName === "sparky_ui_restore") return "Restore Sparky UI";
+  const claudeHeading = claudeCodeToolHeading(resolveWorkEntryToolKey(workEntry));
+  if (claudeHeading) return claudeHeading;
   const pluginTitle = pluginToolPresentationTitle(workEntry);
   if (pluginTitle) return pluginTitle;
   if (workEntry.itemType === "web_search") {

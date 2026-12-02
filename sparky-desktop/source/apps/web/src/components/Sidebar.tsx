@@ -1,7 +1,7 @@
 import {
   ArchiveIcon,
   ArrowUpDownIcon,
-  CheckIcon,
+  CheckmarkCircleIcon,
   ChevronRightIcon,
   CloudIcon,
   Columns2Icon,
@@ -218,10 +218,7 @@ import {
   ThreadStatusPill,
 } from "./Sidebar.logic";
 import { sortThreads } from "../lib/threadSort";
-import {
-  SidebarArm64IntelBuildWarning,
-  SidebarUpdatePill,
-} from "./sidebar/SidebarUpdatePill";
+import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
@@ -554,7 +551,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const prStatus = prStatusIndicator(pr, gitStatus.data?.sourceControlProvider);
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds);
   const isConfirmingArchive = confirmingArchiveThreadKey === threadKey && !isThreadRunning;
-  const isDimmedInFocusMode = focusMode && threadStatus?.label !== "Completed";
+  const isDimmedInFocusMode = focusMode && threadStatus?.label !== "Done";
   const clearConfirmingArchive = useCallback(() => {
     setConfirmingArchiveThreadKey((current) => (current === threadKey ? null : current));
   }, [setConfirmingArchiveThreadKey, threadKey]);
@@ -729,22 +726,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     },
     [attemptArchiveThread, clearConfirmingArchive, threadRef],
   );
-  const handleArchiveFromMenu = useCallback((event: React.MouseEvent) => {
-    // MenuPopup is portaled, but React events still bubble through the row's
-    // component tree. Keep this action from triggering the row navigation.
-    event.stopPropagation();
-    if (isThreadRunning) return;
-    if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
-      return;
-    }
-    void attemptArchiveThread(threadRef);
-  }, [
-    appSettingsConfirmThreadArchive,
-    attemptArchiveThread,
-    isThreadRunning,
-    thread.title,
-    threadRef,
-  ]);
+  const handleArchiveFromMenu = useCallback(
+    (event: React.MouseEvent) => {
+      // MenuPopup is portaled, but React events still bubble through the row's
+      // component tree. Keep this action from triggering the row navigation.
+      event.stopPropagation();
+      if (isThreadRunning) return;
+      if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
+        return;
+      }
+      void attemptArchiveThread(threadRef);
+    },
+    [
+      appSettingsConfirmThreadArchive,
+      attemptArchiveThread,
+      isThreadRunning,
+      thread.title,
+      threadRef,
+    ],
+  );
   const handleMenuTriggerClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
   }, []);
@@ -858,8 +858,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 {threadStatus.label === "Working" || threadStatus.label === "Connecting" ? (
                   <LoaderIcon className="size-3 shrink-0 animate-spin text-sky-500" />
-                ) : threadStatus.label === "Completed" ? (
-                  <CheckIcon className="size-3 shrink-0" aria-hidden="true" />
+                ) : threadStatus.label === "Done" ? (
+                  <CheckmarkCircleIcon className="size-3 shrink-0" aria-hidden="true" />
                 ) : threadStatus.label === "Error" ? (
                   <TriangleAlertIcon className="size-3 shrink-0" aria-hidden="true" />
                 ) : (
@@ -2950,7 +2950,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
     <Link
       aria-label="Go to threads"
       className={cn(
-        "sidebar-brand relative z-10 ml-[var(--workspace-titlebar-content-left)] inline-flex h-7 w-fit min-w-0 shrink-0 items-center gap-2 overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2",
+        "sidebar-brand relative z-10 ms-[var(--workspace-titlebar-content-left)] inline-flex h-7 w-fit min-w-0 shrink-0 items-center gap-2 overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2",
         onBackdrop ? "text-white" : "text-foreground",
       )}
       to="/"
@@ -3002,14 +3002,21 @@ const SidebarChromeFooter = memo(function SidebarChromeFooter(props: {
       <SidebarMenu>
         <SidebarMenuItem>
           <div className="flex items-center gap-1">
-            <SidebarMenuButton
-              size="sm"
-              className="flex-1 gap-2 px-2 py-1.5 text-muted-foreground/70 hover:bg-accent hover:text-foreground"
-              onClick={handleSettingsClick}
-            >
-              <SettingsIcon className="size-3.5" />
-              <span className="text-xs">Settings</span>
-            </SidebarMenuButton>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <SidebarMenuButton
+                    size="sm"
+                    aria-label="Settings"
+                    className="size-8 flex-none justify-center px-0 text-muted-foreground/70 hover:bg-accent hover:text-foreground"
+                    onClick={handleSettingsClick}
+                  />
+                }
+              >
+                <SettingsIcon className="size-4" />
+              </TooltipTrigger>
+              <TooltipPopup side="top">Settings</TooltipPopup>
+            </Tooltip>
             {sidebarLayout === "horizontal" ? (
               <SidebarIconActions
                 isSchedulesActive={pathname === "/schedules"}

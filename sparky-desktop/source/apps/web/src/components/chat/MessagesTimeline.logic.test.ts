@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  claudeCodeToolHeading,
+  resolveWorkEntryToolKey,
   computeStableMessagesTimelineRows,
   computeMessageDurationStart,
   deriveMessagesTimelineRows,
@@ -11,9 +13,11 @@ import {
 
 describe("parseAgentThreadAttribution", () => {
   it("extracts the sender address and hides the relay instructions from displayed text", () => {
-    expect(parseAgentThreadAttribution(
-      '[Message from Sparky agent in thread parent-thread (environment local-env)]\nReply to this agent with sparky_thread_message(threadId="parent-thread", environmentId="local-env"). A reply in this conversation alone is not delivered to the sender.\n\nReview tests.',
-    )).toEqual({ threadId: "parent-thread", environmentId: "local-env", message: "Review tests." });
+    expect(
+      parseAgentThreadAttribution(
+        '[Message from Sparky agent in thread parent-thread (environment local-env)]\nReply to this agent with sparky_thread_message(threadId="parent-thread", environmentId="local-env"). A reply in this conversation alone is not delivered to the sender.\n\nReview tests.',
+      ),
+    ).toEqual({ threadId: "parent-thread", environmentId: "local-env", message: "Review tests." });
   });
 
   it("leaves ordinary user messages unchanged", () => {
@@ -1429,5 +1433,32 @@ describe("computeStableMessagesTimelineRows", () => {
 
     expect(reordered).not.toBe(initial);
     expect(reordered.result).toEqual([initial.result[1], initial.result[0]]);
+  });
+});
+
+describe("Claude Code tool presentation", () => {
+  it("keys a Claude dynamic tool call on its title because it has no toolName", () => {
+    expect(resolveWorkEntryToolKey({ itemType: "dynamic_tool_call", toolTitle: "Bash" })).toBe(
+      "Bash",
+    );
+    expect(
+      resolveWorkEntryToolKey({
+        itemType: "dynamic_tool_call",
+        toolName: "sparky_thread_read",
+        toolTitle: "Read thread",
+      }),
+    ).toBe("sparky_thread_read");
+    expect(resolveWorkEntryToolKey({ itemType: "mcp_tool_call", toolTitle: "Bash" })).toBe(
+      undefined,
+    );
+  });
+
+  it("gives Claude Code tools readable headings, case-insensitively", () => {
+    expect(claudeCodeToolHeading("Bash")).toBe("Run command");
+    expect(claudeCodeToolHeading("webfetch")).toBe("Fetch web page");
+    expect(claudeCodeToolHeading("TodoWrite")).toBe("Update to-do list");
+    expect(claudeCodeToolHeading("Glob")).toBe("Find files");
+    expect(claudeCodeToolHeading("SomeCustomTool")).toBeUndefined();
+    expect(claudeCodeToolHeading(undefined)).toBeUndefined();
   });
 });

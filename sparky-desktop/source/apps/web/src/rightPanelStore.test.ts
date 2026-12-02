@@ -18,6 +18,29 @@ beforeEach(() => {
 });
 
 describe("rightPanelStore", () => {
+  it("opens each subagent as its own agent tab and reuses the tab for the same subagent", () => {
+    const agent = { environmentId: "env-1", threadId: "sub-1" };
+    useRightPanelStore.getState().openAgent(refA, agent);
+    useRightPanelStore.getState().openAgent(refA, { environmentId: "env-1", threadId: "sub-2" });
+    useRightPanelStore.getState().openAgent(refA, agent);
+
+    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state.surfaces.map((surface) => surface.id)).toEqual(["agent:sub-1", "agent:sub-2"]);
+    expect(state.activeSurfaceId).toBe("agent:sub-1");
+    expect(state.isOpen).toBe(true);
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("agent");
+  });
+
+  it("keeps the agents menu as a single surface next to agent tabs", () => {
+    useRightPanelStore.getState().open(refA, "agents");
+    useRightPanelStore.getState().openAgent(refA, { environmentId: "env-1", threadId: "sub-1" });
+    useRightPanelStore.getState().open(refA, "agents");
+
+    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state.surfaces.map((surface) => surface.id)).toEqual(["agents", "agent:sub-1"]);
+    expect(state.activeSurfaceId).toBe("agents");
+  });
+
   it("drops the legacy singleton terminal surface during migration", () => {
     expect(
       migratePersistedRightPanelState({

@@ -1,6 +1,7 @@
 import type { ContextMenuItem, PreviewSessionSnapshot } from "@sparky/contracts";
 import { getTerminalLabel } from "@sparky/shared/terminalLabels";
 import {
+  Bot,
   ClipboardList,
   FileDiff,
   Files,
@@ -33,6 +34,8 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanelShell";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
+import { getModelProviderPresentation } from "./chat/providerIconUtils";
+import type { AgentTabInfo } from "./agents/AgentsPanel";
 
 interface RightPanelTabsProps {
   mode: PreviewPanelMode;
@@ -58,6 +61,9 @@ interface RightPanelTabsProps {
   diffAvailable: boolean;
   filesAvailable: boolean;
   environmentAvailable: boolean;
+  onAddAgents: () => void;
+  agentsAvailable: boolean;
+  agentsById: ReadonlyMap<string, AgentTabInfo>;
   workspaceAvailable: boolean;
   children: ReactNode;
 }
@@ -66,6 +72,7 @@ const SURFACE_DISABLED_REASONS = {
   browser: "Browser previews are only available in the Sparky desktop app.",
   files: "Files are only available when a project is open.",
   diff: "Diff is only available for server threads in Git repositories.",
+  agents: "Agents are only available when a project is open.",
 } as const;
 
 type TabContextMenuAction = "copy-path" | "close" | "close-others" | "close-to-right" | "close-all";
@@ -104,10 +111,12 @@ function RightPanelEmptyState(props: {
   onAddDiff: () => void;
   onAddFiles: () => void;
   onAddEnvironment: () => void;
+  onAddAgents: () => void;
   browserAvailable: boolean;
   diffAvailable: boolean;
   filesAvailable: boolean;
   environmentAvailable: boolean;
+  agentsAvailable: boolean;
 }) {
   const actions = [
     {
@@ -149,6 +158,14 @@ function RightPanelEmptyState(props: {
       available: props.environmentAvailable,
       disabledReason: null,
       onClick: props.onAddEnvironment,
+    },
+    {
+      label: "Agents",
+      description: "Open a subagent in this thread as a tab.",
+      icon: Bot,
+      available: props.agentsAvailable,
+      disabledReason: SURFACE_DISABLED_REASONS.agents,
+      onClick: props.onAddAgents,
     },
   ] as const;
 
@@ -212,6 +229,7 @@ function surfaceTitle(
   surface: RightPanelSurface,
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>,
   terminalLabelsById: ReadonlyMap<string, string>,
+  agentsById: ReadonlyMap<string, AgentTabInfo>,
 ): string {
   switch (surface.kind) {
     case "diff":
@@ -229,6 +247,10 @@ function surfaceTitle(
       return "Plan";
     case "environment":
       return "Environment";
+    case "agents":
+      return "Agents";
+    case "agent":
+      return agentsById.get(surface.threadId)?.title ?? "Agent";
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return "Browser";
@@ -262,10 +284,12 @@ function SurfaceIcon({
   surface,
   sessions,
   theme,
+  agentsById,
 }: {
   surface: RightPanelSurface;
   sessions: Readonly<Record<string, PreviewSessionSnapshot>>;
   theme: "light" | "dark";
+  agentsById: ReadonlyMap<string, AgentTabInfo>;
 }) {
   switch (surface.kind) {
     case "preview": {
@@ -292,6 +316,20 @@ function SurfaceIcon({
       return <ClipboardList className="size-3.5 shrink-0" />;
     case "environment":
       return <Workflow className="size-3.5 shrink-0" />;
+    case "agents":
+      return <Bot className="size-3.5 shrink-0" />;
+    case "agent": {
+      // An agent tab carries the provider icon of the model it runs on.
+      const info = agentsById.get(surface.threadId);
+      const ProviderIcon = info
+        ? getModelProviderPresentation({ slug: info.modelSlug })?.Icon
+        : null;
+      return ProviderIcon ? (
+        <ProviderIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      ) : (
+        <Bot className="size-3.5 shrink-0" />
+      );
+    }
   }
 }
 
@@ -401,7 +439,12 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             {props.surfaces.map((surface) => {
               const active = surface.id === props.activeSurfaceId;
               const pending = props.pendingSurfaceIds.has(surface.id);
-              const title = surfaceTitle(surface, props.previewSessions, props.terminalLabelsById);
+              const title = surfaceTitle(
+                surface,
+                props.previewSessions,
+                props.terminalLabelsById,
+                props.agentsById,
+              );
               return (
                 <div
                   key={surface.id}
@@ -428,6 +471,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                             surface={surface}
                             sessions={props.previewSessions}
                             theme={resolvedTheme}
+                            agentsById={props.agentsById}
                           />
                           <span className="truncate">{title}</span>
                         </button>
@@ -503,6 +547,14 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
                     <Workflow />
                     Environment
                   </SurfaceMenuItem>
+                  <SurfaceMenuItem
+                    available={props.agentsAvailable}
+                    disabledReason={SURFACE_DISABLED_REASONS.agents}
+                    onClick={props.onAddAgents}
+                  >
+                    <Bot />
+                    Agents
+                  </SurfaceMenuItem>
                 </MenuPopup>
               </Menu>
             ) : null}
@@ -518,10 +570,12 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddDiff={props.onAddDiff}
             onAddFiles={props.onAddFiles}
             onAddEnvironment={props.onAddEnvironment}
+            onAddAgents={props.onAddAgents}
             browserAvailable={props.browserAvailable}
             diffAvailable={props.diffAvailable}
             filesAvailable={props.filesAvailable}
             environmentAvailable={props.environmentAvailable}
+            agentsAvailable={props.agentsAvailable}
           />
         ) : (
           props.children

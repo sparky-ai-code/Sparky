@@ -218,10 +218,7 @@ import {
   ThreadStatusPill,
 } from "./Sidebar.logic";
 import { sortThreads } from "../lib/threadSort";
-import {
-  SidebarArm64IntelBuildWarning,
-  SidebarUpdatePill,
-} from "./sidebar/SidebarUpdatePill";
+import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
@@ -252,6 +249,7 @@ import {
 } from "./sidebar/SidebarRowIcons";
 
 import { getModelProviderPresentation } from "./chat/providerIconUtils";
+import { AgentsSidebarPanel } from "./agents/AgentsSidebarPanel";
 const SIDEBAR_SORT_LABELS: Record<SidebarProjectSortOrder, string> = {
   updated_at: "Last user message",
   created_at: "Created at",
@@ -729,22 +727,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     },
     [attemptArchiveThread, clearConfirmingArchive, threadRef],
   );
-  const handleArchiveFromMenu = useCallback((event: React.MouseEvent) => {
-    // MenuPopup is portaled, but React events still bubble through the row's
-    // component tree. Keep this action from triggering the row navigation.
-    event.stopPropagation();
-    if (isThreadRunning) return;
-    if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
-      return;
-    }
-    void attemptArchiveThread(threadRef);
-  }, [
-    appSettingsConfirmThreadArchive,
-    attemptArchiveThread,
-    isThreadRunning,
-    thread.title,
-    threadRef,
-  ]);
+  const handleArchiveFromMenu = useCallback(
+    (event: React.MouseEvent) => {
+      // MenuPopup is portaled, but React events still bubble through the row's
+      // component tree. Keep this action from triggering the row navigation.
+      event.stopPropagation();
+      if (isThreadRunning) return;
+      if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
+        return;
+      }
+      void attemptArchiveThread(threadRef);
+    },
+    [
+      appSettingsConfirmThreadArchive,
+      attemptArchiveThread,
+      isThreadRunning,
+      thread.title,
+      threadRef,
+    ],
+  );
   const handleMenuTriggerClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
   }, []);
@@ -1319,7 +1320,11 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
   // thread-list change).
   const sidebarThreadByKeyRef = useRef(sidebarThreadByKey);
   sidebarThreadByKeyRef.current = sidebarThreadByKey;
-  const projectThreads = sidebarThreads;
+  // Subagents are listed in the Agents panel, not under their project.
+  const projectThreads = useMemo(
+    () => sidebarThreads.filter((thread) => !thread.parentThreadId),
+    [sidebarThreads],
+  );
   const projectPreferenceKeys = useMemo(() => projectExpansionPreferenceKeys(project), [project]);
   const projectExpanded = useUiStateStore((state) =>
     resolveProjectExpanded(state.projectExpandedById, projectPreferenceKeys),
@@ -3761,6 +3766,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
           )}
         </SidebarMenu>
       </SidebarGroup>
+      <AgentsSidebarPanel />
       {showArm64IntelBuildWarning && arm64IntelBuildWarningDescription ? (
         <SidebarGroup className="px-2 pt-2 pb-0">
           <Alert variant="warning" className="rounded-2xl border-warning/40 bg-warning/8">

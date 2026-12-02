@@ -49,6 +49,8 @@ export function partitionSidebarThreadsByScope(threads: readonly SidebarThreadSu
   const chatThreads: SidebarThreadSummary[] = [];
   const projectThreads: SidebarThreadSummary[] = [];
   for (const thread of threads) {
+    // Subagents are listed in the Agents panel, not the thread list.
+    if (thread.parentThreadId) continue;
     (isProjectFreeChatThread(thread) ? chatThreads : projectThreads).push(thread);
   }
   return { chatThreads, projectThreads };

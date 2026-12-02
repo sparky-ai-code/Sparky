@@ -34,22 +34,24 @@ function DesignRow(props: {
   const { design, isCurrent } = props;
   const status = designJsStatus(design);
   return (
-    <div className="space-y-2 border-t border-border py-3 first:border-t-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium text-foreground">{design.name}</span>
+    <div className="min-w-0 space-y-2 border-t border-border px-4 py-3 first:border-t-0 sm:px-5">
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words text-sm font-medium text-foreground">
+              {design.name}
+            </span>
             {isCurrent ? (
-              <span className="rounded bg-primary/15 px-1.5 py-0.5 text-xs text-primary">
+              <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-xs text-primary">
                 In use
               </span>
             ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">
+          <p className="break-words text-xs text-muted-foreground">
             {JS_STATUS_LABEL[status]} · {formatUpdated(design.updatedAt)}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2 sm:shrink-0 sm:justify-end">
           {isCurrent ? null : (
             <Button variant="outline" size="sm" onClick={props.onUse}>
               Use this design
@@ -72,9 +74,9 @@ function DesignRow(props: {
           </Button>
         </div>
       </div>
-      <details className="text-xs">
+      <details className="min-w-0 text-xs">
         <summary className="cursor-pointer text-muted-foreground">Show code</summary>
-        <pre className="mt-2 max-h-48 overflow-auto rounded-md border border-border bg-muted/40 p-3 whitespace-pre-wrap">
+        <pre className="mt-2 max-h-48 max-w-full overflow-auto rounded-md border border-border bg-muted/40 p-3 whitespace-pre-wrap break-words">
           {design.css || "/* no CSS */"}
           {design.js ? `\n\n// JavaScript\n${design.js}` : ""}
         </pre>
@@ -161,7 +163,7 @@ export function CustomizationSettingsPanel() {
 
       <SettingsSection title="Library" className="space-y-2">
         {active.length === 0 ? (
-          <p className="py-3 text-sm text-muted-foreground">
+          <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
             No designs yet. Each change Sparky makes to its look is saved here, so you can switch
             back to any of them.
           </p>

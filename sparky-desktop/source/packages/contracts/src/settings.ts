@@ -461,15 +461,114 @@ export const McpServerConnectionStatus = Schema.Struct({
 });
 export type McpServerConnectionStatus = typeof McpServerConnectionStatus.Type;
 
-export const McpServerConfig = Schema.Struct({
+export const McpServerTransport = Schema.Literals(["http", "stdio"]);
+export type McpServerTransport = typeof McpServerTransport.Type;
+
+const McpServerBaseFields = {
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
-  url: Schema.String.check(Schema.isPattern(/^https?:\/\//u)),
+  args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   authorizationToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  authorizationTokenRedacted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  authorizationTokenRedacted: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+};
+
+// A streamable HTTP server. Entries saved before `transport` existed are HTTP servers.
+export const HttpMcpServerConfig = Schema.Struct({
+  ...McpServerBaseFields,
+  transport: Schema.Literal("http").pipe(
+    Schema.withDecodingDefault(Effect.succeed("http" as const)),
+  ),
+  url: Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u)),
+  command: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
+
+// A local server started as a process: `command` plus `args`, with no shell.
+export const StdioMcpServerConfig = Schema.Struct({
+  ...McpServerBaseFields,
+  transport: Schema.Literal("stdio"),
+  url: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  command: TrimmedNonEmptyString,
+});
+
+export const McpServerConfig = Schema.Union([StdioMcpServerConfig, HttpMcpServerConfig]);
 export type McpServerConfig = typeof McpServerConfig.Type;
+
+// Sparky's own UI, customised at runtime by the agent (via the sparky_ui_* tools)
+// or by the user. `css` is injected as a stylesheet and `js` runs once per revision
+// as an inline script with a `sparky` helper object. The previous version is kept so
+// a change can be reverted.
+// JavaScript never runs until the user approves that exact revision in Settings. Any
+// change to `js` made through the agent tools clears approval, so a prompt-injected
+// script cannot execute on its own.
+// A saved design in the customization library. Each design keeps its own JavaScript
+// approval, so switching to it re-applies exactly what the user approved for it.
+export const UiDesign = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  css: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  js: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  jsApproved: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  archived: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  createdAt: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  updatedAt: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+});
+export type UiDesign = typeof UiDesign.Type;
+
+export const UiCustomization = Schema.Struct({
+  css: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  js: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  jsApproved: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // The library of designs, and the id of the design currently applied ("" when none).
+  designs: Schema.Array(UiDesign).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  activeDesignId: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  revision: Schema.Number.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  previousCss: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  previousJs: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type UiCustomization = typeof UiCustomization.Type;
+
+// Intents are applied by the server to the latest settings, under the settings write lock.
+// They never send a whole list or record, so a stale client cannot overwrite a newer change.
+const UiCustomizationPatch = Schema.Struct({
+  // "undo" restores the previous revision; "remove" clears CSS and JS.
+  action: Schema.optionalKey(Schema.Literals(["undo", "remove"])),
+  // Adds the current CSS and JavaScript to the library as a new design, with the given id and name.
+  // The design never starts approved, so it cannot grant approval by being added.
+  designCreate: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, name: TrimmedNonEmptyString }),
+  ),
+  // Library actions: apply a design, archive or restore it, or delete it.
+  designAction: Schema.optionalKey(
+    Schema.Struct({
+      type: Schema.Literals(["activate", "archive", "unarchive", "delete"]),
+      id: TrimmedNonEmptyString,
+    }),
+  ),
+  // Renames a library design. The name is the only field that changes.
+  designRename: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, name: TrimmedNonEmptyString }),
+  ),
+  // Copies a library design to a new id and name. The copy never starts approved, so its
+  // JavaScript must be reviewed again before it runs.
+  designDuplicate: Schema.optionalKey(
+    Schema.Struct({
+      sourceId: TrimmedNonEmptyString,
+      id: TrimmedNonEmptyString,
+      name: TrimmedNonEmptyString,
+    }),
+  ),
+  // Approves the JavaScript only if the stored revision still equals this value.
+  approveRevision: Schema.optionalKey(Schema.Number),
+  css: Schema.optionalKey(Schema.String),
+  js: Schema.optionalKey(Schema.String),
+  jsApproved: Schema.optionalKey(Schema.Boolean),
+  revision: Schema.optionalKey(Schema.Number),
+  previousCss: Schema.optionalKey(Schema.String),
+  previousJs: Schema.optionalKey(Schema.String),
+});
 
 export const ComputerUseSettings = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -481,6 +580,7 @@ export type ComputerUseSettings = typeof ComputerUseSettings.Type;
 export const ServerSettings = Schema.Struct({
   mcpServers: Schema.Array(McpServerConfig).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   computerUse: ComputerUseSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  uiCustomization: UiCustomization.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   customInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sparkyPersonality: SparkyPersonality.pipe(
     Schema.withDecodingDefault(Effect.succeed("coding" as const)),
@@ -650,7 +750,14 @@ const CheckpointSettingsPatch = Schema.Struct({
 
 export const ServerSettingsPatch = Schema.Struct({
   mcpServers: Schema.optionalKey(Schema.Array(McpServerConfig)),
+  // Intents for MCP servers: applied to the latest list, so concurrent edits are kept.
+  mcpServerAdd: Schema.optionalKey(McpServerConfig),
+  mcpServerRemove: Schema.optionalKey(TrimmedNonEmptyString),
+  mcpServerEnabled: Schema.optionalKey(
+    Schema.Struct({ id: TrimmedNonEmptyString, enabled: Schema.Boolean }),
+  ),
   computerUse: Schema.optionalKey(ComputerUseSettingsPatch),
+  uiCustomization: Schema.optionalKey(UiCustomizationPatch),
   // Server settings
   customInstructions: Schema.optionalKey(TrimmedString),
   sparkyPersonality: Schema.optionalKey(SparkyPersonality),

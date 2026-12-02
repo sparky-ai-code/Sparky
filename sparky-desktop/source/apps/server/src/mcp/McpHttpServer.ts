@@ -21,6 +21,8 @@ import { ComputerUseToolkitHandlersLive } from "./toolkits/computerUseHandlers.t
 import { ComputerUseToolkit } from "./toolkits/computerUseTools.ts";
 import { ExternalMcpToolkitHandlersLive } from "./toolkits/externalMcpHandlers.ts";
 import { ExternalMcpToolkit } from "./toolkits/externalMcpTools.ts";
+import { UiCustomizationToolkitHandlersLive } from "./toolkits/uiCustomizationHandlers.ts";
+import { UiCustomizationToolkit } from "./toolkits/uiCustomizationTools.ts";
 import { PluginToolkitHandlersLive } from "./toolkits/plugins/handlers.ts";
 import { PluginToolkit } from "./toolkits/plugins/tools.ts";
 import { reviewPullRequest } from "./toolkits/pullRequestReview/handlers.ts";
@@ -302,11 +304,15 @@ const ExternalMcpToolkitRegistrationLive = McpServer.toolkit(ExternalMcpToolkit)
   Layer.provide(ExternalMcpToolkitHandlersLive),
 );
 
+const UiCustomizationToolkitRegistrationLive = McpServer.toolkit(UiCustomizationToolkit).pipe(
+  Layer.provide(UiCustomizationToolkitHandlersLive),
+);
+
 const ComputerUseToolkitRegistrationLive = McpServer.toolkit(ComputerUseToolkit).pipe(
   Layer.provide(ComputerUseToolkitHandlersLive),
 );
 
-const HtmlRenderToolkitRegistrationLive =McpServer.toolkit(HtmlRenderToolkit).pipe(
+const HtmlRenderToolkitRegistrationLive = McpServer.toolkit(HtmlRenderToolkit).pipe(
   Layer.provide(HtmlRenderToolkitHandlersLive),
 );
 
@@ -317,6 +323,7 @@ const ToolkitRegistrationLive = Layer.mergeAll(
   PreviewToolkitRegistrationLive,
   HtmlRenderToolkitRegistrationLive,
   ExternalMcpToolkitRegistrationLive,
+  UiCustomizationToolkitRegistrationLive,
   ComputerUseToolkitRegistrationLive,
   PluginToolkitRegistrationLive,
   PullRequestReviewToolkitRegistrationLive,

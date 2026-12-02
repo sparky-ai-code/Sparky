@@ -218,10 +218,7 @@ import {
   ThreadStatusPill,
 } from "./Sidebar.logic";
 import { sortThreads } from "../lib/threadSort";
-import {
-  SidebarArm64IntelBuildWarning,
-  SidebarUpdatePill,
-} from "./sidebar/SidebarUpdatePill";
+import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
@@ -729,22 +726,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     },
     [attemptArchiveThread, clearConfirmingArchive, threadRef],
   );
-  const handleArchiveFromMenu = useCallback((event: React.MouseEvent) => {
-    // MenuPopup is portaled, but React events still bubble through the row's
-    // component tree. Keep this action from triggering the row navigation.
-    event.stopPropagation();
-    if (isThreadRunning) return;
-    if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
-      return;
-    }
-    void attemptArchiveThread(threadRef);
-  }, [
-    appSettingsConfirmThreadArchive,
-    attemptArchiveThread,
-    isThreadRunning,
-    thread.title,
-    threadRef,
-  ]);
+  const handleArchiveFromMenu = useCallback(
+    (event: React.MouseEvent) => {
+      // MenuPopup is portaled, but React events still bubble through the row's
+      // component tree. Keep this action from triggering the row navigation.
+      event.stopPropagation();
+      if (isThreadRunning) return;
+      if (appSettingsConfirmThreadArchive && !window.confirm(`Archive thread "${thread.title}"?`)) {
+        return;
+      }
+      void attemptArchiveThread(threadRef);
+    },
+    [
+      appSettingsConfirmThreadArchive,
+      attemptArchiveThread,
+      isThreadRunning,
+      thread.title,
+      threadRef,
+    ],
+  );
   const handleMenuTriggerClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
   }, []);

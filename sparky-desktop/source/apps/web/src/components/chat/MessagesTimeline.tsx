@@ -66,6 +66,10 @@ import {
   PaintbrushIcon,
   PauseCircleIcon,
   PlugZapIcon,
+  RotateCcwIcon,
+  SendIcon,
+  UnplugIcon,
+  PencilRulerIcon,
   PlayCircleIcon,
   SearchIcon,
   SquarePenIcon,
@@ -2033,6 +2037,11 @@ type WorkEntryIconName =
   | "messages-square"
   | "mcp"
   | "plug-zap"
+  | "unplug"
+  | "send"
+  | "paintbrush"
+  | "pencil-ruler"
+  | "rotate-ccw"
   | "mouse-pointer-click"
   | "pause-circle"
   | "play-circle"
@@ -2155,6 +2164,16 @@ function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; classN
       return <McpIcon className={className} />;
     case "plug-zap":
       return <PlugZapIcon className={className} aria-hidden />;
+    case "unplug":
+      return <UnplugIcon className={className} aria-hidden />;
+    case "send":
+      return <SendIcon className={className} aria-hidden />;
+    case "paintbrush":
+      return <PaintbrushIcon className={className} aria-hidden />;
+    case "pencil-ruler":
+      return <PencilRulerIcon className={className} aria-hidden />;
+    case "rotate-ccw":
+      return <RotateCcwIcon className={className} aria-hidden />;
     case "mouse-pointer-click":
       return <MousePointerClickIcon className={className} aria-hidden />;
     case "pause-circle":
@@ -2524,8 +2543,16 @@ export function resolveWorkEntryToolIconName(
       return "list-checks";
     case "sparky_mcp_setup_server":
       return "plug-zap";
+    case "sparky_mcp_remove_server":
+      return "unplug";
     case "sparky_mcp_call_tool":
-      return "plug-zap";
+      return "send";
+    case "sparky_ui_get":
+      return "paintbrush";
+    case "sparky_ui_update":
+      return "pencil-ruler";
+    case "sparky_ui_restore":
+      return "rotate-ccw";
     case "ls":
     case "list_files":
       return "folder";
@@ -2664,6 +2691,10 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
   if (workEntry.toolName === "sparky_mcp_setup_server") return "Set up MCP server";
   if (workEntry.toolName === "sparky_mcp_list_tools") return "Discover MCP tools";
   if (workEntry.toolName === "sparky_mcp_call_tool") return "Run MCP tool";
+  if (workEntry.toolName === "sparky_mcp_remove_server") return "Remove MCP server";
+  if (workEntry.toolName === "sparky_ui_get") return "Read Sparky UI";
+  if (workEntry.toolName === "sparky_ui_update") return "Update Sparky UI";
+  if (workEntry.toolName === "sparky_ui_restore") return "Restore Sparky UI";
   const claudeHeading = claudeCodeToolHeading(resolveWorkEntryToolKey(workEntry));
   if (claudeHeading) return claudeHeading;
   const pluginTitle = pluginToolPresentationTitle(workEntry);

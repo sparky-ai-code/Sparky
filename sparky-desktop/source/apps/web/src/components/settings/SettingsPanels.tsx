@@ -349,9 +349,7 @@ function AboutVersionSection() {
                 aria-label="Update track"
                 disabled={isChangingUpdateChannel}
               >
-                <SelectValue>
-                  {selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}
-                </SelectValue>
+                <SelectValue>{selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value="latest">
@@ -804,7 +802,8 @@ export function GeneralSettingsPanel() {
           title="Prewarm Sparky process"
           description="Keep one idle Sparky process ready so new threads can start faster."
           resetAction={
-            settings.sparkyProcessPrewarming !== DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
+            settings.sparkyProcessPrewarming !==
+            DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
               <SettingResetButton
                 label="Sparky process prewarming"
                 onClick={() =>

@@ -438,7 +438,7 @@ describe("MessagesTimeline", () => {
       />,
     );
 
-    expect(markup).toContain("lucide-plug-zap");
+    expect(markup).toContain("lucide-send");
     expect(markup.toLowerCase()).toContain("run mcp tool");
     expect(markup).not.toContain("sparky_mcp_call_tool");
     expect(markup).not.toContain("lucide-hammer");
@@ -1108,5 +1108,22 @@ describe("MessagesTimeline", () => {
 
     expect(markup).toContain("lucide-x");
     expect(markup).toContain('aria-label="Tool call failed"');
+  });
+});
+
+describe("Sparky MCP and UI tool icons", () => {
+  it("gives every MCP and UI customization tool its own icon", () => {
+    const tools = [
+      "sparky_mcp_setup_server",
+      "sparky_mcp_remove_server",
+      "sparky_mcp_list_tools",
+      "sparky_mcp_call_tool",
+      "sparky_ui_get",
+      "sparky_ui_update",
+      "sparky_ui_restore",
+    ];
+    const icons = tools.map((name) => resolveWorkEntryToolIconName(name));
+    for (const icon of icons) expect(icon).toBeDefined();
+    expect(new Set(icons).size).toBe(tools.length);
   });
 });

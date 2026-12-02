@@ -6,11 +6,7 @@ import { useAccountState } from "../../account/AccountAuthProvider";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { PluginLogo } from "./PluginLogo";
-import {
-  listPluginStatus,
-  loadPluginSessionToken,
-  type PluginStatus,
-} from "./pluginApi";
+import { listPluginStatus, loadPluginSessionToken, type PluginStatus } from "./pluginApi";
 import { PLUGINS, type PluginId } from "./pluginCatalog";
 
 export function ComposerPluginDock(props: {
@@ -51,9 +47,7 @@ export function ComposerPluginDock(props: {
   }, [pluginSessionReady]);
 
   const installedPlugins = PLUGINS.filter((plugin) =>
-    statuses.some(
-      (status) => status.pluginId === plugin.id && status.connected,
-    ),
+    statuses.some((status) => status.pluginId === plugin.id && status.connected),
   );
 
   return (

@@ -48,8 +48,14 @@ describe("ClientSettings browser profile persistence", () => {
   });
 
   it("decodes temporary browser preference and persists updates", () => {
-    expect(decodeClientSettings({ persistentBrowserProfileEnabled: false }).persistentBrowserProfileEnabled).toBe(false);
-    expect(decodeClientSettingsPatch({ persistentBrowserProfileEnabled: false }).persistentBrowserProfileEnabled).toBe(false);
+    expect(
+      decodeClientSettings({ persistentBrowserProfileEnabled: false })
+        .persistentBrowserProfileEnabled,
+    ).toBe(false);
+    expect(
+      decodeClientSettingsPatch({ persistentBrowserProfileEnabled: false })
+        .persistentBrowserProfileEnabled,
+    ).toBe(false);
   });
 });
 

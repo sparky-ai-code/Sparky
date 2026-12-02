@@ -35,10 +35,7 @@ import type { ProviderEventLoggers } from "./Layers/ProviderEventLoggers.ts";
  * driver. The registry layer declares `R = BuiltInDriversEnv`; the runtime
  * layer must provide every service in this union.
  */
-export type BuiltInDriversEnv =
-  | ServerSettingsService
-  | ServerConfig
-  | ProviderEventLoggers;
+export type BuiltInDriversEnv = ServerSettingsService | ServerConfig | ProviderEventLoggers;
 
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
   SparkyDriver,

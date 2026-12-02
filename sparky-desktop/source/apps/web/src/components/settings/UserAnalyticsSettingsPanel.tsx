@@ -472,7 +472,9 @@ export function UserAnalyticsSettingsPanel() {
                       <div className="flex items-baseline justify-between gap-4">
                         <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
                           {ModelIcon ? <ModelIcon className="size-4 shrink-0" aria-hidden /> : null}
-                          <span className="truncate">{getDisplayModelName({ slug: row.model, name: row.model })}</span>
+                          <span className="truncate">
+                            {getDisplayModelName({ slug: row.model, name: row.model })}
+                          </span>
                           <span className="shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums">
                             {formatCount(row.turns)} turns
                           </span>
@@ -581,8 +583,12 @@ export function UserAnalyticsSettingsPanel() {
                         <td className="py-2.5 text-start whitespace-normal text-foreground">
                           <span className="inline-flex min-w-0 items-center gap-2">
                             {(() => {
-                              const ModelIcon = getModelProviderPresentation({ slug: row.model })?.Icon;
-                              return ModelIcon ? <ModelIcon className="size-4 shrink-0" aria-hidden /> : null;
+                              const ModelIcon = getModelProviderPresentation({
+                                slug: row.model,
+                              })?.Icon;
+                              return ModelIcon ? (
+                                <ModelIcon className="size-4 shrink-0" aria-hidden />
+                              ) : null;
                             })()}
                             <span>{getDisplayModelName({ slug: row.model, name: row.model })}</span>
                           </span>

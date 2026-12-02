@@ -6,8 +6,12 @@ import {
   isProviderInstanceModelListAvailable,
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,
+  pickDefaultComposerInstance,
+  resolveInheritedComposerInstanceId,
   resolveSelectableProviderInstance,
   resolveProviderDriverKindForInstanceSelection,
+  selectModelPickerRailInstances,
+  type ProviderInstanceEntry,
 } from "./providerInstances";
 
 function provider(input: {
@@ -232,5 +236,155 @@ describe("resolveProviderDriverKindForInstanceSelection", () => {
         ProviderInstanceId.make("removed_instance"),
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("selectModelPickerRailInstances", () => {
+  const entry = (driverKind: string, instanceId: string, enabled = true) =>
+    ({
+      instanceId,
+      driverKind,
+      enabled,
+      displayName: instanceId,
+    }) as unknown as ProviderInstanceEntry;
+
+  it("keeps Claude Code's rail beside Sparky's catalogs", () => {
+    const rail = selectModelPickerRailInstances(
+      [entry("sparky", "sparky"), entry("claudeAgent", "claudeAgent"), entry("codex", "codex")],
+      { sparkyCatalogsShown: true },
+    );
+    expect(rail.map((item) => item.instanceId)).toEqual(["claudeAgent"]);
+  });
+
+  it("hides disabled Claude Code instances", () => {
+    const rail = selectModelPickerRailInstances([entry("claudeAgent", "claudeAgent", false)], {
+      sparkyCatalogsShown: true,
+    });
+    expect(rail).toEqual([]);
+  });
+
+  it("shows every enabled instance when Sparky catalogs are not shown", () => {
+    const rail = selectModelPickerRailInstances(
+      [entry("sparky", "sparky"), entry("claudeAgent", "claudeAgent")],
+      { sparkyCatalogsShown: false },
+    );
+    expect(rail.map((item) => item.instanceId)).toEqual(["sparky", "claudeAgent"]);
+  });
+});
+
+describe("pickDefaultComposerInstance", () => {
+  const model = { slug: "m", name: "M", isCustom: false, capabilities: { optionDescriptors: [] } };
+
+  it("prefers Sparky when it has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+      provider({
+        provider: ProviderDriverKind.make("sparky"),
+        instanceId: "sparky",
+        models: [model],
+      }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)?.instanceId).toBe("sparky");
+  });
+
+  it("falls back to a configured Claude Code instance when Sparky has no models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)?.instanceId).toBe("claudeAgent");
+  });
+
+  it("skips disabled instances even if they have models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("sparky"),
+        instanceId: "sparky",
+        enabled: false,
+        models: [model],
+      }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)?.instanceId).toBe("claudeAgent");
+  });
+
+  it("returns undefined when no instance has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+    ]);
+    expect(pickDefaultComposerInstance(entries)).toBeUndefined();
+  });
+});
+
+describe("resolveInheritedComposerInstanceId", () => {
+  const model = { slug: "m", name: "M", isCustom: false, capabilities: { optionDescriptors: [] } };
+  const sparky = ProviderInstanceId.make("sparky");
+  const claude = ProviderInstanceId.make("claudeAgent");
+
+  it("moves an inherited Sparky with no models to a ready Claude Code", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(claude);
+    expect(resolveInheritedComposerInstanceId(entries, null)).toBe(claude);
+  });
+
+  it("keeps the inherited instance when it has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("sparky"),
+        instanceId: "sparky",
+        models: [model],
+      }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [model],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, claude)).toBe(claude);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(sparky);
+  });
+
+  it("does not treat a disabled Claude Code as a replacement", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        enabled: false,
+        models: [model],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(sparky);
+  });
+
+  it("keeps the inherited Sparky when no instance has models", () => {
+    const entries = deriveProviderInstanceEntries([
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: [],
+      }),
+    ]);
+    expect(resolveInheritedComposerInstanceId(entries, sparky)).toBe(sparky);
   });
 });

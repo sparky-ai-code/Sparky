@@ -127,3 +127,9 @@ it.effect("expires credentials after inactivity", () =>
     expect(yield* registry.resolve(token)).toBeUndefined();
   }),
 );
+
+it.effect("reports no valid credential when no registry is active", () =>
+  Effect.gen(function* () {
+    expect(yield* McpSessionRegistry.touchActiveMcpCredential("Bearer anything")).toBe(false);
+  }),
+);

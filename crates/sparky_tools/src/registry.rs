@@ -4,7 +4,7 @@ use crate::find::FindTool;
 use crate::grep::GrepTool;
 use crate::ls::LsTool;
 use crate::memory::{MemoryTool, SharedMemoryStore, MEMORY_SEARCH_TOOL_NAME};
-use crate::plan::{AskUserTool, EndTaskTool, UpdatePlanTool, END_TASK_TOOL_NAME};
+use crate::plan::{EndTaskTool, UpdatePlanTool, END_TASK_TOOL_NAME};
 use crate::read::ReadTool;
 use crate::tool::Tool;
 use crate::web_search::WebSearchTool;
@@ -27,14 +27,13 @@ pub struct ToolRegistry {
 
 impl ToolRegistry {
     const PLAN_ONLY_TOOL_NAMES: [&'static str; 1] = ["update_plan"];
-    const PLAN_TOOL_NAMES: [&'static str; 9] = [
+    const PLAN_TOOL_NAMES: [&'static str; 8] = [
         "read",
         "ls",
         "grep",
         "find",
         "web_search",
         MEMORY_SEARCH_TOOL_NAME,
-        "ask_user",
         "update_plan",
         END_TASK_TOOL_NAME,
     ];
@@ -55,7 +54,6 @@ impl ToolRegistry {
     pub fn with_project_free(_limits: ToolOutputLimits) -> Self {
         let mut reg = Self::default();
         reg.register_builtin(Arc::new(WebSearchTool));
-        reg.register_builtin(Arc::new(AskUserTool));
         reg.register_builtin(Arc::new(UpdatePlanTool));
         reg.register_builtin(Arc::new(EndTaskTool));
         reg
@@ -73,7 +71,6 @@ impl ToolRegistry {
         reg.register_builtin(Arc::new(GrepTool));
         reg.register_builtin(Arc::new(WebSearchTool));
         reg.register_builtin(Arc::new(FindTool));
-        reg.register_builtin(Arc::new(AskUserTool));
         reg.register_builtin(Arc::new(UpdatePlanTool));
         reg.register_builtin(Arc::new(EndTaskTool));
         reg
@@ -189,12 +186,13 @@ mod tests {
                 "unexpected project tool: {name}"
             );
         }
-        for name in ["web_search", "ask_user", "update_plan", END_TASK_TOOL_NAME] {
+        for name in ["web_search", "update_plan", END_TASK_TOOL_NAME] {
             assert!(
                 registry.get(name).is_some(),
                 "missing project-free tool: {name}"
             );
         }
+        assert!(registry.get("ask_user").is_none());
     }
 
     #[test]
@@ -214,11 +212,11 @@ mod tests {
                 "grep",
                 "find",
                 "web_search",
-                "ask_user",
-                "update_plan",
+                        "update_plan",
                 "end_task",
             ]
         );
+        assert!(registry.get("ask_user").is_none());
         assert!(registry.get_for_mode("read", true).is_some());
         assert!(registry.get_for_mode("write", true).is_none());
         assert!(registry.get_for_mode("write", false).is_some());

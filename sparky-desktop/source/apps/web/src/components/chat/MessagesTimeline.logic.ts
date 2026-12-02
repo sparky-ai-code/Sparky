@@ -24,7 +24,10 @@ export interface AgentThreadAttribution {
 }
 
 export function parseAgentThreadAttribution(text: string): AgentThreadAttribution | null {
-  const match = /^\[Message from Sparky agent in thread (.+?) \(environment (.+?)\)\]\nReply to this agent with sparky_thread_message\(threadId=("(?:[^"\\]|\\.)*"), environmentId=("(?:[^"\\]|\\.)*")\)\. A reply in this conversation alone is not delivered to the sender\.\n\n([\s\S]*)$/.exec(text);
+  const match =
+    /^\[Message from Sparky agent in thread (.+?) \(environment (.+?)\)\]\nReply to this agent with sparky_thread_message\(threadId=("(?:[^"\\]|\\.)*"), environmentId=("(?:[^"\\]|\\.)*")\)\. A reply in this conversation alone is not delivered to the sender\.\n\n([\s\S]*)$/.exec(
+      text,
+    );
   if (!match) return null;
   try {
     const threadId = JSON.parse(match[3]) as unknown;
@@ -240,7 +243,10 @@ export function computeMessageDurationStart(
 }
 
 export function normalizeCompactToolLabel(value: string): string {
-  return value.replace(/_/g, " ").replace(/\s+(?:complete|completed)\s*$/i, "").trim();
+  return value
+    .replace(/_/g, " ")
+    .replace(/\s+(?:complete|completed)\s*$/i, "")
+    .trim();
 }
 
 export function resolveAssistantMessageCopyState({
@@ -881,4 +887,39 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
   }
+}
+
+/**
+ * The Claude Code adapter reports a tool call as a `dynamic_tool_call` whose
+ * only identifier is `title` (the Claude tool name, for example "Bash"); it
+ * sends no `toolName`. Sparky's own tools do carry `toolName`.
+ */
+export function resolveWorkEntryToolKey(entry: {
+  readonly toolName?: string | undefined;
+  readonly toolTitle?: string | undefined;
+  readonly itemType?: string | undefined;
+}): string | undefined {
+  if (entry.toolName) return entry.toolName;
+  return entry.itemType === "dynamic_tool_call" ? entry.toolTitle : undefined;
+}
+
+const CLAUDE_CODE_TOOL_HEADINGS: Readonly<Record<string, string>> = {
+  bash: "Run command",
+  read: "Read file",
+  edit: "Edit file",
+  multiedit: "Edit file",
+  write: "Write file",
+  grep: "Search files",
+  glob: "Find files",
+  task: "Run subagent",
+  agent: "Run subagent",
+  todowrite: "Update to-do list",
+  webfetch: "Fetch web page",
+  websearch: "Search the web",
+  notebookedit: "Edit notebook",
+};
+
+/** Readable label for a Claude Code tool name, or undefined for an unknown tool. */
+export function claudeCodeToolHeading(toolKey: string | undefined): string | undefined {
+  return toolKey ? CLAUDE_CODE_TOOL_HEADINGS[toolKey.trim().toLowerCase()] : undefined;
 }

@@ -222,9 +222,9 @@ describe("instance-scoped model selection", () => {
     };
     const openrouter = deriveProviderInstanceEntries(providers)[0]!;
 
-    expect(getAppModelOptionsForInstance(settings, openrouter).map((option) => option.slug)).toEqual([
-      "claude-sonnet-4-6",
-    ]);
+    expect(
+      getAppModelOptionsForInstance(settings, openrouter).map((option) => option.slug),
+    ).toEqual(["claude-sonnet-4-6"]);
   });
 
   it("applies persisted per-instance model ordering", () => {
@@ -325,6 +325,29 @@ describe("instance-scoped model selection", () => {
     expect(resolveAppModelSelectionState(settings, providers)).toEqual({
       instanceId: ProviderInstanceId.make("claude_openrouter"),
       model: "openai/gpt-5.5",
+    });
+  });
+
+  it("falls back to Claude Code when the selected Sparky instance has no models", () => {
+    const providers = [
+      provider({ provider: ProviderDriverKind.make("sparky"), instanceId: "sparky", models: [] }),
+      provider({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        instanceId: "claudeAgent",
+        models: ["claude-sonnet-5-5"],
+      }),
+    ];
+    const settings: UnifiedSettings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      textGenerationModelSelection: {
+        instanceId: ProviderInstanceId.make("sparky"),
+        model: "openai/gpt-5.5",
+      },
+    };
+
+    expect(resolveAppModelSelectionState(settings, providers)).toEqual({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-sonnet-5-5",
     });
   });
 });

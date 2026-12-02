@@ -108,17 +108,22 @@ const desktopSshEnvironmentLayer = Layer.unwrap(
   }),
 );
 
+// Notifications need the window service to focus the app on click and to
+// set the taskbar badge. Provide it here so both services share one instance.
+const electronNotificationLayer = ElectronNotification.layer.pipe(
+  Layer.provideMerge(ElectronWindow.layer),
+);
+
 const electronLayer = Layer.mergeAll(
   ElectronApp.layer,
   ElectronDialog.layer,
   ElectronMenu.layer,
-  ElectronNotification.layer,
+  electronNotificationLayer,
   ElectronProtocol.layer,
   ElectronSafeStorage.layer,
   ElectronShell.layer,
   ElectronTheme.layer,
   ElectronUpdater.layer,
-  ElectronWindow.layer,
   DesktopIpc.layer(Electron.ipcMain),
 );
 

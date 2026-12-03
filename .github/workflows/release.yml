@@ -120,7 +120,7 @@ jobs:
       - name: Set release metadata
         run: node scripts/update-release-package-versions.ts "$RELEASE_VERSION"
       - name: Build desktop application
-        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
         env:
           NODE_ENV: production
       - name: Build Intel macOS installer
@@ -195,7 +195,7 @@ jobs:
       - name: Set release metadata
         run: node scripts/update-release-package-versions.ts "$RELEASE_VERSION"
       - name: Build desktop application
-        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
         env:
           NODE_ENV: production
       - name: Build Apple Silicon macOS installer
@@ -272,7 +272,7 @@ jobs:
       - name: Set release metadata
         run: node scripts/update-release-package-versions.ts "$RELEASE_VERSION"
       - name: Build desktop application
-        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
         env:
           NODE_ENV: production
       - name: Build Linux AppImage and deb installers
@@ -371,7 +371,7 @@ jobs:
           name: wsl-node-pty-x64
           path: wsl-prebuild
       - name: Build desktop application
-        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
       - name: Build Windows installer
         run: pnpm --config.verify-deps-before-run=false dist:desktop:win:x64 --output-dir release --wsl-prebuild "$env:GITHUB_WORKSPACE/wsl-prebuild/pty.node" --verbose
       - name: Install and boot installer app; capture screenshot

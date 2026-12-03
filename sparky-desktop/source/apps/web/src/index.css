@@ -1,4 +1,3 @@
-@import "@neondatabase/auth-ui/css" layer(neon-auth);
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark, .dark *));

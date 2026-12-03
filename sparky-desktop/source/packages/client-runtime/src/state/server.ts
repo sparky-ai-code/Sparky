@@ -351,6 +351,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:memory:list",
       tag: WS_METHODS.memoryList,
     }),
+    textGenerateChatReply: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:text-generation:chat-reply",
+      tag: WS_METHODS.textGenerateChatReply,
+    }),
     memoryAdd: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:memory:add",
       tag: WS_METHODS.memoryAdd,

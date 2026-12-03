@@ -67,7 +67,6 @@ export interface DesktopProtocolRegistrationInput {
   readonly scheme: string;
   readonly targetOrigin: URL;
   readonly backendOrigin: URL;
-  readonly neonAuthHostname: string | undefined;
 }
 
 export class ElectronProtocol extends Context.Service<
@@ -80,17 +79,15 @@ export class ElectronProtocol extends Context.Service<
 >()("@sparky/desktop/electron/ElectronProtocol") {}
 
 export function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInput): string {
-  const neonAuthOrigin = input.neonAuthHostname ? `https://${input.neonAuthHostname}` : undefined;
   const scriptSources = [
     "'self'",
     `${input.scheme}:`,
     "'unsafe-inline'",
-    ...(neonAuthOrigin ? [neonAuthOrigin] : []),
     "https://challenges.cloudflare.com",
   ];
 
   // The renderer connects directly to user-configured environments in addition to
-  // the build-configured account, relay, plugin, and OTLP endpoints. Those origins
+  // the build-configured account, plugin, and OTLP endpoints. Those origins
   // are not known when this response policy is created, so restrict network access
   // by supported secure schemes. HTTPS frames are allowed for the isolated auth
   // broker surface; Clerk code remains cross-origin and never executes in the

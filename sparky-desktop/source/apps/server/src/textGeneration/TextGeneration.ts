@@ -86,7 +86,21 @@ export interface ThreadTitleGenerationResult {
   title: string;
 }
 
+/** One-shot reply on the caller's own provider. No repository access and no tools. */
+export interface ChatReplyGenerationRequest {
+  /** Process-neutral scratch directory. Never a project checkout. */
+  cwd: string;
+  systemPrompt: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+}
+
+export interface ChatReplyGenerationOutput {
+  text: string;
+}
+
 export interface TextGenerationService {
+  generateChatReply(input: ChatReplyGenerationRequest): Promise<ChatReplyGenerationOutput>;
   generateCommitMessage(
     input: CommitMessageGenerationInput,
   ): Promise<CommitMessageGenerationResult>;
@@ -138,6 +152,14 @@ export class TextGeneration extends Context.Service<
     readonly generateThreadTitle: (
       input: ThreadTitleGenerationInput,
     ) => Effect.Effect<ThreadTitleGenerationResult, TextGenerationError>;
+
+    /**
+     * Generate a one-shot reply with the caller's own provider instance. Used for
+     * team @Sparky requests. Runs without a project workspace.
+     */
+    readonly generateChatReply: (
+      input: ChatReplyGenerationRequest,
+    ) => Effect.Effect<ChatReplyGenerationOutput, TextGenerationError>;
   }
 >()("t3/textGeneration/TextGeneration") {}
 
@@ -149,7 +171,8 @@ type TextGenerationOp =
   | "generatePrContent"
   | "generatePullRequestReview"
   | "generateBranchName"
-  | "generateThreadTitle";
+  | "generateThreadTitle"
+  | "generateChatReply";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -192,6 +215,10 @@ export const makeTextGenerationFromRegistry = (
     generateThreadTitle: (input) =>
       resolveInstance(registry, "generateThreadTitle", input.modelSelection.instanceId).pipe(
         Effect.flatMap((textGeneration) => textGeneration.generateThreadTitle(input)),
+      ),
+    generateChatReply: (input) =>
+      resolveInstance(registry, "generateChatReply", input.modelSelection.instanceId).pipe(
+        Effect.flatMap((textGeneration) => textGeneration.generateChatReply(input)),
       ),
   });
 

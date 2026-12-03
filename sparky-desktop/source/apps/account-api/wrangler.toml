@@ -1,0 +1,16 @@
+# Sparky account worker. Stateless: every read and write goes to Convex.
+# This worker uses NO Cloudflare storage (no KV, D1, R2, Durable Objects or Queues).
+name = "sparky-account-api"
+main = "src/worker.ts"
+compatibility_date = "2026-08-31"
+
+# Public values. Safe to commit.
+[vars]
+CLERK_ISSUER = "https://clerk.auth.sparky.llc"
+CLERK_AUDIENCE = "sparky-relay"
+CORS_ORIGIN = "*"
+
+# Secrets: set these with `wrangler secret put <NAME>` before deploying.
+#   CONVEX_URL            https://<deployment>.convex.cloud   (from `npx convex deploy`)
+#   WORKER_SHARED_SECRET  any long random string; the SAME value must be set as a
+#                         Convex environment variable named WORKER_SHARED_SECRET.

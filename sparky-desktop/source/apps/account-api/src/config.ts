@@ -1,78 +1,49 @@
+/** Worker bindings. Secrets come from `wrangler secret put`; nothing secret lives in the repo. */
+export interface AccountWorkerEnv {
+  /** Public. Clerk issuer, e.g. https://clerk.auth.sparky.llc (set in wrangler.toml). */
+  readonly CLERK_ISSUER?: string;
+  /** Optional override for the JWKS URL. Defaults to `<issuer>/.well-known/jwks.json`. */
+  readonly CLERK_JWKS_URL?: string;
+  /** Required `aud` of Sparky session tokens. */
+  readonly CLERK_AUDIENCE?: string;
+  /** Secret. The Convex deployment URL, e.g. https://<name>.convex.cloud. */
+  readonly CONVEX_URL?: string;
+  /** Secret. Shared with the Convex deployment (env var WORKER_SHARED_SECRET). */
+  readonly WORKER_SHARED_SECRET?: string;
+  /** Public. CORS origin for browser clients. Bearer tokens only, so "*" is safe. */
+  readonly CORS_ORIGIN?: string;
+}
+
 export interface AccountApiConfig {
-  readonly host: string;
-  readonly port: number;
-  readonly databaseUrl: string;
   readonly authJwksUrl: string;
   readonly authIssuer: string;
   readonly authAudience: string | null;
-  readonly authProvider: "clerk" | "neon";
+  readonly convexUrl: string;
+  readonly workerSecret: string;
   readonly corsOrigin: string;
 }
 
-export function readAccountApiConfig(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): AccountApiConfig {
-  const databaseUrl = firstNonEmpty(env, "NEON_DATABASE_URL", "DATABASE_URL");
-  if (!databaseUrl) {
-    throw new Error("NEON_DATABASE_URL or DATABASE_URL is required for the account API.");
-  }
-
-  const clerkIssuer = firstNonEmpty(env, "CLERK_ISSUER");
-  const clerkJwksUrl =
-    firstNonEmpty(env, "CLERK_JWKS_URL") ??
-    (clerkIssuer ? `${clerkIssuer.replace(/\/$/u, "")}/.well-known/jwks.json` : undefined);
-  const clerkAudience = firstNonEmpty(env, "CLERK_AUDIENCE") ?? null;
-
-  const neonAuthJwksUrl = firstNonEmpty(env, "NEON_AUTH_JWKS_URL");
-  const neonAuthIssuer = firstNonEmpty(env, "NEON_AUTH_ISSUER");
-  const neonAuthAudience = firstNonEmpty(env, "NEON_AUTH_AUDIENCE");
-
-  let authJwksUrl: string;
-  let authIssuer: string;
-  let authAudience: string | null;
-  let authProvider: "clerk" | "neon";
-  if (clerkIssuer && clerkJwksUrl) {
-    authJwksUrl = clerkJwksUrl;
-    authIssuer = clerkIssuer;
-    authAudience = clerkAudience;
-    authProvider = "clerk";
-  } else if (neonAuthJwksUrl && neonAuthIssuer && neonAuthAudience) {
-    // Legacy fallback keeps existing deployments operational while production
-    // configuration is moved to Clerk.
-    authJwksUrl = neonAuthJwksUrl;
-    authIssuer = neonAuthIssuer;
-    authAudience = neonAuthAudience;
-    authProvider = "neon";
-  } else {
-    throw new Error(
-      "CLERK_ISSUER (and optionally CLERK_JWKS_URL/CLERK_AUDIENCE) is required for the account API. Legacy NEON_AUTH_* settings remain supported during migration.",
-    );
-  }
-
-  const portValue = Number(env.PORT ?? "8788");
-  if (!Number.isInteger(portValue) || portValue <= 0 || portValue > 65_535) {
-    throw new Error("PORT must be a valid TCP port.");
-  }
-
+export function readAccountApiConfig(env: AccountWorkerEnv): AccountApiConfig {
+  const issuer = required(env.CLERK_ISSUER, "CLERK_ISSUER");
+  const jwksUrl =
+    trimmed(env.CLERK_JWKS_URL) ?? `${issuer.replace(/\/$/u, "")}/.well-known/jwks.json`;
   return {
-    host: env.HOST?.trim() || "127.0.0.1",
-    port: portValue,
-    databaseUrl,
-    authJwksUrl,
-    authIssuer,
-    authAudience,
-    authProvider,
-    corsOrigin: env.SPARKY_ACCOUNT_CORS_ORIGIN?.trim() || "*",
+    authJwksUrl: jwksUrl,
+    authIssuer: issuer,
+    authAudience: trimmed(env.CLERK_AUDIENCE) ?? null,
+    convexUrl: required(env.CONVEX_URL, "CONVEX_URL").replace(/\/$/u, ""),
+    workerSecret: required(env.WORKER_SHARED_SECRET, "WORKER_SHARED_SECRET"),
+    corsOrigin: trimmed(env.CORS_ORIGIN) ?? "*",
   };
 }
 
-function firstNonEmpty(
-  env: Readonly<Record<string, string | undefined>>,
-  ...names: ReadonlyArray<string>
-): string | undefined {
-  for (const name of names) {
-    const value = env[name]?.trim();
-    if (value) return value;
-  }
-  return undefined;
+function trimmed(value: string | undefined): string | undefined {
+  const text = value?.trim();
+  return text ? text : undefined;
+}
+
+function required(value: string | undefined, name: string): string {
+  const text = trimmed(value);
+  if (!text) throw new Error(`${name} is not configured for the Sparky account worker.`);
+  return text;
 }

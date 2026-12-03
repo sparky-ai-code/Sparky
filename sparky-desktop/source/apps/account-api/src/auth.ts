@@ -1,10 +1,15 @@
 // @effect-diagnostics globalDate:off
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 
 import type { AccountApiConfig } from "./config.ts";
 
 export interface AccountPrincipal {
   readonly userId: string;
+  /**
+   * Lowercase username from the signed `username` session-token claim
+   * (Clerk: Sessions -> Customize session token -> {"username":"{{user.username}}"}).
+   */
+  readonly username?: string;
   readonly sessionId?: string;
   readonly issuedAt?: Date;
   readonly expiresAt?: Date;
@@ -17,8 +22,11 @@ export class AccountAuthenticationError extends Error {
   }
 }
 
-export function createAccountAuthenticator(config: AccountApiConfig) {
-  const jwks = createRemoteJWKSet(new URL(config.authJwksUrl));
+export function createAccountAuthenticator(
+  config: AccountApiConfig,
+  options: { readonly keyResolver?: JWTVerifyGetKey } = {},
+) {
+  const jwks = options.keyResolver ?? createRemoteJWKSet(new URL(config.authJwksUrl));
 
   return async (request: Request): Promise<AccountPrincipal> => {
     const authorization = request.headers.get("authorization") ?? "";
@@ -37,8 +45,10 @@ export function createAccountAuthenticator(config: AccountApiConfig) {
         throw new AccountAuthenticationError("The account session has no user identity.");
       }
 
+      const username = nonEmptyString(verified.payload["username"])?.toLowerCase();
       return {
         userId,
+        ...(username ? { username } : {}),
         ...optionalClaimDate(verified.payload, "iat", "issuedAt"),
         ...optionalClaimDate(verified.payload, "exp", "expiresAt"),
         ...optionalClaimString(verified.payload, ["sid", "sessionId", "session_id"], "sessionId"),

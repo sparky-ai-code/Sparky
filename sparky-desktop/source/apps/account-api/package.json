@@ -4,17 +4,23 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.ts",
-    "start": "node src/server.ts",
-    "typecheck": "tsgo --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "convex:dev": "convex dev",
+    "convex:deploy": "convex deploy",
+    "codegen": "convex codegen",
+    "typecheck": "tsgo --noEmit && tsgo --noEmit -p convex/tsconfig.json",
     "test": "vp test run"
   },
   "dependencies": {
-    "@neondatabase/serverless": "catalog:",
+    "@sparky/shared": "workspace:*",
+    "convex": "^1.31.7",
     "jose": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "vite-plus": "catalog:"
+    "convex-test": "^0.0.75",
+    "vite-plus": "catalog:",
+    "wrangler": "^4.0.0"
   }
 }

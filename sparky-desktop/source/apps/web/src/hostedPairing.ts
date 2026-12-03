@@ -1,4 +1,4 @@
-import { DEFAULT_HOSTED_APP_URL } from "@sparky/shared/connectAuth";
+const DEFAULT_HOSTED_APP_URL = "http://localhost:3773";
 
 export type HostedAppChannel = "latest" | "nightly";
 

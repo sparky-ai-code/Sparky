@@ -1,4 +1,3 @@
-import { setManagedRelaySession } from "@sparky/client-runtime/relay";
 import {
   createContext,
   useCallback,
@@ -19,7 +18,6 @@ import {
   retryPendingPluginSessionRevocation,
   syncPluginSessionToServer,
 } from "../components/plugins/pluginApi";
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   clerkAuthFrameUrl,
   clerkAuthOrigin,
@@ -58,6 +56,8 @@ type AccountState =
 
 interface AccountContextValue {
   readonly account: AccountState;
+  /** Opens the browser sign-in for a Sparky account. No-op until the auth frame is ready. */
+  readonly signIn: () => void;
 }
 
 const AccountContext = createContext<AccountContextValue>({
@@ -66,6 +66,7 @@ const AccountContext = createContext<AccountContextValue>({
     user: null,
     session: null,
   },
+  signIn: () => undefined,
 });
 const TOKEN_REQUEST_TIMEOUT_MS = 5_000;
 let tokenRequestSequence = 0;
@@ -87,6 +88,10 @@ export function useAccountState(): AccountState {
   return useContext(AccountContext).account;
 }
 
+export function useAccountSignIn(): () => void {
+  return useContext(AccountContext).signIn;
+}
+
 function makeRequestId(): string {
   tokenRequestSequence += 1;
   return `clerk-token-${tokenRequestSequence}`;
@@ -104,6 +109,7 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
     >(),
   );
   const pendingExternalStateRef = useRef<string | null>(null);
+  const startExternalAuthRef = useRef<() => void>(() => undefined);
   const externalSessionRef = useRef(false);
   const restoringSessionRef = useRef(true);
   const [state, setState] = useState<AccountState>({
@@ -189,7 +195,6 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
       activeSessionIdRef.current = null;
       pluginSessionIdRef.current = null;
       setActiveClerkTokenReader(null);
-      setManagedRelaySession(appAtomRegistry, null);
       if (active) {
         setState({
           status: "signed-out",
@@ -212,6 +217,7 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
       activeSessionIdRef.current = message.sessionId;
       const user: ClerkUser = {
         id: message.user.id,
+        username: message.user.username ?? null,
         primaryEmailAddress: message.user.email ? { emailAddress: message.user.email } : null,
       };
       const session: ClerkSession = {
@@ -221,10 +227,6 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
       const alreadyReady = pluginSessionIdRef.current === message.sessionId;
 
       setActiveClerkTokenReader(readToken);
-      setManagedRelaySession(appAtomRegistry, {
-        accountId: user.id,
-        readAccountToken: readToken,
-      });
       setState({
         status: "signed-in",
         user,
@@ -298,6 +300,7 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
           });
         });
     };
+    startExternalAuthRef.current = startExternalAuth;
 
     const handleExternalCallback = (callbackUrl: string) => {
       let parsed: URL;
@@ -482,7 +485,8 @@ export function AccountAuthProvider({ children }: { readonly children: ReactNode
     };
   }, [readToken]);
 
-  const contextValue = useMemo(() => ({ account: state }), [state]);
+  const signIn = useCallback(() => startExternalAuthRef.current(), []);
+  const contextValue = useMemo(() => ({ account: state, signIn }), [state, signIn]);
   const authFrame = (
     <iframe
       ref={iframeRef}

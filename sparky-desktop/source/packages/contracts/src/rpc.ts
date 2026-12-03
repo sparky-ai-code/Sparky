@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/unstable/rpc/Rpc";
 import * as RpcGroup from "effect/unstable/rpc/RpcGroup";
 
+import { ChatReplyGenerationInput, ChatReplyGenerationResult } from "./chatReply.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
   AuthAccessStreamError,
@@ -27,6 +28,7 @@ import {
   VcsListRefsInput,
   VcsListRefsResult,
   GitManagerServiceError,
+  TextGenerationError,
   GitPreparePullRequestThreadInput,
   GitPreparePullRequestThreadResult,
   GitPullRequestReviewInput,
@@ -61,11 +63,6 @@ import {
   OrchestrationRpcSchemas,
 } from "./orchestration.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
-import {
-  RelayClientInstallFailedError,
-  RelayClientInstallProgressEventSchema,
-  RelayClientStatusSchema,
-} from "./relayClient.ts";
 import {
   ProjectListEntriesError,
   ProjectListEntriesInput,
@@ -193,6 +190,9 @@ export const WS_METHODS = {
   gitReviewPullRequest: "git.reviewPullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
 
+  // One-shot replies on the caller's own provider (team @Sparky requests)
+  textGenerateChatReply: "textGeneration.generateChatReply",
+
   // Review methods
   reviewGetDiffPreview: "review.getDiffPreview",
 
@@ -238,8 +238,6 @@ export const WS_METHODS = {
   memoryDelete: "memory.delete",
 
   // Cloud environment methods
-  cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
-  cloudInstallRelayClient: "cloud.installRelayClient",
 
   // Source control methods
   sourceControlLookupRepository: "sourceControl.lookupRepository",
@@ -376,19 +374,6 @@ export const WsMemoryDeleteRpc = Rpc.make(WS_METHODS.memoryDelete, {
   error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
 });
 
-export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
-  payload: Schema.Struct({}),
-  success: RelayClientStatusSchema,
-  error: EnvironmentAuthorizationError,
-});
-
-export const WsCloudInstallRelayClientRpc = Rpc.make(WS_METHODS.cloudInstallRelayClient, {
-  payload: Schema.Struct({}),
-  success: RelayClientInstallProgressEventSchema,
-  error: Schema.Union([RelayClientInstallFailedError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-
 export const WsSourceControlLookupRepositoryRpc = Rpc.make(
   WS_METHODS.sourceControlLookupRepository,
   {
@@ -490,6 +475,12 @@ export const WsGitReviewPullRequestRpc = Rpc.make(WS_METHODS.gitReviewPullReques
   payload: GitPullRequestReviewInput,
   success: GitPullRequestReviewResult,
   error: Schema.Union([GitManagerServiceError, EnvironmentAuthorizationError]),
+});
+
+export const WsTextGenerateChatReplyRpc = Rpc.make(WS_METHODS.textGenerateChatReply, {
+  payload: ChatReplyGenerationInput,
+  success: ChatReplyGenerationResult,
+  error: Schema.Union([TextGenerationError, EnvironmentAuthorizationError]),
 });
 
 export const WsGitPreparePullRequestThreadRpc = Rpc.make(WS_METHODS.gitPreparePullRequestThread, {
@@ -765,8 +756,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsMemoryAddRpc,
   WsMemoryUpdateRpc,
   WsMemoryDeleteRpc,
-  WsCloudGetRelayClientStatusRpc,
-  WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
@@ -783,6 +772,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,
   WsGitReviewPullRequestRpc,
+  WsTextGenerateChatReplyRpc,
   WsGitPreparePullRequestThreadRpc,
   WsVcsListRefsRpc,
   WsVcsCreateWorktreeRpc,

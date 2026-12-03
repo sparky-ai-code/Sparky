@@ -259,6 +259,15 @@ function makeTextGeneration(input: {
           return { title: sanitizeThreadTitle(rawTitle) };
         }),
       ),
+    generateChatReply: (request) =>
+      run(
+        "generateChatReply",
+        request.cwd,
+        request.modelSelection,
+        request.prompt,
+        "none",
+        request.systemPrompt,
+      ).pipe(Effect.map((result) => ({ text: result.response }))),
   };
 }
 

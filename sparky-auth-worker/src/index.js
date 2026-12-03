@@ -318,6 +318,11 @@ async function createPluginSession(request, env) {
 }
 
 export async function authenticatePluginSession(request, env) {
+  // Plugin sessions are self-contained sealed tokens. Verifying one must never
+  // touch KV: the namespace's daily quota is shared with analytics and OAuth
+  // state, and a quota error here used to sign people out on every app launch.
+  // Pre-migration opaque tokens (KV-backed) are no longer accepted; those
+  // installs sign in once.
   const authorization = request.headers.get("authorization") || "";
   if (!authorization.startsWith("Bearer ")) return null;
   const token = authorization.slice(7).trim();
@@ -337,21 +342,7 @@ export async function authenticatePluginSession(request, env) {
       sessionId: typeof value.sessionId === "string" ? value.sessionId : null,
     };
   }
-
-  // Keep sessions issued before the stateless-token migration usable while
-  // existing desktop installs rotate onto the current format.
-  const legacy = await requireStore(env).get(`session:${await sha256(token)}`, "json").catch(() => null);
-  if (
-    !legacy ||
-    typeof legacy.userId !== "string" ||
-    (typeof legacy.expiresAt === "number" && legacy.expiresAt <= Math.floor(Date.now() / 1000))
-  ) return null;
-  return {
-    token,
-    userId: legacy.userId,
-    email: typeof legacy.email === "string" ? legacy.email : null,
-    sessionId: typeof legacy.sessionId === "string" ? legacy.sessionId : null,
-  };
+  return null;
 }
 
 async function restoreClerkSession(request, env) {

@@ -118,6 +118,7 @@ import { useShortcutModifierState } from "../shortcutModifierState";
 import { readLocalApi } from "../localApi";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { TeamsSidebarSection } from "./teams/TeamsSidebarSection";
 import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { sameSplitChatThread, useSplitChatStore } from "../splitChatStore";
 
@@ -3785,6 +3786,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
         </SidebarGroup>
       ) : null}
       <LocalSecondaryStatus />
+      <TeamsSidebarSection />
       <SidebarGroup className="px-2 py-2">
         <div className="mb-1 flex items-center justify-between pl-2 pr-1.5">
           <span className="text-[10px] font-medium tracking-wider text-muted-foreground/60">

@@ -63,7 +63,6 @@ describe("ElectronProtocol", () => {
             scheme: "t3code-dev",
             targetOrigin: new URL("http://127.0.0.1:3773/"),
             backendOrigin: new URL("http://127.0.0.1:3774/"),
-            neonAuthHostname: "auth.sparky.codes",
           });
           assert.isDefined(handler);
 
@@ -127,7 +126,6 @@ describe("ElectronProtocol", () => {
             scheme: "t3code",
             targetOrigin: new URL("http://127.0.0.1:3773/"),
             backendOrigin: new URL("http://127.0.0.1:3773/"),
-            neonAuthHostname: undefined,
           });
           return yield* Effect.promise(() => handler!(new Request("t3code://other/")));
         }),
@@ -155,7 +153,6 @@ describe("ElectronProtocol", () => {
             scheme: "t3code-dev",
             targetOrigin: new URL("http://127.0.0.1:5733/"),
             backendOrigin: new URL("http://127.0.0.1:3773/"),
-            neonAuthHostname: undefined,
           });
           return yield* Effect.promise(() => handler!(new Request("sparky-dev://app/")));
         }),
@@ -179,7 +176,6 @@ describe("ElectronProtocol", () => {
           scheme: "t3code-dev",
           targetOrigin: new URL("http://127.0.0.1:3773/"),
           backendOrigin: new URL("http://127.0.0.1:3774/"),
-          neonAuthHostname: undefined,
         }),
       ).pipe(Effect.flip);
 
@@ -204,7 +200,6 @@ describe("ElectronProtocol", () => {
             scheme: "t3code",
             targetOrigin: new URL("http://127.0.0.1:3773/"),
             backendOrigin: new URL("http://127.0.0.1:3773/"),
-            neonAuthHostname: undefined,
           }),
         ),
       );
@@ -225,7 +220,6 @@ describe("ElectronProtocol", () => {
       scheme: "t3code",
       targetOrigin: new URL("http://127.0.0.1:3773/"),
       backendOrigin: new URL("http://127.0.0.1:3773/"),
-      neonAuthHostname: "auth.sparky.codes",
     });
     const directives = Object.fromEntries(
       policy.split("; ").map((directive) => {

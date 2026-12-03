@@ -18,15 +18,8 @@ import {
   createStagePatchedDependencies,
   createBuildConfig,
   DESKTOP_ASAR_UNPACK,
-  InvalidMacPasskeyRpDomainError,
-  InvalidMacPasskeyAuthUrlError,
   InvalidMockUpdateServerPortError,
-  isMacPasskeySigningConfigurationError,
   LinuxIconResizeError,
-  MacPasskeySigningConfigurationResolutionError,
-  MissingMacPasskeyProvisioningProfileError,
-  renderMacPasskeyEntitlements,
-  resolveMacPasskeySigningConfiguration,
   resolveDesktopRuntimeDependencies,
   resolveFffNativeDependencies,
   resolveBuildOptions,
@@ -381,140 +374,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
     });
   });
-
-  it("derives macOS passkey signing configuration from the Neon Auth URL", () => {
-    const configuration = resolveMacPasskeySigningConfiguration({
-      T3CODE_APPLE_TEAM_ID: "abc1234567",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_NEON_AUTH_URL: "https://auth.example.test",
-    });
-
-    assert.deepStrictEqual(configuration, {
-      appId: "com.sparky.desktop",
-      teamId: "ABC1234567",
-      rpDomains: ["auth.example.test"],
-      provisioningProfilePath: "/tmp/t3code.provisionprofile",
-    });
-  });
-
-  it("normalizes explicit macOS passkey RP domains and renders required entitlements", () => {
-    const configuration = resolveMacPasskeySigningConfiguration({
-      T3CODE_APPLE_TEAM_ID: "ABC1234567",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_NEON_AUTH_PASSKEY_RP_DOMAINS:
-        " Auth.Example.com,auth.example.test,login.example.com ",
-    });
-    const entitlements = renderMacPasskeyEntitlements(configuration);
-
-    assert.deepStrictEqual(configuration.rpDomains, [
-      "auth.example.com",
-      "auth.example.test",
-      "login.example.com",
-    ]);
-    assert.include(entitlements, "<string>ABC1234567.com.sparky.desktop</string>");
-    assert.include(entitlements, "<string>webcredentials:auth.example.com</string>");
-    assert.include(entitlements, "<string>webcredentials:auth.example.test</string>");
-    assert.include(entitlements, "<string>webcredentials:login.example.com</string>");
-    assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
-  });
-
-  it("rejects incomplete macOS passkey signing configuration", () => {
-    const captureError = (env: Readonly<Record<string, string | undefined>>) => {
-      try {
-        resolveMacPasskeySigningConfiguration(env);
-      } catch (error) {
-        return error;
-      }
-      return assert.fail("Expected passkey signing configuration to fail.");
-    };
-
-    const missingProfileError = captureError({
-      T3CODE_APPLE_TEAM_ID: "ABC1234567",
-      T3CODE_NEON_AUTH_PASSKEY_RP_DOMAINS: "auth.example.test",
-    });
-    assert.instanceOf(missingProfileError, MissingMacPasskeyProvisioningProfileError);
-    assert.equal(
-      missingProfileError.message,
-      "T3CODE_MACOS_PROVISIONING_PROFILE must point to an Associated Domains provisioning profile.",
-    );
-
-    const unsafeDomain =
-      "https://domain-user:domain-secret@auth.example.test/path?token=query-secret";
-    const invalidDomainError = captureError({
-      T3CODE_APPLE_TEAM_ID: "ABC1234567",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_NEON_AUTH_PASSKEY_RP_DOMAINS: unsafeDomain,
-    });
-    assert.instanceOf(invalidDomainError, InvalidMacPasskeyRpDomainError);
-    assert.equal(invalidDomainError.reason, "scheme-not-allowed");
-    assert.equal(invalidDomainError.inputLength, unsafeDomain.length);
-    assert.equal(invalidDomainError.message, "Invalid passkey RP domain (scheme-not-allowed).");
-    assert.notProperty(invalidDomainError, "domain");
-    assert.notProperty(invalidDomainError, "cause");
-    const serializedInvalidDomainError = JSON.stringify(invalidDomainError);
-    assert.notInclude(serializedInvalidDomainError, unsafeDomain);
-    assert.notInclude(serializedInvalidDomainError, "domain-user");
-    assert.notInclude(serializedInvalidDomainError, "domain-secret");
-    assert.notInclude(serializedInvalidDomainError, "query-secret");
-    assert.throws(
-      () =>
-        resolveMacPasskeySigningConfiguration({
-          T3CODE_APPLE_TEAM_ID: "ABC1234567",
-          T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-          T3CODE_NEON_AUTH_PASSKEY_RP_DOMAINS: "auth.example.test:8443",
-        }),
-      /Invalid passkey RP domain/u,
-    );
-    const invalidAuthUrlError = captureError({
-      T3CODE_APPLE_TEAM_ID: "ABC1234567",
-      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
-      T3CODE_NEON_AUTH_URL: "not-a-url",
-    });
-    assert.instanceOf(invalidAuthUrlError, InvalidMacPasskeyAuthUrlError);
-    assert.ok(invalidAuthUrlError.cause);
-    assert.equal(invalidAuthUrlError.message, "T3CODE_NEON_AUTH_URL is invalid.");
-    assert.notProperty(invalidAuthUrlError, "neonAuthUrl");
-    assert.notInclude(invalidAuthUrlError.message, "not-a-url");
-  });
-
-  it("preserves known passkey signing configuration errors at the build boundary", () => {
-    const decodingCause = new Error("auth-url-parse-failed");
-    const knownError = new InvalidMacPasskeyAuthUrlError({ cause: decodingCause });
-    const error = MacPasskeySigningConfigurationResolutionError.fromCause(knownError);
-
-    assert.strictEqual(error, knownError);
-    assert.instanceOf(error, InvalidMacPasskeyAuthUrlError);
-    assert.strictEqual(error.cause, decodingCause);
-    assert.isTrue(isMacPasskeySigningConfigurationError(error));
-  });
-
-  it("wraps unknown passkey signing configuration defects without copying cause text", () => {
-    const secret = "pk_test_do-not-retain";
-    const cause = new Error(secret);
-    const error = MacPasskeySigningConfigurationResolutionError.fromCause(cause);
-
-    assert.instanceOf(error, MacPasskeySigningConfigurationResolutionError);
-    assert.strictEqual(error.cause, cause);
-    assert.equal(error.message, "Failed to resolve macOS passkey signing configuration.");
-    assert.notInclude(error.message, secret);
-  });
-
-  it.effect("adds passkey entitlements and both renderer protocols to signed macOS builds", () =>
-    Effect.gen(function* () {
-      const config = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, {
-        entitlementsPath: "/tmp/entitlements.mac.plist",
-        provisioningProfilePath: "/tmp/t3code.provisionprofile",
-      });
-
-      const mac = config.mac as Record<string, unknown>;
-      assert.equal(config.appId, "com.sparky.desktop");
-      assert.equal(mac.entitlements, "/tmp/entitlements.mac.plist");
-      assert.equal(mac.provisioningProfile, "/tmp/t3code.provisionprofile");
-      assert.deepStrictEqual(mac.protocols, [
-        { name: "Sparky", schemes: ["sparky", "sparky-dev"] },
-      ]);
-    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
-  );
 
   it.effect("keeps executable resource editing enabled for unsigned Windows builds", () =>
     Effect.gen(function* () {

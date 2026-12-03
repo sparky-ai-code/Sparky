@@ -21,20 +21,6 @@ export interface ProvisionedSshEnvironment extends PreparedSshEnvironment {
   readonly label: string;
 }
 
-export class CloudSession extends Context.Service<
-  CloudSession,
-  {
-    readonly accountToken: Effect.Effect<string, ConnectionAttemptError>;
-  }
->()("@sparky/client-runtime/platform/capabilities/CloudSession") {}
-
-export class RelayDeviceIdentity extends Context.Service<
-  RelayDeviceIdentity,
-  {
-    readonly deviceId: Effect.Effect<Option.Option<string>, ConnectionAttemptError>;
-  }
->()("@sparky/client-runtime/platform/capabilities/RelayDeviceIdentity") {}
-
 export class ClientPresentation extends Context.Service<
   ClientPresentation,
   {

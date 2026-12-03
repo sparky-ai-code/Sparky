@@ -4,6 +4,8 @@ import {
   ArrowLeftIcon,
   BoxesIcon,
   SlidersHorizontalIcon,
+  UserRoundIcon,
+  UsersIcon,
   PaletteIcon,
   BrainIcon,
   GaugeIcon,
@@ -17,6 +19,7 @@ import {
 import { useCanGoBack, useNavigate } from "@tanstack/react-router";
 
 import { isElectron } from "../../env";
+import { useTeamIdentity } from "../../teams/useTeamIdentity";
 import { useClientSettings } from "../../hooks/useSettings";
 import { translate } from "../../language";
 import { McpIcon } from "./McpIcon";
@@ -34,6 +37,8 @@ import {
 } from "../ui/sidebar";
 
 export type SettingsSectionPath =
+  | "/settings/account"
+  | "/settings/teams"
   | "/settings/general"
   | "/settings/computer-use"
   | "/settings/personalize"
@@ -53,6 +58,9 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   to: SettingsSectionPath;
   icon: ComponentType<{ className?: string }>;
 }> = [
+  // Only listed while signed in; see `filteredItems`.
+  { label: "Account", section: "Your workspace", to: "/settings/account", icon: UserRoundIcon },
+  { label: "Teams", section: "Your workspace", to: "/settings/teams", icon: UsersIcon },
   { label: "General", section: "Your workspace", to: "/settings/general", icon: Settings2Icon },
   {
     label: "Computer use",
@@ -96,9 +104,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const language = useClientSettings((settings) => settings.language);
   const t = (text: string) => translate(language, text);
   const [search, setSearch] = useState("");
+  const isSignedIn = useTeamIdentity().status === "signed-in";
   const filteredItems = SETTINGS_NAV_ITEMS.filter(
     (item) =>
       (isElectron || item.to !== "/settings/computer-use") &&
+      (isSignedIn || item.to !== "/settings/account") &&
       matchesSettingsNavSearch(item.label, search, language),
   );
   const handleSectionClick = useCallback(

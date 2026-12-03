@@ -1,5 +1,7 @@
 export type ClerkUser = {
   readonly id: string;
+  /** Clerk username (the Sparky app has usernames enabled). Optional until the auth worker forwards it. */
+  readonly username?: string | null;
   readonly primaryEmailAddress?: { readonly emailAddress?: string | null } | null;
 };
 
@@ -17,7 +19,11 @@ export type ClerkFrameMessage =
       readonly type: "session";
       readonly token: string;
       readonly sessionId: string;
-      readonly user: { readonly id: string; readonly email: string | null };
+      readonly user: {
+        readonly id: string;
+        readonly email: string | null;
+        readonly username?: string | null;
+      };
     }
   | {
       readonly source: "sparky-clerk-frame";

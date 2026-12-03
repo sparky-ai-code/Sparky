@@ -190,6 +190,14 @@ function makeTextGeneration(
         `Write only a concise title (at most four words) for the following first message. Do not answer the message.\n${request.message}`,
         (text) => ({ title: sanitizeThreadTitle(text) }),
       ),
+    generateChatReply: (request) =>
+      generate(
+        "generateChatReply",
+        request,
+        request.prompt,
+        (text) => ({ text }),
+        request.systemPrompt,
+      ),
   };
 }
 

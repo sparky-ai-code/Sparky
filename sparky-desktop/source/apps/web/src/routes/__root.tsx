@@ -35,7 +35,6 @@ import { syncBrowserChromeTheme } from "../hooks/useTheme";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { HostedAccountGate } from "../account/HostedAccountGate";
-import { hasNeonAuthConfig } from "../account/neonAuth";
 import { isHostedStaticApp } from "../hostedPairing";
 import { shellEnvironment } from "../state/shell";
 import { useAtomValue } from "@effect/atom-react";
@@ -126,7 +125,7 @@ function RootRouteView() {
     </ToastProvider>
   );
 
-  return authGateState.status === "hosted-static" && hasNeonAuthConfig ? (
+  return authGateState.status === "hosted-static" ? (
     <HostedAccountGate appShell={renderedApp} />
   ) : (
     renderedApp

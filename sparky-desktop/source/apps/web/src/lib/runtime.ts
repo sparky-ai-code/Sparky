@@ -1,5 +1,6 @@
+import * as Crypto from "effect/Crypto";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/unstable/socket/Socket";
 
@@ -9,7 +10,26 @@ import { primaryEnvironmentHttpLayer } from "../environments/primary/httpLayer";
 
 const httpClientLayer = remoteHttpClientLayer((input, init) => globalThis.fetch(input, init));
 
-type RuntimeLayerSource = typeof httpClientLayer | typeof Socket.layerWebSocketConstructorGlobal;
+// Browser-backed Crypto service. Client-runtime commands (thread/project/shell
+// writes) yield `Crypto.Crypto` to mint command ids, so it must be provided to
+// the runtime every command runs in.
+const browserCryptoLayer = Layer.succeed(
+  Crypto.Crypto,
+  Crypto.make({
+    randomBytes: (size) => globalThis.crypto.getRandomValues(new Uint8Array(size)),
+    digest: (algorithm, data) =>
+      Effect.promise(async () => {
+        const input = new Uint8Array(data.length);
+        input.set(data);
+        return new Uint8Array(await globalThis.crypto.subtle.digest(algorithm, input.buffer));
+      }),
+  }),
+);
+
+type RuntimeLayerSource =
+  | typeof httpClientLayer
+  | typeof browserCryptoLayer
+  | typeof Socket.layerWebSocketConstructorGlobal;
 
 export const remoteHttpRuntime = ManagedRuntime.make(httpClientLayer);
 
@@ -34,7 +54,11 @@ export function __setPrimaryHttpRunnerForTests(runner?: PrimaryHttpEffectRunner)
   primaryHttpRunner = runner ?? livePrimaryHttpRunner;
 }
 
-const runtimeLayer = Layer.mergeAll(httpClientLayer, Socket.layerWebSocketConstructorGlobal);
+const runtimeLayer = Layer.mergeAll(
+  httpClientLayer,
+  browserCryptoLayer,
+  Socket.layerWebSocketConstructorGlobal,
+);
 
 export const runtime: ManagedRuntime.ManagedRuntime<
   Layer.Success<RuntimeLayerSource>,

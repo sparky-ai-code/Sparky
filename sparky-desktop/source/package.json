@@ -16,7 +16,7 @@
     "start:update-portal": "node update-portal/server.mjs",
     "icons:export": "node scripts/export-brand-icons.ts",
     "icons:check": "node scripts/export-brand-icons.ts --check",
-    "build": "vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build",
+    "build": "vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build",
     "build:marketing": "vp run --filter @sparky/marketing build",
     "build:desktop": "vp run --filter @sparky/desktop --filter t3 build && node apps/server/scripts/cli.ts stage-desktop-runtime",
     "typecheck": "vp run -r --concurrency-limit 2 typecheck",

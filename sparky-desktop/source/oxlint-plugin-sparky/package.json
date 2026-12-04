@@ -1,5 +1,5 @@
 {
-  "name": "@sparky/oxlint-plugin-t3code",
+  "name": "@sparky/oxlint-plugin-sparky",
   "private": true,
   "type": "module",
   "scripts": {

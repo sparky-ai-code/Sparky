@@ -134,6 +134,28 @@ async function appendEvent(
 const changed = (ctx: Writer, teamId: Id<"teams">, actor: Actor, scope: string) =>
   appendEvent(ctx, teamId, "state.changed", actor.userId, { scope });
 
+// ---- inbox -----------------------------------------------------------------
+
+// Invitees are addressed by username and usually aren't team members yet, so
+// their change signal lives under the username, not under a team.
+
+async function inboxRow(ctx: Reader, username: string) {
+  return ctx.db
+    .query("inboxes")
+    .withIndex("by_username", (q) => q.eq("username", username))
+    .unique();
+}
+
+async function inboxVersionOf(ctx: Reader, username: string): Promise<number> {
+  return (await inboxRow(ctx, username))?.version ?? 0;
+}
+
+async function bumpInbox(ctx: Writer, username: string): Promise<void> {
+  const row = await inboxRow(ctx, username);
+  if (row) await ctx.db.patch(row._id, { version: row.version + 1 });
+  else await ctx.db.insert("inboxes", { username, version: 1 });
+}
+
 // ---- reads -----------------------------------------------------------------
 
 /** The full team as the shared `Team` model, with usernames instead of user ids. */
@@ -323,8 +345,19 @@ export const list = query({
         username: args.username,
         teams: teams.map(({ createdAt: _createdAt, ...rest }) => rest),
         invites: pending,
+        // Read in the same snapshot as the invites, so resuming from it cannot skip one.
+        inboxVersion: await inboxVersionOf(ctx, args.username),
       };
     });
+  },
+});
+
+/** Current invite version for the caller. The Worker long-polls this and re-reads `list` on change. */
+export const inboxVersion = query({
+  args: actorArgs,
+  handler: async (ctx, args) => {
+    assertWorker(args.workerSecret);
+    return attempt(async () => ({ version: await inboxVersionOf(ctx, args.username) }));
   },
 });
 
@@ -515,6 +548,8 @@ export const invite = mutation({
         respondedAt: null,
       });
       await changed(ctx, team._id, args, "invites");
+      // The invitee is not on the team yet, so their apps learn about it from this bump.
+      await bumpInbox(ctx, to);
       return { id, teamId: team._id, toUsername: to };
     });
   },
@@ -538,6 +573,8 @@ export const respondToInvite = mutation({
       const consent = { ...DEFAULT_CONSENT, ...(args.consent ?? {}) };
       if (!args.accept) {
         await ctx.db.patch(invite._id, { status: "declined", respondedAt: Date.now() });
+        // Same person's other devices drop the invite on their next wake-up.
+        await bumpInbox(ctx, args.username);
         return { teamId: invite.teamId, accepted: false };
       }
       const team = await ctx.db.get(invite.teamId);
@@ -560,6 +597,7 @@ export const respondToInvite = mutation({
         await changed(ctx, team._id, args, "members");
       }
       await ctx.db.patch(invite._id, { status: "accepted", respondedAt: Date.now() });
+      await bumpInbox(ctx, args.username);
       return { teamId: team._id, accepted: true };
     });
   },

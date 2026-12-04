@@ -39,6 +39,7 @@ afterEach(async () => {
       "teamThreads",
       "teamAssignees",
       "teamUsers",
+      "inboxes",
       "rateWindows",
     ] as const) {
       for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
@@ -199,6 +200,43 @@ describe("teams: invitations by username", () => {
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect((await service.snapshot(id, alice)).members.filter((m) => m.username === "carol")).toHaveLength(1);
+  });
+});
+
+describe("invites: the invitee's change signal", () => {
+  it("lists the invite together with a version to resume from", async () => {
+    const team = await service.createTeam(alice, "Core");
+    const before = (await service.list(carol)).inboxVersion;
+    await service.invite(team.id, alice, "carol");
+    const listing = await service.list(carol);
+    expect(listing.invites).toHaveLength(1);
+    expect(listing.inboxVersion).toBeGreaterThan(before);
+  });
+
+  it("wakes the invitee's long-poll within about a second of an invite", async () => {
+    const team = await service.createTeam(alice, "Core");
+    const { version } = await service.invitesChanged(carol, 0, 0);
+    const waiting = service.invitesChanged(carol, version, 10_000);
+    const started = Date.now();
+    await service.invite(team.id, alice, "carol");
+    const woke = await waiting;
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(woke.version).toBeGreaterThan(version);
+  });
+
+  it("does not wake anyone else, and times out with the same version when nothing changed", async () => {
+    const team = await service.createTeam(alice, "Core");
+    const bobVersion = (await service.invitesChanged(bob, 0, 0)).version;
+    await service.invite(team.id, alice, "carol");
+    expect((await service.invitesChanged(bob, bobVersion, 200)).version).toBe(bobVersion);
+  });
+
+  it("bumps the invitee's inbox when they answer, so their other devices refresh", async () => {
+    const team = await service.createTeam(alice, "Core");
+    const invite = await service.invite(team.id, alice, "carol");
+    const sent = (await service.list(carol)).inboxVersion;
+    await service.respondToInvite(invite.id, carol, true);
+    expect((await service.list(carol)).inboxVersion).toBeGreaterThan(sent);
   });
 });
 

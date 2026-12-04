@@ -151,6 +151,33 @@ describe("account worker HTTP surface", () => {
     expect(stranger.status).toBe(403);
   });
 
+  it("serves the invitee's change signal over HTTP: wakes on an invite, and enforces the claim", async () => {
+    const before = (
+      (await (await call("GET", "/v1/teams", "token-bob")).json()) as { inboxVersion: number }
+    ).inboxVersion;
+    const created = await call("POST", "/v1/teams", "token-alice", { name: "Signal Team" });
+    const teamId = ((await created.json()) as { id: string }).id;
+    const invited = await call("POST", `/v1/teams/${teamId}/invites`, "token-alice", {
+      username: "bob",
+    });
+    expect(invited.status).toBe(201);
+
+    const woke = await call("GET", `/v1/invites/events?after=${before}&waitMs=5000`, "token-bob");
+    expect(woke.status).toBe(200);
+    const { version } = (await woke.json()) as { version: number };
+    expect(version).toBeGreaterThan(before);
+
+    const quiet = await call("GET", `/v1/invites/events?after=${version}&waitMs=200`, "token-bob");
+    expect(((await quiet.json()) as { version: number }).version).toBe(version);
+
+    const nameless = await call("GET", "/v1/invites/events?after=0&waitMs=0", "token-nameless");
+    expect(nameless.status).toBe(403);
+    expect(((await nameless.json()) as { error: string }).error).toBe("username_required");
+
+    const bad = await call("GET", "/v1/invites/events?after=-1&waitMs=0", "token-bob");
+    expect(bad.status).toBe(400);
+  });
+
   it("returns 404 for unknown paths and 405 for the wrong method on a teams path", async () => {
     expect((await call("GET", "/v1/unknown", "token-alice")).status).toBe(404);
     expect((await call("PUT", "/v1/teams", "token-alice", {})).status).toBe(405);

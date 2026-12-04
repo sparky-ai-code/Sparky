@@ -83,6 +83,14 @@ export function createTeamsRouter(service: TeamsService) {
       ),
     );
   });
+  route("GET", "/v1/invites/events", async (_p, _i, { actor, request }) => {
+    const after = Number(request.query.get("after") ?? "0");
+    const waitMs = Number(request.query.get("waitMs") ?? "0");
+    if (!Number.isFinite(after) || after < 0 || !Number.isFinite(waitMs)) {
+      throw new TeamsError(400, "invalid_request", "after and waitMs must be numbers.");
+    }
+    return ok(await service.invitesChanged(actor, Math.floor(after), waitMs, request.signal));
+  });
   route("PATCH", "/v1/teams/:id/consent", async ([id], input, { actor }) => {
     await service.updateConsent(id!, actor, input as Record<string, boolean>);
     return ok(await service.snapshot(id!, actor));

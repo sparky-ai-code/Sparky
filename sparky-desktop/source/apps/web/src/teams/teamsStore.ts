@@ -5,6 +5,7 @@ import { persist } from "zustand/middleware";
 import { remoteTeamsActions, useRemoteTeamsStore } from "./remoteTeamsStore";
 import { learnFromMessage, mentionsSparky, runSparky } from "./sparkyAgent";
 import { failResult, okResult, type TeamsActions } from "./teamsActions";
+import { TEAMS_BACKEND_MISSING } from "./teamsApi";
 import { useTeamIdentity } from "./useTeamIdentity";
 import {
   DEFAULT_CONSENT,
@@ -375,6 +376,10 @@ export const localTeamsActions: TeamsActions = {
   deleteTeam: async (teamId) => (local().deleteTeam(teamId), done),
   leaveTeam: async (teamId, username) => (local().leaveTeam(teamId, username), done),
   invite: async (teamId, from, to) => {
+    // A local invite would only ever exist in this browser. Refuse it rather than report "Invite sent".
+    if (TEAMS_BACKEND_MISSING) {
+      return failResult("Teams is not connected in this build, so invites cannot be sent.");
+    }
     const id = local().invite(teamId, from, to);
     return id
       ? okResult({ id })

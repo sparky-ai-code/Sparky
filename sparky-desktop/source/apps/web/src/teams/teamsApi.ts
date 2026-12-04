@@ -21,6 +21,13 @@ const devTokenUrl = import.meta.env.DEV
 export const TEAMS_API_CONFIGURED = baseUrl !== null;
 export const TEAMS_DEV_TOKEN_ENABLED = devTokenUrl !== null;
 
+/**
+ * True for a production build made without `VITE_ACCOUNT_API_URL`. Teams then
+ * falls back to the local store, whose invites never leave this browser, so the
+ * UI must say so instead of looking like it worked. Dev builds use that store on purpose.
+ */
+export const TEAMS_BACKEND_MISSING = !TEAMS_API_CONFIGURED && !import.meta.env.DEV;
+
 export class TeamsApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -48,6 +55,8 @@ export interface TeamListDto {
     fromUsername: string;
     createdAt: number;
   }>;
+  /** Resume point for `invitesChanged`; read with the invites above. */
+  readonly inboxVersion: number;
 }
 
 export interface TeamEventDto {
@@ -149,6 +158,14 @@ export const teamsApi = {
     teamsRequest<{ events: TeamEventDto[]; seq: number }>(
       "GET",
       `/v1/teams/${teamId}/events?after=${after}&waitMs=20000`,
+      undefined,
+      signal,
+    ),
+  /** Returns once the caller's invites change after `after`, or after ~20s with the same version. */
+  invitesChanged: (after: number, signal: AbortSignal) =>
+    teamsRequest<{ version: number }>(
+      "GET",
+      `/v1/invites/events?after=${after}&waitMs=20000`,
       undefined,
       signal,
     ),

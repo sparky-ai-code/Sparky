@@ -13,6 +13,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { cn } from "../../lib/utils";
 import { findMember, type Team, type TeamInvite } from "../../teams/teamsModel";
 import { startRemoteSync } from "../../teams/remoteTeamsStore";
+import { TEAMS_BACKEND_MISSING } from "../../teams/teamsApi";
 import { useTeamsStore } from "../../teams/teamsStore";
 import { useSyncTeamProjectsToMemory } from "../../teams/useTeamIntegrations";
 import { useTeamIdentity } from "../../teams/useTeamIdentity";
@@ -234,6 +235,15 @@ export const TeamsSidebarSection = memo(function TeamsSidebarSection() {
           <PlusIcon className="size-3.5" />
         </button>
       </div>
+      {TEAMS_BACKEND_MISSING && username !== null ? (
+        <p
+          data-testid="sidebar-teams-unconnected"
+          className="px-2 pb-1 text-[11px] leading-4 text-muted-foreground/70"
+        >
+          Teams is not connected in this build. Teams stay on this device, and invites cannot be
+          sent.
+        </p>
+      ) : null}
       {username === null ? (
         <SidebarMenu>
           <SidebarMenuItem>

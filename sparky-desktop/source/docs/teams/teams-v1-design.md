@@ -89,7 +89,9 @@ Lives in `apps/account-api` (`src/teams/`, `migrations/002_teams.sql`); see its 
 - **Not deployed.** No Neon database or hosted instance was created. The web app must be pointed at a
   deployed account-api (`VITE_ACCOUNT_API_URL`), and the auth worker must forward `user.username` so the
   desktop session knows it (the server already doesn't depend on that).
-- **Invites arrive by 15s polling**, not push; concurrent edits to team features are last-write-wins.
+- **Invites reach the invitee in about a second** through a per-username version counter that the invitee's
+  app long-polls (`GET /v1/invites/events`). The team list is still re-read every 15s as a fallback. Invites
+  are not pushed to a closed app. Concurrent edits to team features are last-write-wins.
 - Clerk Organizations were not used: usernames, roles and consent live in our own tables so invites can
   address a username and consent can be per member.
 

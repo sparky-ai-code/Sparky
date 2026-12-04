@@ -44,6 +44,9 @@ Usernames must be enabled. Without the `username` claim, every Teams route retur
 - **Realtime.** Chat and state changes are an append-only per-team event log in Convex. Clients long-poll
   `GET /v1/teams/:id/events?after=<seq>&waitMs=20000`. The Worker polls Convex about once a second while
   waiting.
+- **Invites.** Invitees aren't team members yet, so their invites don't appear in a team log. Each username
+  has an `inboxes` version that moves when its invites are sent or answered. Clients long-poll
+  `GET /v1/invites/events?after=<version>&waitMs=20000` and re-read `GET /v1/teams` when it moves.
 - **Authorization and consent.** Membership, roles, consent and the `@Sparky` rules are enforced inside
   the Convex functions, using the shared rules in `packages/shared/src/sparkyAgent.ts`. Clients are never trusted.
 

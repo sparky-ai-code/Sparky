@@ -45,6 +45,8 @@ export interface TeamListing {
     readonly fromUsername: string;
     readonly createdAt: number;
   }>;
+  /** Resume point for `invitesChanged`. Read in the same snapshot as `invites`. */
+  readonly inboxVersion: number;
 }
 
 export interface TeamEventView {
@@ -134,4 +136,14 @@ export interface TeamsService {
     waitMs: number,
     signal?: AbortSignal,
   ): Promise<{ events: TeamEventView[]; seq: number }>;
+  /**
+   * Waits until the caller's invites change after `after`, or until `waitMs`
+   * passes. Returns the current version either way.
+   */
+  invitesChanged(
+    actor: TeamsActor,
+    after: number,
+    waitMs: number,
+    signal?: AbortSignal,
+  ): Promise<{ version: number }>;
 }

@@ -138,6 +138,16 @@ export default defineSchema({
     .index("by_team", ["teamId"])
     .index("by_username_status", ["toUsername", "status"]),
 
+  /**
+   * Per-username change counter for invites. Bumped when someone's invites are
+   * sent or answered, so their open apps can long-poll it. Invitees are not
+   * team members, so the team event log cannot carry this signal.
+   */
+  inboxes: defineTable({
+    username: v.string(),
+    version: v.number(),
+  }).index("by_username", ["username"]),
+
   teamEvents: defineTable({
     teamId: v.id("teams"),
     seq: v.number(),

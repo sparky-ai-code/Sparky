@@ -34,6 +34,7 @@ export const useRemoteTeamsStore = create<RemoteState>(() => ({
 const set = useRemoteTeamsStore.setState;
 const seqs = new Map<string, number>();
 const pollers = new Map<string, AbortController>();
+let inboxPoller: AbortController | null = null;
 
 function toTeam(snapshot: TeamSnapshotDto): Team {
   const { seq: _seq, you: _you, yourRole: _role, ...team } = snapshot;
@@ -117,7 +118,40 @@ function ensurePoller(teamId: string): void {
   })();
 }
 
-export async function refreshAll(): Promise<void> {
+/**
+ * Long-polls the caller's invite version. Invitees are not team members, so
+ * their invites never appear in a team's event log; this is how they hear about
+ * an invite within seconds rather than at the next list refresh. The cursor is
+ * local to this loop, so a stale refresh from an earlier session cannot move it.
+ */
+function ensureInboxPoller(startAfter: number): void {
+  if (inboxPoller) return;
+  const controller = new AbortController();
+  inboxPoller = controller;
+  void (async () => {
+    let after = startAfter;
+    while (!controller.signal.aborted) {
+      try {
+        const result = await teamsApi.invitesChanged(after, controller.signal);
+        if (controller.signal.aborted) return;
+        if (result.version > after) {
+          after = result.version;
+          void refreshAll();
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      }
+    }
+  })();
+}
+
+/**
+ * Re-reads the team list and invites. Resolves to the invite version to resume
+ * from, or `null` when the read failed or the server predates invite versions
+ * (the 15s list refresh still covers those).
+ */
+export async function refreshAll(): Promise<number | null> {
   try {
     const list = await teamsApi.list();
     const ids = new Set(list.teams.map((team) => team.id));
@@ -143,23 +177,34 @@ export async function refreshAll(): Promise<void> {
     );
     set((state) => ({ teams: state.teams.filter((team) => ids.has(team.id)) }));
     for (const id of ids) ensurePoller(id);
+    return typeof list.inboxVersion === "number" ? list.inboxVersion : null;
   } catch (error) {
     if (error instanceof TeamsApiError) {
       set({ syncError: { code: error.code, message: error.message } });
     }
+    return null;
   }
 }
 
 /** Starts syncing; returns a stop function. Safe to call again after stop. */
 export function startRemoteSync(): () => void {
   let stopped = false;
-  void refreshAll();
+  const sync = () => {
+    void refreshAll().then((inboxVersion) => {
+      // Only after a list the server accepted: a 401/403 here would otherwise
+      // make the invite poll retry every few seconds.
+      if (!stopped && inboxVersion !== null) ensureInboxPoller(inboxVersion);
+    });
+  };
+  sync();
   const timer = setInterval(() => {
-    if (!stopped) void refreshAll();
+    if (!stopped) sync();
   }, LIST_REFRESH_MS);
   return () => {
     stopped = true;
     clearInterval(timer);
+    inboxPoller?.abort();
+    inboxPoller = null;
     for (const controller of pollers.values()) controller.abort();
     pollers.clear();
     seqs.clear();

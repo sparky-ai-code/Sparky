@@ -150,6 +150,19 @@ export function createConvexTeamsService(caller: ConvexCaller, workerSecret: str
         await sleep(Math.min(POLL_INTERVAL_MS, remaining), signal);
       }
     },
+    invitesChanged: async (actor, after, waitMs, signal) => {
+      const deadline = Date.now() + Math.min(Math.max(waitMs, 0), MAX_WAIT_MS);
+      for (;;) {
+        const { version } = await query<{ version: number }>(
+          api.teams.inboxVersion,
+          envelope(actor),
+        );
+        if (version > after) return { version };
+        const remaining = deadline - Date.now();
+        if (remaining <= 0 || signal?.aborted) return { version: after };
+        await sleep(Math.min(POLL_INTERVAL_MS, remaining), signal);
+      }
+    },
   };
   return service;
 }

@@ -596,6 +596,16 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const retryNow = (environmentId: EnvironmentId) =>
+    acquireSupervisor(environmentId).pipe(
+      Effect.flatMap((supervisor) => supervisor.retryNow),
+      Effect.catchTag("EnvironmentNotRegisteredError", () => Effect.void),
+      Effect.withSpan("EnvironmentRegistry.retryNow"),
+    );
+  const state = Effect.fn("EnvironmentRegistry.state")(function* (environmentId: EnvironmentId) {
+    const supervisor = yield* acquireSupervisor(environmentId);
+    return yield* SubscriptionRef.get(supervisor.state);
+  });
   const stateChanges = (environmentId: EnvironmentId) =>
     followStream(
       environmentId,

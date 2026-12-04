@@ -354,21 +354,34 @@ async function restoreClerkSession(request, env) {
   if (!secretKey) {
     return fail("Clerk session restore is not configured.", 503, "configuration_error");
   }
-  const response = await fetch(
-    `https://api.clerk.com/v1/sessions/${encodeURIComponent(pluginSession.sessionId)}/tokens`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${secretKey}`,
-        "Content-Type": "application/json",
+  let response;
+  try {
+    response = await fetch(
+      `https://api.clerk.com/v1/sessions/${encodeURIComponent(pluginSession.sessionId)}/tokens`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${secretKey}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
       },
-      body: "{}",
-    },
-  );
+    );
+  } catch {
+    return fail("Clerk is unreachable; try again shortly.", 503, "upstream_unavailable");
+  }
   const value = await response.json().catch(() => null);
-  if (!response.ok || typeof value?.jwt !== "string") {
+  // Only a definitive Clerk 4xx (session ended/revoked) means the saved login is
+  // gone. The client deletes its saved token on 401, so timeouts, 5xx and rate
+  // limits must not be reported as 401 or a Clerk blip signs the user out.
+  const definitive =
+    response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429;
+  if (!response.ok && definitive) {
     return fail("Clerk could not refresh the saved Sparky session.", 401, "unauthorized");
+  }
+  if (!response.ok || typeof value?.jwt !== "string") {
+    return fail("Clerk could not refresh the saved Sparky session right now.", 503, "upstream_unavailable");
   }
   const identity = await verifyClerkJwt(value.jwt, env);
   if (identity.userId !== pluginSession.userId || identity.sessionId !== pluginSession.sessionId) {
@@ -1144,7 +1157,9 @@ export async function handleRequest(request, env) {
     try {
       return await restoreClerkSession(request, env);
     } catch (error) {
-      return fail(error instanceof Error ? error.message : "Unable to restore the Clerk session.", 401, "unauthorized");
+      // An unexpected failure (JWKS fetch, misconfiguration) is not proof the
+      // login is invalid; 401 would make the client discard the saved session.
+      return fail(error instanceof Error ? error.message : "Unable to restore the Clerk session.", 503, "restore_unavailable");
     }
   }
 

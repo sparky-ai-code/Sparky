@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useResizableWidth } from "~/hooks/useResizableWidth";
@@ -23,8 +23,9 @@ export function getPreviewPanelMaxWidth(viewportWidth: number): number {
 /**
  * Upper bound for an inline panel given the width of the row it shares with
  * the chat column (the row already excludes the thread sidebar). The panel may
- * take at most its fraction of that row and must leave the chat column its
- * minimum width, so widening the panel can never squeeze chat to nothing.
+ * take at most its fraction of that row and leaves the chat column its
+ * minimum width when the row is wide enough. Below roughly 780px the panel's
+ * own 360px minimum wins, so chat gets less than the 420px target there.
  */
 export function resolvePreviewPanelMaxWidth(rowWidth: number): number {
   const width = Math.floor(rowWidth);
@@ -89,7 +90,9 @@ function useRowClampedMaxWidth(ref: RefObject<HTMLElement | null>): number {
   const [rowWidth, setRowWidth] = useState(() =>
     typeof window === "undefined" ? 1280 : window.innerWidth,
   );
-  useEffect(() => {
+  // Layout effect so the first measurement lands before paint; a passive effect
+  // would paint one frame with a bound computed from the window width.
+  useLayoutEffect(() => {
     const row = ref.current?.parentElement;
     if (!row || typeof ResizeObserver === "undefined") return;
     setRowWidth(row.getBoundingClientRect().width);

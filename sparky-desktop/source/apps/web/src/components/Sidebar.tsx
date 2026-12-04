@@ -10,7 +10,6 @@ import {
   FolderPlusIcon,
   Globe2Icon,
   LoaderIcon,
-  PlusIcon,
   PinIcon,
   SettingsIcon,
   SquarePenIcon,
@@ -226,6 +225,8 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
 import { useClientSettings, useUpdateClientSettings } from "~/hooks/useSettings";
+import { LeaderCard } from "./leader/LeaderCard";
+import { LeaderRuntimes } from "./leader/leaderRuntime";
 import { primaryServerConfigAtom, primaryServerKeybindingsAtom } from "../state/server";
 import {
   derivePhysicalProjectKey,
@@ -3465,7 +3466,7 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
                   />
                 }
               >
-                <PlusIcon className="size-3.5" />
+                <SidebarNewChatIcon className="size-3.5" />
               </TooltipTrigger>
               <TooltipPopup side="top">
                 {newThreadShortcutLabel ? `New chat (${newThreadShortcutLabel})` : "New chat"}
@@ -3518,6 +3519,14 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
   );
 });
 
+/** One configured leader as the sidebar shows it. */
+interface SidebarLeaderEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly mascotId: string;
+  readonly threadRef: ScopedThreadRef;
+}
+
 interface SidebarProjectsContentProps {
   showArm64IntelBuildWarning: boolean;
   arm64IntelBuildWarningDescription: string | null;
@@ -3557,6 +3566,8 @@ interface SidebarProjectsContentProps {
   suppressProjectClickForContextMenuRef: React.RefObject<boolean>;
   attachProjectListAutoAnimateRef: (node: HTMLElement | null) => void;
   projectsLength: number;
+  leaders: ReadonlyArray<SidebarLeaderEntry>;
+  onOpenLeader: (threadRef: ScopedThreadRef) => void;
 }
 
 interface SidebarIconActionsProps {
@@ -3658,6 +3669,8 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
     suppressProjectClickForContextMenuRef,
     attachProjectListAutoAnimateRef,
     projectsLength,
+    leaders,
+    onOpenLeader,
   } = props;
 
   const navigate = useNavigate();
@@ -3701,28 +3714,29 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
 
   return (
     <SidebarContent className="gap-0">
-      <SidebarGroup className="px-2 pt-2 pb-1">
-        {/* New chat looks the same in both layouts. Schedule and Search move to the
-            footer in Focused; the Pull requests and Plugins entries portal in above
-            Schedule in both layouts. */}
+      {/* The leader card replaces the old New chat row. It is pinned to the top of
+          the sidebar; new chats start from the header button beside Threads. */}
+      {leaders.length > 0 ? (
+        // Every leader card stays pinned together at the top of the sidebar.
+        <div className="sticky top-0 z-20 bg-sidebar dark:bg-[#070707] surface-grain">
+          {leaders.map((leader) => (
+            <LeaderCard
+              key={leader.id}
+              environmentId={leader.threadRef.environmentId}
+              threadId={leader.threadRef.threadId}
+              name={leader.name}
+              mascotId={leader.mascotId}
+              onOpen={() => onOpenLeader(leader.threadRef)}
+            />
+          ))}
+        </div>
+      ) : null}
+      <SidebarGroup
+        className={sidebarLayout === "horizontal" ? "hidden" : "px-2 pt-2 pb-1"}
+      >
+        {/* Schedule and Search move to the footer in Focused; the Pull requests and
+            Plugins entries portal in above Schedule in both layouts. */}
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="sm"
-              className="sidebar-row-action gap-2 bg-transparent px-2 py-1.5 font-medium text-muted-foreground/80 outline-none hover:bg-white/5 hover:text-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-              data-testid="sidebar-new-chat-trigger"
-              aria-label="Create new chat"
-              onClick={handleNewChat}
-            >
-              <SidebarNewChatIcon className="size-3.5" />
-              <span className="flex-1 truncate text-left text-xs">New chat</span>
-              {newThreadShortcutLabel ? (
-                <Kbd className="h-4 min-w-0 rounded-sm px-1.5 text-[10px]">
-                  {newThreadShortcutLabel}
-                </Kbd>
-              ) : null}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
           {sidebarLayout === "horizontal" ? null : (
             <>
               <SidebarMenuItem>
@@ -3814,7 +3828,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
                     />
                   }
                 >
-                  <PlusIcon className="size-3.5" />
+                  <SidebarNewChatIcon className="size-3.5" />
                 </TooltipTrigger>
                 <TooltipPopup side="right">New chat</TooltipPopup>
               </Tooltip>
@@ -4091,9 +4105,46 @@ export default function Sidebar() {
     () => new Map(sidebarProjects.map((project) => [project.projectKey, project] as const)),
     [sidebarProjects],
   );
-  const { chatThreads, projectThreads } = useMemo(
+  // Leaders are Sparky threads the user reaches through their pinned cards, so
+  // their threads stay out of the chats list.
+  const leaderEnabled = useClientSettings((settings) => settings.leaderEnabled);
+  const configuredLeaders = useClientSettings((settings) => settings.leaders);
+  const sidebarLeaders = useMemo<ReadonlyArray<SidebarLeaderEntry>>(
+    () =>
+      leaderEnabled
+        ? configuredLeaders.map((leader) => ({
+            id: leader.id,
+            name: leader.name,
+            mascotId: leader.mascotId,
+            threadRef: scopeThreadRef(
+              EnvironmentId.make(leader.thread.environmentId),
+              ThreadId.make(leader.thread.threadId),
+            ),
+          }))
+        : [],
+    [configuredLeaders, leaderEnabled],
+  );
+  const leaderThreadKeys = useMemo(
+    () =>
+      new Set(
+        configuredLeaders.map(
+          (leader) => `${leader.thread.environmentId}:${leader.thread.threadId}`,
+        ),
+      ),
+    [configuredLeaders],
+  );
+  const { chatThreads: allChatThreads, projectThreads } = useMemo(
     () => partitionSidebarThreadsByScope(sidebarThreads),
     [sidebarThreads],
+  );
+  const chatThreads = useMemo(
+    () =>
+      leaderThreadKeys.size > 0
+        ? allChatThreads.filter(
+            (thread) => !leaderThreadKeys.has(`${thread.environmentId}:${thread.id}`),
+          )
+        : allChatThreads,
+    [allChatThreads, leaderThreadKeys],
   );
   const sidebarThreadByKey = useMemo(
     () =>
@@ -4688,6 +4739,7 @@ export default function Sidebar() {
         <SidebarThreadDetailPrewarmer key={scopedThreadKey(threadRef)} threadRef={threadRef} />
       ))}
       <SidebarChromeHeader isElectron={isElectron} />
+      <LeaderRuntimes />
 
       {isOnSettings ? (
         <SettingsSidebarNav pathname={pathname} />
@@ -4732,6 +4784,8 @@ export default function Sidebar() {
             suppressProjectClickForContextMenuRef={suppressProjectClickForContextMenuRef}
             attachProjectListAutoAnimateRef={attachProjectListAutoAnimateRef}
             projectsLength={projects.length}
+            leaders={sidebarLeaders}
+            onOpenLeader={navigateToThread}
           />
 
           <SidebarSeparator />

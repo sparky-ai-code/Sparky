@@ -20,6 +20,7 @@ import {
   type VcsListRefsResult,
   type VcsStatusResult,
 } from "@sparky/contracts";
+import { LeaderSettableSetting } from "@sparky/contracts/settings";
 import * as Schema from "effect/Schema";
 
 /**
@@ -29,7 +30,25 @@ import * as Schema from "effect/Schema";
  * RPC/URL proxy. The destination backend authorizes its own RPC commands.
  */
 const RelayOperation = Schema.Literals([
-  "discover", "branches", "models", "read", "create", "message", "steer",
+  "discover", "branches", "models", "read", "create", "message", "steer", "leader",
+]);
+/** Leader-only actions. Each one is refused unless the caller is the leader thread. */
+const LeaderInput = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("create_project"),
+    title: Schema.String,
+    workspaceRoot: Schema.String,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("add_project"),
+    title: Schema.optional(Schema.String),
+    workspaceRoot: Schema.String,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("set_setting"),
+    key: LeaderSettableSetting,
+    enabled: Schema.Boolean,
+  }),
 ]);
 const AgentSource = Schema.Struct({
   environmentId: Schema.String,
@@ -79,6 +98,7 @@ const MessageInput = Schema.Struct({
   threadId: Schema.String,
   message: Schema.String,
 });
+const decodeLeaderInput = Schema.decodeUnknownSync(LeaderInput);
 const DiscoverInput = Schema.Struct({
   environmentId: Schema.optional(Schema.String),
   excludeEnvironmentId: Schema.optional(Schema.String),
@@ -95,6 +115,11 @@ export interface ThreadCollaborationTransport {
   readonly createWorktree: (environmentId: EnvironmentId, input: VcsCreateWorktreeInput) => Promise<VcsCreateWorktreeResult>;
   readonly removeWorktree: (environmentId: EnvironmentId, cwd: string, path: string) => Promise<unknown>;
   readonly dispatch: (environmentId: EnvironmentId, command: ClientOrchestrationCommand) => Promise<unknown>;
+  /** Present only in the desktop window; absent transports refuse leader actions. */
+  readonly leader?: {
+    readonly isLeaderThread: (environmentId: string, threadId: string) => boolean;
+    readonly updateSettings: (patch: Partial<Record<LeaderSettableSetting, boolean>>) => void;
+  };
 }
 
 function ensureTarget(transport: ThreadCollaborationTransport, rawEnvironmentId: string): EnvironmentId {
@@ -204,6 +229,37 @@ export async function runThreadCollaboration(
         ? [{ environmentId: environments[index], error: String(result.reason) }]
         : []),
     };
+  }
+
+  if (request.operation === "leader") {
+    const leader = transport.leader;
+    if (!leader) {
+      throw new Error("Leader actions are not available in this desktop window.");
+    }
+    if (!leader.isLeaderThread(source.environmentId, source.threadId)) {
+      throw new Error("Only the Sparky leader thread can use leader actions.");
+    }
+    const input = decodeLeaderInput(request.payload);
+    if (input.action === "set_setting") {
+      leader.updateSettings({ [input.key]: input.enabled });
+      return { key: input.key, enabled: input.enabled, status: "updated" };
+    }
+    const environment = ensureTarget(transport, source.environmentId);
+    const workspaceRoot = nonEmpty(input.workspaceRoot, "workspaceRoot");
+    const segments = workspaceRoot.split(/[\\/]/).filter((part) => part.length > 0);
+    const folderName = segments.at(-1) ?? "Project";
+    const title = nonEmpty(input.title ?? folderName, "title");
+    const projectId = ProjectId.make(id());
+    await transport.dispatch(environment, {
+      type: "project.create",
+      commandId: commandId(),
+      projectId,
+      title,
+      workspaceRoot,
+      createWorkspaceRootIfMissing: input.action === "create_project",
+      createdAt: nowIso(),
+    });
+    return { environmentId: environment, projectId, title, workspaceRoot, action: input.action, status: "created" };
   }
 
   const targetInput = Schema.decodeUnknownSync(TargetInput)(request.payload);

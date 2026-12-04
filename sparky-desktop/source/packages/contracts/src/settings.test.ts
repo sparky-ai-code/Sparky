@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
+  LeaderSettableSetting,
   ClientSettingsPatch,
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
@@ -22,6 +23,39 @@ describe("ClientSettings interface language", () => {
     expect(decodeClientSettingsPatch({ language: "ar" }).language).toBe("ar");
     expect(decodeClientSettingsPatch({ language: "es" }).language).toBe("es");
     expect(() => decodeClientSettingsPatch({ language: "fr" })).toThrow();
+  });
+});
+
+describe("ClientSettings leader", () => {
+  const leader = {
+    id: "leader-1",
+    name: "Leader",
+    mascotId: "cat",
+    thread: { environmentId: "env-1", threadId: "thread-1" },
+    modelSelection: null,
+    lastReorganizedAt: null,
+  };
+
+  it("defaults the leader on with no configured leaders", () => {
+    const settings = decodeClientSettings({});
+    expect(settings.leaderEnabled).toBe(true);
+    expect(settings.leaders).toEqual([]);
+  });
+
+  it("accepts several configured leaders in a patch", () => {
+    const patch = decodeClientSettingsPatch({
+      leaders: [leader, { ...leader, id: "leader-2", name: "Writer", mascotId: "book" }],
+    });
+    expect(patch.leaders).toHaveLength(2);
+    expect(patch.leaders?.[1]).toMatchObject({ id: "leader-2", name: "Writer", mascotId: "book" });
+  });
+
+  it("rejects a leader with a malformed thread reference", () => {
+    expect(() =>
+      decodeClientSettingsPatch({
+        leaders: [{ ...leader, thread: { environmentId: "env-1" } }],
+      }),
+    ).toThrow();
   });
 });
 
@@ -48,8 +82,14 @@ describe("ClientSettings browser profile persistence", () => {
   });
 
   it("decodes temporary browser preference and persists updates", () => {
-    expect(decodeClientSettings({ persistentBrowserProfileEnabled: false }).persistentBrowserProfileEnabled).toBe(false);
-    expect(decodeClientSettingsPatch({ persistentBrowserProfileEnabled: false }).persistentBrowserProfileEnabled).toBe(false);
+    expect(
+      decodeClientSettings({ persistentBrowserProfileEnabled: false })
+        .persistentBrowserProfileEnabled,
+    ).toBe(false);
+    expect(
+      decodeClientSettingsPatch({ persistentBrowserProfileEnabled: false })
+        .persistentBrowserProfileEnabled,
+    ).toBe(false);
   });
 });
 
@@ -330,5 +370,15 @@ describe("ServerSettings computer use", () => {
         cursorThemeId: "custom.cursor",
       },
     });
+  });
+});
+
+describe("LeaderSettableSetting", () => {
+  it("only lets a leader switch plain UI behavior settings", () => {
+    const decode = Schema.decodeUnknownSync(LeaderSettableSetting);
+    expect(decode("wordWrap")).toBe("wordWrap");
+    expect(decode("autoScrollThreads")).toBe("autoScrollThreads");
+    expect(() => decode("persistentBrowserProfileEnabled")).toThrow();
+    expect(() => decode("providers")).toThrow();
   });
 });

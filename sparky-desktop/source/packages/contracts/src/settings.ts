@@ -9,6 +9,35 @@ import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.t
 
 // ── Client Settings (local-only) ───────────────────────────────
 
+// The Leader is a long-lived agent thread the user creates from Settings. Its
+// identity is kept client-side; the mascot and locked model are per-user choices.
+export const LeaderThreadRef = Schema.Struct({
+  environmentId: TrimmedNonEmptyString,
+  threadId: TrimmedNonEmptyString,
+});
+export type LeaderThreadRef = typeof LeaderThreadRef.Type;
+export const DEFAULT_LEADER_MASCOT_ID = "cat";
+
+// One configured leader. Each leader has its own thread, memory and locked model.
+export const LeaderConfig = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  mascotId: TrimmedNonEmptyString,
+  thread: LeaderThreadRef,
+  modelSelection: Schema.NullOr(ModelSelection),
+  lastReorganizedAt: Schema.NullOr(TrimmedNonEmptyString),
+});
+export type LeaderConfig = typeof LeaderConfig.Type;
+
+// Settings a leader may switch on or off. Plain UI behavior only: provider
+// keys, paths and anything that changes permissions are never settable here.
+export const LeaderSettableSetting = Schema.Literals([
+  "autoScrollThreads",
+  "wordWrap",
+  "sidebarThreadsGroupedByProject",
+]);
+export type LeaderSettableSetting = typeof LeaderSettableSetting.Type;
+
 export const AppLanguage = Schema.Literals(["en", "ar", "es"]);
 export type AppLanguage = typeof AppLanguage.Type;
 export const DEFAULT_APP_LANGUAGE: AppLanguage = "en";
@@ -150,6 +179,8 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PULL_REQUEST_REVIEW_EFFORT)),
   ),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  leaderEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  leaders: Schema.Array(LeaderConfig).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -466,7 +497,9 @@ export const McpServerConfig = Schema.Struct({
   name: TrimmedNonEmptyString,
   url: Schema.String.check(Schema.isPattern(/^https?:\/\//u)),
   authorizationToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  authorizationTokenRedacted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  authorizationTokenRedacted: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
@@ -735,5 +768,9 @@ export const ClientSettingsPatch = Schema.Struct({
   pullRequestReviewFocus: Schema.optionalKey(PullRequestReviewFocus),
   pullRequestReviewEffort: Schema.optionalKey(PullRequestReviewEffort),
   wordWrap: Schema.optionalKey(Schema.Boolean),
+  autoScrollThreads: Schema.optionalKey(Schema.Boolean),
+  persistentBrowserProfileEnabled: Schema.optionalKey(Schema.Boolean),
+  leaderEnabled: Schema.optionalKey(Schema.Boolean),
+  leaders: Schema.optionalKey(Schema.Array(LeaderConfig)),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

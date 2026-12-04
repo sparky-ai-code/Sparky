@@ -33,6 +33,9 @@ import {
   MessageThreadTool,
   ReadThreadTool,
   SteerThreadTool,
+  LeaderAddProjectTool,
+  LeaderCreateProjectTool,
+  LeaderSetSettingTool,
 } from "./tools.ts";
 
 type Invocation = McpInvocationContext.McpInvocationScope;
@@ -116,6 +119,10 @@ const toolResponse = (result: unknown, isError: boolean): McpSchema.CallToolResu
     content: [{ type: "text", text: isError ? String(result) : JSON.stringify(result) }],
   });
 
+const decodeLeaderCreateProject = Schema.decodeUnknownEffect(LeaderCreateProjectTool.parametersSchema);
+const decodeLeaderAddProject = Schema.decodeUnknownEffect(LeaderAddProjectTool.parametersSchema);
+const decodeLeaderSetSetting = Schema.decodeUnknownEffect(LeaderSetSettingTool.parametersSchema);
+
 export const registerThreadTools = Effect.fn("McpThreadTools.register")(function* () {
   const server = yield* McpServer.McpServer;
   const projection = yield* ProjectionSnapshotQuery;
@@ -128,7 +135,15 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
   // backend environments. Never pass backend URLs, access tokens, or arbitrary
   // orchestration commands through the model-facing tool schema.
   const relay = (
-    operation: "discover" | "branches" | "models" | "read" | "create" | "message" | "steer",
+    operation:
+      | "discover"
+      | "branches"
+      | "models"
+      | "read"
+      | "create"
+      | "message"
+      | "steer"
+      | "leader",
     payload: unknown,
     scope: Invocation,
     source?: OrchestrationThreadShell,
@@ -640,6 +655,30 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       return yield* dispatchAgentMessage(scope, target, source, input.message);
     });
 
+  // Leader actions are forwarded to the desktop, which owns client settings and
+  // the connected backends. The desktop refuses them unless the caller is the
+  // user's leader thread.
+  const leaderCreateProject = (payload: unknown, scope: Invocation): ThreadToolEffect =>
+    Effect.gen(function* () {
+      const input = yield* decodeLeaderCreateProject(payload);
+      const source = yield* requireMutableSource(scope);
+      return yield* relay("leader", { action: "create_project", ...input }, scope, source);
+    });
+
+  const leaderAddProject = (payload: unknown, scope: Invocation): ThreadToolEffect =>
+    Effect.gen(function* () {
+      const input = yield* decodeLeaderAddProject(payload);
+      const source = yield* requireMutableSource(scope);
+      return yield* relay("leader", { action: "add_project", ...input }, scope, source);
+    });
+
+  const leaderSetSetting = (payload: unknown, scope: Invocation): ThreadToolEffect =>
+    Effect.gen(function* () {
+      const input = yield* decodeLeaderSetSetting(payload);
+      const source = yield* requireMutableSource(scope);
+      return yield* relay("leader", { action: "set_setting", ...input }, scope, source);
+    });
+
   const register = (
     tool: Tool.Any,
     invoke: (payload: unknown, scope: Invocation) => ThreadToolEffect,
@@ -684,4 +723,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
   yield* register(CreateThreadTool, create);
   yield* register(MessageThreadTool, message);
   yield* register(SteerThreadTool, steer);
+  yield* register(LeaderCreateProjectTool, leaderCreateProject);
+  yield* register(LeaderAddProjectTool, leaderAddProject);
+  yield* register(LeaderSetSettingTool, leaderSetSetting);
 });

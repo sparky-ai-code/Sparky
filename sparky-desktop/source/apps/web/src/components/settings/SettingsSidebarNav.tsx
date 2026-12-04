@@ -6,6 +6,7 @@ import {
   SlidersHorizontalIcon,
   PaletteIcon,
   BrainIcon,
+  BotIcon,
   GaugeIcon,
   KeyboardIcon,
   LanguagesIcon,
@@ -44,6 +45,7 @@ export type SettingsSectionPath =
   | "/settings/plugins"
   | "/settings/mcp"
   | "/settings/memory"
+  | "/settings/leader"
   | "/settings/analytics"
   | "/settings/archived";
 
@@ -76,6 +78,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   { label: "Plugins", section: "AI & tools", to: "/settings/plugins", icon: PlugZapIcon },
   { label: "MCP", section: "AI & tools", to: "/settings/mcp", icon: McpIcon },
   { label: "Memory", section: "AI & tools", to: "/settings/memory", icon: BrainIcon },
+  { label: "Leader", section: "AI & tools", to: "/settings/leader", icon: BotIcon },
   {
     label: "Usage",
     section: "Data",

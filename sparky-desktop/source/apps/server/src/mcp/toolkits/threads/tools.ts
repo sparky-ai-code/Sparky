@@ -1,4 +1,5 @@
 import { ModelSelection } from "@sparky/contracts";
+import { LeaderSettableSetting } from "@sparky/contracts/settings";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/unstable/ai";
 
@@ -127,6 +128,50 @@ export const SteerThreadTool = Tool.make("sparky_thread_steer", {
   .annotate(Tool.OpenWorld, false)
   .annotate(Tool.Destructive, true);
 
+// Leader-only actions. The desktop refuses them from any thread except the
+// user's leader thread, so they are safe to list for every agent.
+export const LeaderCreateProjectTool = Tool.make("sparky_leader_create_project", {
+  description:
+    "Leader only. Create a project at an absolute workspaceRoot, creating the folder if it is missing, and register it in Sparky. Use sparky_leader_add_project for a folder that already exists.",
+  parameters: Schema.Struct({
+    title: NonEmptyText,
+    workspaceRoot: NonEmptyText,
+  }),
+  success: Schema.Unknown,
+  failure: Schema.Never,
+})
+  .annotate(Tool.Title, "Create project")
+  .annotate(Tool.OpenWorld, false)
+  .annotate(Tool.Destructive, true);
+
+export const LeaderAddProjectTool = Tool.make("sparky_leader_add_project", {
+  description:
+    "Leader only. Register an existing folder, given as an absolute workspaceRoot, as a Sparky project. The folder must already exist.",
+  parameters: Schema.Struct({
+    title: Schema.optional(NonEmptyText),
+    workspaceRoot: NonEmptyText,
+  }),
+  success: Schema.Unknown,
+  failure: Schema.Never,
+})
+  .annotate(Tool.Title, "Add project")
+  .annotate(Tool.OpenWorld, false)
+  .annotate(Tool.Destructive, true);
+
+export const LeaderSetSettingTool = Tool.make("sparky_leader_set_setting", {
+  description:
+    "Leader only. Turn one Sparky setting on or off. Only the keys in the schema can be changed.",
+  parameters: Schema.Struct({
+    key: LeaderSettableSetting,
+    enabled: Schema.Boolean,
+  }),
+  success: Schema.Unknown,
+  failure: Schema.Never,
+})
+  .annotate(Tool.Title, "Set setting")
+  .annotate(Tool.OpenWorld, false)
+  .annotate(Tool.Destructive, false);
+
 export const ThreadTools = [
   ListThreadsTool,
   ProjectBranchesTool,
@@ -135,4 +180,7 @@ export const ThreadTools = [
   CreateThreadTool,
   MessageThreadTool,
   SteerThreadTool,
+  LeaderCreateProjectTool,
+  LeaderAddProjectTool,
+  LeaderSetSettingTool,
 ] as const;

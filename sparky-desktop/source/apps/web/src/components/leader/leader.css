@@ -1,0 +1,58 @@
+/* Leader status text: a light band sweeps across the words while the leader works. */
+.leader-shimmer-text {
+  background-image: linear-gradient(
+    100deg,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%
+  );
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: leader-shimmer 2.4s linear infinite;
+}
+
+@keyframes leader-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* Activity bubbles pop in from the avatar and fade out on their own. */
+.leader-bubble {
+  animation:
+    leader-bubble-pop 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,
+    leader-bubble-fade 0.4s ease-in 5.6s forwards;
+}
+
+@keyframes leader-bubble-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-6px, 6px) scale(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes leader-bubble-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leader-shimmer-text {
+    animation: none;
+    background-image: none;
+    color: var(--muted-foreground);
+  }
+  .leader-bubble {
+    animation: none;
+  }
+}

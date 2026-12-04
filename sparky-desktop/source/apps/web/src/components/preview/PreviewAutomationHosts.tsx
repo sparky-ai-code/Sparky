@@ -41,6 +41,7 @@ import { useEnvironments } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { getClientSettings, useUpdateClientSettings } from "~/hooks/useSettings";
 
 import { previewBridge } from "./previewBridge";
 import {
@@ -322,6 +323,7 @@ function PreviewAutomationHost(props: { readonly environmentId: EnvironmentId })
   const createRelayWorktree = useAtomCommand(threadRelayCreateWorktree, { reportFailure: false });
   const removeRelayWorktree = useAtomCommand(threadRelayRemoveWorktree, { reportFailure: false });
   const dispatchRelayCommand = useAtomCommand(threadRelayDispatch, { reportFailure: false });
+  const updateClientSettings = useUpdateClientSettings();
   const [automationConnectionAtom] = useState(() => Atom.make<string | null>(null));
   // Keep deduplication across consumer atom rebuilds during React rerenders.
   const [processedAutomationRequestIds] = useState(() => new Set<string>());
@@ -358,6 +360,16 @@ function PreviewAutomationHost(props: { readonly environmentId: EnvironmentId })
             unwrap(removeRelayWorktree({ environmentId: target, input: { cwd, path } })),
           dispatch: (target, command) =>
             unwrap(dispatchRelayCommand({ environmentId: target, input: command })),
+          leader: {
+            isLeaderThread: (environmentId, threadId) => {
+              return getClientSettings().leaders.some(
+                (leader) =>
+                  leader.thread.environmentId === environmentId &&
+                  leader.thread.threadId === threadId,
+              );
+            },
+            updateSettings: (patch) => updateClientSettings(patch),
+          },
         });
       }
       if (request.operation === "githubPullRequestComments") {
@@ -638,6 +650,7 @@ function PreviewAutomationHost(props: { readonly environmentId: EnvironmentId })
       createRelayWorktree,
       removeRelayWorktree,
       dispatchRelayCommand,
+      updateClientSettings,
       listPreviews,
       open,
       registry,

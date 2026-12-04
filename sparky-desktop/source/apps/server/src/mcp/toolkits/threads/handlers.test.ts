@@ -22,6 +22,9 @@ describe("agent-managed thread collaboration tools", () => {
       "sparky_thread_create",
       "sparky_thread_message",
       "sparky_thread_steer",
+      "sparky_leader_create_project",
+      "sparky_leader_add_project",
+      "sparky_leader_set_setting",
     ]);
   });
 

@@ -81,7 +81,6 @@ async fn plan_mode_uses_read_only_prompt_and_still_loads_context() {
     assert!(build_prompt.contains("preview_status(tabId?)"));
     assert!(build_prompt.contains("sparky_plugin_call(pluginId, action, input)"));
     assert!(build_prompt.contains("sparky_request_plugin_authorization(pluginId)"));
-    assert!(build_prompt.contains("review_pull_request"));
     assert!(build_prompt.contains("JavaScript/TypeScript extension"));
     assert!(!build_prompt.contains("You are Sparky in Plan mode"));
 }

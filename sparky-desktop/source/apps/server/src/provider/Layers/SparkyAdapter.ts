@@ -36,7 +36,6 @@ import {
 } from "../codexContextWindow.ts";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
-import { T3_CODE_PULL_REQUEST_REVIEW_INSTRUCTIONS } from "../CodexDeveloperInstructions.ts";
 import {
   ProviderAdapterProcessError,
   ProviderAdapterRequestError,
@@ -1422,7 +1421,6 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             ? [
                 SPARKY_BROWSER_INSTRUCTIONS,
                 SPARKY_VISUAL_REPLY_INSTRUCTIONS,
-                T3_CODE_PULL_REQUEST_REVIEW_INSTRUCTIONS,
                 SPARKY_EXTERNAL_MCP_INSTRUCTIONS,
               ]
             : []),

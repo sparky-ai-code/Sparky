@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadTools } from "../../mcp/toolkits/threads/tools.ts";
-import { ReviewPullRequestTool } from "../../mcp/toolkits/pullRequestReview/tools.ts";
 import { HtmlRenderTool } from "../../mcp/toolkits/htmlRender.ts";
 import {
   CLAUDE_SPARKY_PLUGIN_FILES,
@@ -85,9 +84,7 @@ describe("buildClaudeSparkyInstructions", () => {
     for (const tool of ThreadTools) {
       expect(withTools).toContain(claudeSparkyToolName(tool));
     }
-    for (const tool of [ReviewPullRequestTool, HtmlRenderTool]) {
-      expect(withTools).toContain(claudeSparkyToolName(tool));
-    }
+    expect(withTools).toContain(claudeSparkyToolName(HtmlRenderTool));
   });
 
   it("explains how to start a thread using the real tool names", () => {

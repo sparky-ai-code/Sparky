@@ -61,8 +61,9 @@ export interface TriggerActivityEntry {
 export interface TriggerRunnerPorts {
   /** Enabled triggers that watch this thread (explicit thread id, or background wildcard). */
   readonly findTriggers: (event: ThreadFinishedEvent) => Promise<ReadonlyArray<Trigger>>;
-  /** The Commander's comparison of an output with the user's goal. */
+  /** The judge runs on the model of the Commander that owns the trigger. */
   readonly judgeOutput: (input: {
+    readonly commanderId: string;
     readonly goal: string;
     readonly output: string;
   }) => Promise<{ readonly matchesGoal: boolean }>;
@@ -117,7 +118,13 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
     // An errored thread skips the judge: there is nothing to compare.
     const matchesGoal = event.errored
       ? false
-      : (await ports.judgeOutput({ goal: trigger.goal, output: event.output })).matchesGoal;
+      : (
+          await ports.judgeOutput({
+            commanderId: trigger.commanderId,
+            goal: trigger.goal,
+            output: event.output,
+          })
+        ).matchesGoal;
 
     const decision: TriggerDecision = decideAfterFinish({
       threadErrored: event.errored,

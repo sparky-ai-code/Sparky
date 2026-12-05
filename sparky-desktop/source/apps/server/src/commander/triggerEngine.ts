@@ -29,6 +29,7 @@ import {
 const SEEN_MESSAGE_LIMIT = 500;
 
 export type OutputJudge = (input: {
+  readonly commanderId: string;
   readonly goal: string;
   readonly output: string;
 }) => Promise<{ readonly matchesGoal: boolean }>;

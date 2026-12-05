@@ -1,0 +1,166 @@
+/**
+ * Composition root for Commander automation: triggers, the inbox turn path,
+ * the output judge, activity logging, and chat escalations, wired together.
+ *
+ * `makeCommanderAutomation` builds the pieces from their ports. It does not
+ * touch the server, so it stays testable. `startCommanderAutomation` forks one
+ * fiber that feeds every orchestration domain event to the inbox and the
+ * trigger engine.
+ *
+ * Background threads are not created here. Hidden background threads need the
+ * data-model flag from agent A, so `createBackgroundThread` fails loudly until
+ * that exists. Triggers that watch existing threads, and inbox turns, work now.
+ *
+ * @module commander/commanderAutomation
+ */
+import type {
+  CommandId,
+  ThreadId,
+  CommanderActivityEntry,
+  OrchestrationCommand,
+  OrchestrationEvent,
+} from "@sparky/contracts";
+import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+
+import { makeBackgroundRunner } from "./backgroundRunner.ts";
+import { makeCommanderChat } from "./commanderChat.ts";
+import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
+import { makeStartCommanderTurn, makeReportToInbox } from "./commanderTurnPort.ts";
+import type { CommanderLifecycleHooks } from "./commanderStore.ts";
+import type { OutputJudge } from "./triggerEngine.ts";
+import { makeTriggerEngine } from "./triggerEngine.ts";
+import type { TriggerStore } from "./triggerStore.ts";
+import type { TriggerActivityEntry } from "./triggerRunner.ts";
+
+/** Maps one trigger outcome to a row for the Commander's activity log (spec section 9). */
+export function toCommanderActivityEntry(
+  entry: TriggerActivityEntry,
+): Omit<CommanderActivityEntry, "id" | "recordedAt"> {
+  const matched =
+    entry.resolution === "matched" ? true : entry.resolution === "failed" ? false : undefined;
+  return {
+    kind: "background-thread",
+    request: entry.triggerName,
+    backgroundThreadId: entry.threadId,
+    finishedAt: entry.finishedAt,
+    ...(matched === undefined ? {} : { matched }),
+    silentRetries: entry.silentRetries,
+    escalated: entry.escalated,
+    ...(entry.resolution === "errored"
+      ? { note: "The background thread ended with an error." }
+      : {}),
+  };
+}
+
+export interface CommanderAutomationInput {
+  readonly triggers: TriggerStore;
+  /** Appends to the Commander's activity log. The store is keyed by the Commander thread id. */
+  readonly activityLog: {
+    readonly appendActivity: (
+      commanderId: string,
+      entry: Omit<CommanderActivityEntry, "id" | "recordedAt">,
+    ) => Promise<unknown>;
+  };
+  /** Sends an orchestration command. Used for turns, chat posts, and thread commands. */
+  readonly dispatch: (command: OrchestrationCommand) => Promise<unknown>;
+  /** Judge for one Commander, built on that Commander's own model. */
+  readonly judgeFor: (commanderId: string) => OutputJudge;
+  readonly newId: () => string;
+  /** Current time as an ISO-8601 string. */
+  readonly now: () => string;
+}
+
+export interface CommanderAutomation {
+  /** Feed one orchestration event to the inbox and the trigger engine. */
+  readonly handleOrchestrationEvent: (event: OrchestrationEvent) => Promise<void>;
+  readonly hooks: CommanderLifecycleHooks;
+}
+
+export function makeCommanderAutomation(input: CommanderAutomationInput): CommanderAutomation {
+  const startTurn = makeStartCommanderTurn({
+    dispatch: input.dispatch,
+    newCommandId: input.newId,
+    now: input.now,
+  });
+
+  const inbox = makeCommanderInboxRunner({
+    startCommanderTurn: startTurn,
+    appendActivity: (commanderId, entry) => input.activityLog.appendActivity(commanderId, entry),
+  });
+
+  const background = makeBackgroundRunner({
+    store: input.triggers,
+    ports: {
+      createBackgroundThread: async () => {
+        throw new Error(
+          "Background threads are not available yet. They need the hidden-thread flag before a Commander can summon them.",
+        );
+      },
+      startTurn: async ({ threadId, text }) => {
+        await startTurn({ commanderId: threadId, messageId: input.newId(), text });
+      },
+      deleteThread: async (threadId) => {
+        await input.dispatch({
+          type: "thread.delete",
+          commandId: input.newId() as CommandId,
+          threadId: threadId as ThreadId,
+        } as OrchestrationCommand);
+      },
+      newThreadId: input.newId,
+    },
+  });
+
+  const chat = makeCommanderChat({
+    dispatch: input.dispatch,
+    newCommandId: input.newId,
+    newEventId: input.newId,
+    now: input.now,
+  });
+
+  const engine = makeTriggerEngine({
+    store: input.triggers,
+    background,
+    judgeOutput: (judgeInput) =>
+      input.judgeFor(judgeInput.commanderId)({ goal: judgeInput.goal, output: judgeInput.output }),
+    appendActivity: (entry: TriggerActivityEntry) =>
+      input.activityLog.appendActivity(entry.commanderId, toCommanderActivityEntry(entry)),
+    reportToInbox: makeReportToInbox(inbox, input.newId),
+    showInChat: chat.showInChat,
+    now: input.now,
+  });
+
+  return {
+    handleOrchestrationEvent: async (event) => {
+      // Inbox first, so a finished Commander turn releases the next queued message before triggers react.
+      inbox.handleOrchestrationEvent(event);
+      await engine.handleOrchestrationEvent(event);
+    },
+    hooks: engine.hooks,
+  };
+}
+
+/**
+ * Forks one fiber that feeds every domain event to the automation. Errors in
+ * one event are reported and skipped, so the fiber keeps running. The caller
+ * provides the event stream, normally `OrchestrationEngineService.streamDomainEvents`.
+ */
+export const startCommanderAutomation = (input: {
+  readonly automation: CommanderAutomation;
+  readonly events: Stream.Stream<OrchestrationEvent, never, never>;
+  readonly registerHooks: (hooks: Partial<CommanderLifecycleHooks>) => void;
+  readonly onError: (cause: unknown, event: OrchestrationEvent) => void;
+}): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    input.registerHooks(input.automation.hooks);
+    yield* Effect.forkScoped(
+      Stream.runForEach(input.events, (event) =>
+        Effect.promise(() =>
+          input.automation.handleOrchestrationEvent(event).catch((cause: unknown) => {
+            input.onError(cause, event);
+          }),
+        ),
+      ),
+    );
+  });

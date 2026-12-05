@@ -6,9 +6,8 @@
  * runner's `reportToInbox` port to the inbox runner without blocking the trigger
  * runner on the Commander's turn.
  *
- * Known effect: an inbox turn appears in the Commander's chat as a user-role
- * message, because the turn command only accepts user messages. Hiding those
- * turns is an open decision for the lead.
+ * Every turn started here is hidden: its prompt and reply stay out of the chat.
+ * That covers inbox turns and silent-retry follow-ups.
  *
  * @module commander/commanderTurnPort
  */
@@ -41,6 +40,8 @@ export function makeStartCommanderTurn(ports: CommanderTurnPorts) {
         role: "user",
         text: input.text,
         attachments: [],
+        // Commander-internal turn: its prompt and reply stay out of the chat.
+        hidden: true,
       },
       runtimeMode: DEFAULT_RUNTIME_MODE,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,

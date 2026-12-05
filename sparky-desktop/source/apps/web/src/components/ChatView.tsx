@@ -1438,8 +1438,27 @@ function ChatViewContent(props: ChatViewProps) {
   // Promotion is data-driven: the draft route keeps rendering while the
   // server thread (same pre-allocated ref) starts, so live state must not
   // depend on which route is mounted.
+  // Commander-internal turns (inbox messages, silent retries) are hidden from the
+  // chat. Their messages and their tool activity are removed here, so every
+  // chat view reads the visible thread only.
+  const visibleServerThread = useMemo(() => {
+    if (serverThread === null) return null;
+    const hiddenTurnIds = new Set<string>();
+    for (const message of serverThread.messages) {
+      if (message.hidden === true && message.turnId !== null) {
+        hiddenTurnIds.add(message.turnId);
+      }
+    }
+    return {
+      ...serverThread,
+      messages: serverThread.messages.filter((message) => message.hidden !== true),
+      activities: serverThread.activities.filter(
+        (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),
+      ),
+    };
+  }, [serverThread]);
   const isServerThread = serverThread !== null;
-  const activeThread = isServerThread ? serverThread : localDraftThread;
+  const activeThread = isServerThread ? visibleServerThread : localDraftThread;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
   const threadError = isServerThread
     ? (localServerError ?? serverThread?.session?.lastError ?? null)

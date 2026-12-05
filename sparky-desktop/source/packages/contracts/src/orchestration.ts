@@ -243,6 +243,8 @@ export const OrchestrationMessage = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   isSteered: Schema.optional(Schema.Boolean),
+  /** Set for Commander-internal turns (inbox, silent retries). Hidden from the chat. */
+  hidden: Schema.optional(Schema.Boolean),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -634,6 +636,8 @@ export const ThreadTurnStartCommand = Schema.Struct({
     role: Schema.Literal("user"),
     text: Schema.String,
     attachments: Schema.Array(ChatAttachment),
+    /** Commander-internal turn: its prompt and replies stay out of the chat. */
+    hidden: Schema.optional(Schema.Boolean),
   }),
   modelSelection: Schema.optional(ModelSelection),
   workspaceContext: Schema.optional(ProviderWorkspaceContext),
@@ -961,6 +965,7 @@ export const ThreadMessageSentPayload = Schema.Struct({
   role: OrchestrationMessageRole,
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
+  hidden: Schema.optional(Schema.Boolean),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,

@@ -15,13 +15,14 @@ const skills: ReadonlyArray<ProjectSkill> = [
 describe("buildClaudeSkillComposerItems", () => {
   it("creates slash menu items labeled with the leading slash", () => {
     const items = buildClaudeSkillComposerItems({ skills, reservedCommandNames: [] });
-    expect(items.map((item) => item.label)).toEqual(["/code-review", "/plan", "/acme:lint"]);
+    // "plan" is a built-in name, so it is reserved even with no provider list.
+    expect(items.map((item) => item.label)).toEqual(["/code-review", "/acme:lint"]);
     expect(items[0]).toMatchObject({
       type: "claude-skill",
       description: "Review the diff",
       skill: { name: "code-review", source: "personal" },
     });
-    expect(items[2]?.description).toBe("Run Claude skill");
+    expect(items[1]?.description).toBe("Run Claude skill");
   });
 
   it("drops a skill whose name matches a built-in or provider command", () => {
@@ -32,10 +33,36 @@ describe("buildClaudeSkillComposerItems", () => {
     expect(items.map((item) => item.skill.name)).toEqual(["code-review", "acme:lint"]);
   });
 
-  it("matches reserved names case-insensitively", () => {
+  it("reserves provider-sourced command names passed in reservedCommandNames", () => {
+    // "review-pr" is not a Sparky built-in, so only the provider list can reserve it.
     const items = buildClaudeSkillComposerItems({
-      skills: [{ name: "Plan", source: "project" }],
+      skills: [
+        { name: "review-pr", source: "personal", description: "Provider command clash" },
+        { name: "release-notes", source: "project" },
+      ],
+      reservedCommandNames: ["review-pr"],
+    });
+    expect(items.map((item) => item.skill.name)).toEqual(["release-notes"]);
+  });
+
+  it("matches reserved names exactly, because command names are case-sensitive", () => {
+    const items = buildClaudeSkillComposerItems({
+      skills: [
+        { name: "Plan", source: "project" },
+        { name: "plan", source: "project" },
+      ],
       reservedCommandNames: ["plan"],
+    });
+    expect(items.map((item) => item.skill.name)).toEqual(["Plan"]);
+  });
+
+  it("always reserves built-in names such as /compact, even without a provider list", () => {
+    const items = buildClaudeSkillComposerItems({
+      skills: [
+        { name: "compact", source: "personal" },
+        { name: "model", source: "personal" },
+      ],
+      reservedCommandNames: [],
     });
     expect(items).toEqual([]);
   });

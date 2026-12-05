@@ -90,7 +90,7 @@ import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
-import { listClaudeSkills } from "./workspace/ClaudeSkills.ts";
+import { listWorkspaceClaudeSkills } from "./workspace/ClaudeSkills.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -497,6 +497,7 @@ const makeWsRpcLayer = (
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+      const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const projectSetupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
       const repositoryIdentityResolver =
@@ -1802,7 +1803,7 @@ const makeWsRpcLayer = (
         [WS_METHODS.projectsListSkills]: (input) =>
           observeRpcEffect(
             WS_METHODS.projectsListSkills,
-            Effect.promise(() => listClaudeSkills(input.cwd)).pipe(
+            listWorkspaceClaudeSkills(workspacePaths, input.cwd).pipe(
               Effect.map((skills) => ({ skills })),
             ),
             { "rpc.aggregate": "workspace" },

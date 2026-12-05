@@ -243,7 +243,9 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
     entries,
     error: activeResult.error,
     isPending:
-      hasQuery && normalizedTarget.query !== debouncedTarget.query ? true : activeResult.isPending,
+      hasQuery && normalizedTarget.query !== debouncedTarget.query
+        ? true
+        : activeResult.isPending,
     refresh: activeResult.refresh,
   };
 }

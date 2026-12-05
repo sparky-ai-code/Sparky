@@ -1044,6 +1044,19 @@ function runSparky(input: {
   });
 }
 
+/**
+ * Runs `turn` once `previousTurn` has settled. Sparky writes each prompt to the
+ * single persistent child for a thread, so a second turn started while the first
+ * is still running would overwrite the child's pending turn and interleave the
+ * two result streams. Queueing keeps the turns ordered; the previous turn's
+ * outcome (success, failure, or interruption) never blocks the next one.
+ */
+export const runTurnAfter = <A, E, R>(
+  previousTurn: Fiber.Fiber<void> | undefined,
+  turn: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  previousTurn === undefined ? turn : Fiber.await(previousTurn).pipe(Effect.andThen(turn));
+
 function runPersistentSparky(input: {
   readonly binaryPath: string;
   readonly cwd: string;
@@ -1205,7 +1218,8 @@ function runPersistentSparky(input: {
             }
             const activeTurn = currentProcess.pending;
             if (!activeTurn) return;
-            const detail = currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
+            const detail =
+              currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
             activeTurn.decoder.failOpenTools(detail);
             activeTurn.fail?.(new Error(detail));
           });
@@ -1305,6 +1319,12 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
     };
     ensurePrewarmedProcess();
     const activeFibers = new Map<string, Fiber.Fiber<void>>();
+    // The latest turn per thread that has not finished yet. A turn that arrives
+    // while one is in flight waits on its fiber (see runTurnAfter).
+    const inFlightTurns = new Map<
+      string,
+      { readonly turnId: TurnId; readonly fiber: Fiber.Fiber<void> }
+    >();
     const cancelledTurnKeys = new Set<string>();
 
     const stamp = (threadId: ThreadId, turnId?: TurnId) => ({
@@ -1998,38 +2018,42 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           const interactionMode = input.interactionMode ?? "default";
           state.nextTurn += 1;
           const turnId = TurnId.make(`sparky-${state.nextTurn}-${NodeCrypto.randomUUID()}`);
-          const modelChanged = state.session.model !== undefined && state.session.model !== model;
-          if (modelChanged && contextWindowTokens === undefined) {
-            const {
-              contextWindowTokens: _previousContextWindowTokens,
-              contextWindowSource: _previousContextWindowSource,
-              ...sessionWithoutContextWindow
-            } = state.session;
-            state.session = {
-              ...sessionWithoutContextWindow,
-              status: "running",
-              activeTurnId: turnId,
-              model,
-              updatedAt: new Date().toISOString(),
-            };
-          } else {
-            state.session = {
-              ...state.session,
-              status: "running",
-              activeTurnId: turnId,
-              model,
-              ...(effectiveContextWindowTokens !== undefined
-                ? {
-                    contextWindowTokens: effectiveContextWindowTokens,
-                    contextWindowSource: isCodexOAuthModel(model)
-                      ? ("oauth" as const)
-                      : ("provider" as const),
-                  }
-                : {}),
-              updatedAt: new Date().toISOString(),
-            };
-          }
-          const fiber = yield* executeTurn(
+          const threadKey = String(input.threadId);
+          const previousTurn = inFlightTurns.get(threadKey);
+          const markTurnRunning = () => {
+            const modelChanged = state.session.model !== undefined && state.session.model !== model;
+            if (modelChanged && contextWindowTokens === undefined) {
+              const {
+                contextWindowTokens: _previousContextWindowTokens,
+                contextWindowSource: _previousContextWindowSource,
+                ...sessionWithoutContextWindow
+              } = state.session;
+              state.session = {
+                ...sessionWithoutContextWindow,
+                status: "running",
+                activeTurnId: turnId,
+                model,
+                updatedAt: new Date().toISOString(),
+              };
+            } else {
+              state.session = {
+                ...state.session,
+                status: "running",
+                activeTurnId: turnId,
+                model,
+                ...(effectiveContextWindowTokens !== undefined
+                  ? {
+                      contextWindowTokens: effectiveContextWindowTokens,
+                      contextWindowSource: isCodexOAuthModel(model)
+                        ? ("oauth" as const)
+                        : ("provider" as const),
+                    }
+                  : {}),
+                updatedAt: new Date().toISOString(),
+              };
+            }
+          };
+          const turnBody = executeTurn(
             state,
             turnId,
             prompt,
@@ -2039,7 +2063,27 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             contextWindow,
             effectiveContextWindowTokens,
             interactionMode,
-          ).pipe(Effect.forkIn(adapterScope));
+          );
+          // A turn that arrives while another is in flight is queued behind it
+          // instead of writing a second prompt into the same child. It claims
+          // activeTurnId only when it starts: the running turn's lifecycle checks
+          // compare against activeTurnId and would treat themselves as cancelled.
+          if (previousTurn === undefined) markTurnRunning();
+          const queuedTurn =
+            previousTurn === undefined
+              ? turnBody
+              : Effect.sync(markTurnRunning).pipe(Effect.andThen(turnBody));
+          const fiber = yield* runTurnAfter(previousTurn?.fiber, queuedTurn).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (inFlightTurns.get(threadKey)?.turnId === turnId) {
+                  inFlightTurns.delete(threadKey);
+                }
+              }),
+            ),
+            Effect.forkIn(adapterScope),
+          );
+          inFlightTurns.set(threadKey, { turnId, fiber });
           activeFibers.set(`${input.threadId}:${turnId}`, fiber);
           return { threadId: input.threadId, turnId };
         }),

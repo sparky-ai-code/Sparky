@@ -1,4 +1,6 @@
 import {
+  type ElevationApprovalRequest,
+  type ElevationStreamEvent,
   type EnvironmentId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -204,6 +206,24 @@ export function serverConfigStateChanges(environmentId: EnvironmentId) {
   );
 }
 
+/**
+ * Folds elevation stream events into the list of approvals awaiting an answer.
+ * Keyed by requestId, so a snapshot that overlaps live events stays correct.
+ */
+export function applyElevationStreamEvent(
+  pending: ReadonlyArray<ElevationApprovalRequest>,
+  event: ElevationStreamEvent,
+): ReadonlyArray<ElevationApprovalRequest> {
+  switch (event.type) {
+    case "requested":
+      return pending.some((request) => request.requestId === event.request.requestId)
+        ? pending
+        : [...pending, event.request];
+    case "resolved":
+      return pending.filter((request) => request.requestId !== event.requestId);
+  }
+}
+
 export function projectServerWelcome(
   current: Option.Option<ServerLifecycleWelcomePayload>,
   event: {
@@ -306,6 +326,24 @@ export function createServerEnvironmentAtoms<R, E>(
         stream.pipe(
           Stream.mapAccum(Option.none<ServerLifecycleWelcomePayload>, projectServerWelcome),
         ),
+    }),
+    elevationRequests: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:elevation-requests",
+      tag: WS_METHODS.subscribeElevationRequests,
+      transform: (stream) =>
+        stream.pipe(
+          Stream.mapAccum(
+            (): ReadonlyArray<ElevationApprovalRequest> => [],
+            (pending, event) => {
+              const next = applyElevationStreamEvent(pending, event);
+              return [next, [next]];
+            },
+          ),
+        ),
+    }),
+    respondElevationRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:respond-elevation-request",
+      tag: WS_METHODS.respondElevationRequest,
     }),
     refreshProviders: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-providers",

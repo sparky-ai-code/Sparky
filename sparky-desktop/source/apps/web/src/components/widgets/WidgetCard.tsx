@@ -9,7 +9,7 @@ export function WidgetStatusPill({ label = "Needs your input" }: { label?: strin
       <span className="relative flex size-4 items-center justify-center rounded-full border-[1.5px] border-amber-400/80">
         <span className="size-2 rounded-full bg-amber-400" />
       </span>
-      <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-[11px] text-amber-800 leading-4 dark:bg-amber-400/10 dark:text-amber-300">
+      <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-[12px] text-amber-800 leading-4 dark:bg-amber-400/10 dark:text-amber-300">
         {label}
       </span>
     </div>
@@ -74,7 +74,7 @@ export function WidgetCard({
     <section
       data-slot="widget-card"
       className={cn(
-        "w-full max-w-[500px] overflow-hidden rounded-xl border border-border bg-card text-card-foreground",
+        "w-full max-w-[500px] overflow-hidden rounded-[12px] border border-border bg-card text-card-foreground",
         className,
       )}
     >

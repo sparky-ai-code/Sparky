@@ -2192,7 +2192,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             });
           }
           const child = activeChildren.get(pending.childKey);
-          if (!child || !child.stdin.writable) {
+          if (!child || !child.stdin?.writable) {
             pendingUserInputs.delete(String(requestId));
             return yield* new ProviderAdapterRequestError({
               provider: PROVIDER,
@@ -2202,7 +2202,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           }
           yield* Effect.try({
             try: () => {
-              child.stdin.write(
+              child.stdin?.write(
                 `${JSON.stringify({ type: "user_input.respond", requestId: String(requestId), answers })}
 `,
                 "utf8",

@@ -1,5 +1,6 @@
 import type { useCommanderActions } from "../hooks/useCommanderActions";
 import { requestCommanderDelete } from "./commanderDeleteRequest";
+import { requestCommanderIcon } from "./commanderIconRequest";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 
 type CommanderActions = ReturnType<typeof useCommanderActions>;
@@ -8,6 +9,7 @@ type CommanderActions = ReturnType<typeof useCommanderActions>;
 export function commanderMenuItems(isCommander: boolean) {
   return isCommander
     ? [
+        { id: "commander-icon", label: "Change icon" },
         { id: "commander-uncommand", label: "Un-command" },
         { id: "commander-delete", label: "Delete Commander", destructive: true },
       ]
@@ -25,17 +27,18 @@ export async function handleCommanderMenuChoice(input: {
     requestCommanderDelete(threadId);
     return true;
   }
-  if (clicked !== "commander-promote" && clicked !== "commander-uncommand") return false;
+  if (clicked === "commander-promote" || clicked === "commander-icon") {
+    requestCommanderIcon({ threadId, mode: clicked === "commander-promote" ? "promote" : "change" });
+    return true;
+  }
+  if (clicked !== "commander-uncommand") return false;
 
-  const result =
-    clicked === "commander-promote"
-      ? await commanders.promote({ threadId, actor: "user" }).catch(() => null)
-      : await commanders.uncommand(threadId).catch(() => null);
+  const result = await commanders.uncommand(threadId).catch(() => null);
   if (!result || result._tag === "Failure") {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: clicked === "commander-promote" ? "Could not make a Commander" : "Could not un-command",
+        title: "Could not un-command",
         description: "Nothing changed. Try again.",
       }),
     );

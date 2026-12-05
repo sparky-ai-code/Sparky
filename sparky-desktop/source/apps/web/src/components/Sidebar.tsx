@@ -124,6 +124,7 @@ import { sameSplitChatThread, useSplitChatStore } from "../splitChatStore";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { useCommanderActions } from "../hooks/useCommanderActions";
 import { CommanderDeleteHost } from "./CommanderDeleteDialog";
+import { CommanderIconPickerHost } from "./CommanderIconPicker";
 import { CommanderIcon } from "./CommanderIcon";
 import { commanderMenuItems, handleCommanderMenuChoice } from "./commanderMenu";
 import { pinCommandersToTop } from "../lib/commanderSidebar";
@@ -4702,6 +4703,7 @@ export default function Sidebar() {
   return (
     <>
       <CommanderDeleteHost />
+      <CommanderIconPickerHost />
       {prewarmedSidebarThreadRefs.map((threadRef) => (
         <SidebarThreadDetailPrewarmer key={scopedThreadKey(threadRef)} threadRef={threadRef} />
       ))}

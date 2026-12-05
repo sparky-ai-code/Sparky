@@ -1,0 +1,130 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import type { OrchestrationCommand, OrchestrationEvent } from "@sparky/contracts";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+
+import { makeCommanderAutomation, toCommanderActivityEntry } from "./commanderAutomation.ts";
+import { createTriggerStore, type TriggerStore } from "./triggerStore.ts";
+import type { TriggerActivityEntry } from "./triggerRunner.ts";
+
+let dir: string;
+let store: TriggerStore;
+
+beforeEach(async () => {
+  dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "commander-automation-"));
+  store = createTriggerStore({ rootDir: dir });
+});
+
+afterEach(async () => {
+  await NodeFSP.rm(dir, { recursive: true, force: true });
+});
+
+const activityEntry = (overrides: Partial<TriggerActivityEntry>): TriggerActivityEntry => ({
+  commanderId: "cmd",
+  triggerId: "t1",
+  triggerName: "Weekly summary",
+  threadId: "bg-1",
+  finishedAt: "2026-12-05T10:00:00.000Z",
+  resolution: "matched",
+  silentRetries: 0,
+  escalated: false,
+  shownInChat: false,
+  ...overrides,
+});
+
+describe("toCommanderActivityEntry", () => {
+  it("maps a match", () => {
+    expect(toCommanderActivityEntry(activityEntry({}))).toEqual({
+      kind: "background-thread",
+      request: "Weekly summary",
+      backgroundThreadId: "bg-1",
+      finishedAt: "2026-12-05T10:00:00.000Z",
+      matched: true,
+      silentRetries: 0,
+      escalated: false,
+    });
+  });
+
+  it("maps an exhausted failure with its retry count", () => {
+    const mapped = toCommanderActivityEntry(
+      activityEntry({ resolution: "failed", silentRetries: 3, escalated: true }),
+    );
+    expect(mapped).toMatchObject({ matched: false, silentRetries: 3, escalated: true });
+  });
+
+  it("leaves matched unknown for an error and adds a note", () => {
+    const mapped = toCommanderActivityEntry(
+      activityEntry({ resolution: "errored", escalated: true }),
+    );
+    expect(mapped.matched).toBeUndefined();
+    expect(mapped.note).toContain("error");
+  });
+});
+
+describe("makeCommanderAutomation", () => {
+  it("runs a trigger end to end: judge says no, one retry, judge says yes, logged", async () => {
+    const verdicts = ['{"matches": false}', '{"matches": true}'];
+    const activity: Array<{ commanderId: string; entry: Record<string, unknown> }> = [];
+    const commands: OrchestrationCommand[] = [];
+    let counter = 0;
+
+    await store.create({
+      commanderId: "cmd",
+      name: "Weekly summary",
+      goal: "three bullets",
+      threadId: "bg-1",
+      displayMode: "failures",
+    });
+
+    const automation = makeCommanderAutomation({
+      triggers: store,
+      activityLog: {
+        appendActivity: async (commanderId, entry) => {
+          activity.push({ commanderId, entry: entry as unknown as Record<string, unknown> });
+        },
+      },
+      dispatch: async (command) => {
+        commands.push(command);
+      },
+      judgeFor: () => async () => ({ matchesGoal: verdicts.shift() === '{"matches": true}' }),
+      newId: () => `id-${++counter}`,
+      now: () => "2026-12-05T10:00:00.000Z",
+    });
+
+    const finished = (threadId: string, messageId: string) =>
+      ({
+        type: "thread.message-sent",
+        payload: { threadId, messageId, role: "assistant", text: "output", streaming: false, turnId: null },
+      }) as unknown as OrchestrationEvent;
+
+    await automation.handleOrchestrationEvent(finished("bg-1", "m1"));
+    // One silent follow-up was sent on the triggered thread.
+    expect(commands.filter((c) => c.type === "thread.turn.start")).toHaveLength(1);
+
+    await automation.handleOrchestrationEvent(finished("bg-1", "m2"));
+    // The trigger outcome is one background-thread row. The inbox report also writes status rows.
+    const triggerRows = activity.filter((a) => a.entry.kind === "background-thread");
+    expect(triggerRows).toHaveLength(1);
+    expect(triggerRows[0]?.commanderId).toBe("cmd");
+    expect(triggerRows[0]?.entry).toMatchObject({ matched: true, silentRetries: 1 });
+    // Finish the Commander turn so the inbox message completes and its timer clears.
+    await automation.handleOrchestrationEvent(finished("cmd", "reply-1"));
+    // Failures display mode: a match is not posted to chat.
+    expect(commands.some((c) => c.type === "thread.activity.append")).toBe(false);
+  });
+
+  it("exposes lifecycle hooks for un-command and background deletes", async () => {
+    const automation = makeCommanderAutomation({
+      triggers: store,
+      activityLog: { appendActivity: async () => undefined },
+      dispatch: async () => undefined,
+      judgeFor: () => async () => ({ matchesGoal: true }),
+      newId: () => "x",
+      now: () => "2026-12-05T10:00:00.000Z",
+    });
+    expect(automation.hooks.stopAutomation).toBeDefined();
+  });
+});

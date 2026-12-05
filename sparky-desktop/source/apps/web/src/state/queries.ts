@@ -8,6 +8,7 @@ import type {
   EnvironmentId,
   OrchestrationThread,
   ProjectEntry,
+  ProjectSkill,
   ThreadId,
   VcsListRefsResult,
   VcsRef,
@@ -242,11 +243,31 @@ export function useComposerPathSearch(target: ComposerPathSearchTarget) {
     entries,
     error: activeResult.error,
     isPending:
-      hasQuery && normalizedTarget.query !== debouncedTarget.query
-        ? true
-        : activeResult.isPending,
+      hasQuery && normalizedTarget.query !== debouncedTarget.query ? true : activeResult.isPending,
     refresh: activeResult.refresh,
   };
+}
+
+const EMPTY_CLAUDE_SKILLS: ReadonlyArray<ProjectSkill> = [];
+
+/**
+ * Claude Code skills for the `/` menu. The query only runs while the menu is
+ * open (`enabled`), so the composer never waits on skill discovery.
+ */
+export function useComposerClaudeSkills(target: {
+  readonly environmentId: EnvironmentId | null;
+  readonly cwd: string | null;
+  readonly enabled: boolean;
+}): ReadonlyArray<ProjectSkill> {
+  const result = useEnvironmentQuery(
+    target.enabled && target.environmentId !== null && target.cwd !== null
+      ? projectEnvironment.listSkills({
+          environmentId: target.environmentId,
+          input: { cwd: target.cwd },
+        })
+      : null,
+  );
+  return result.data?.skills ?? EMPTY_CLAUDE_SKILLS;
 }
 
 export function useCheckpointDiff(

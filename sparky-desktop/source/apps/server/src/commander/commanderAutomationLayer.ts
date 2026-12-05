@@ -108,8 +108,9 @@ export const commanderAutomationProgram = Effect.gen(function* () {
 
 /**
  * Starts Commander automation when the server layer is built. It needs the
- * same services as the orchestration reactors, plus the Commander store.
+ * same services as the orchestration reactors. The Commander store is merged
+ * upward, so the WebSocket layer can use CommanderStoreService.
  */
 export const CommanderAutomationLive = Layer.effectDiscard(commanderAutomationProgram).pipe(
-  Layer.provide(commanderStoreLayer),
+  Layer.provideMerge(commanderStoreLayer),
 );

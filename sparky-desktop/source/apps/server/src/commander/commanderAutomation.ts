@@ -29,7 +29,11 @@ import { makeCommanderChat } from "./commanderChat.ts";
 import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
 import { makeStartCommanderTurn, makeReportToInbox } from "./commanderTurnPort.ts";
 import type { CommanderLifecycleHooks } from "./commanderStore.ts";
-import type { OutputJudge } from "./triggerEngine.ts";
+/** Judge for one Commander. The Commander id is already bound by `judgeFor`. */
+export type CommanderJudge = (input: {
+  readonly goal: string;
+  readonly output: string;
+}) => Promise<{ readonly matchesGoal: boolean }>;
 import { makeTriggerEngine } from "./triggerEngine.ts";
 import type { TriggerStore } from "./triggerStore.ts";
 import type { TriggerActivityEntry } from "./triggerRunner.ts";
@@ -66,7 +70,7 @@ export interface CommanderAutomationInput {
   /** Sends an orchestration command. Used for turns, chat posts, and thread commands. */
   readonly dispatch: (command: OrchestrationCommand) => Promise<unknown>;
   /** Judge for one Commander, built on that Commander's own model. */
-  readonly judgeFor: (commanderId: string) => OutputJudge;
+  readonly judgeFor: (commanderId: string) => CommanderJudge;
   readonly newId: () => string;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;

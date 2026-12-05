@@ -59,13 +59,12 @@ export const layer = Layer.effect(
     addCommanderAutomationListener(schedules.listener);
     // Each turn of an active Commander reads its memory file first.
     registerCommanderTurnMemory(makeCommanderTurnMemoryReader(store));
-    // Resume schedules after a restart. Failures are logged and never block startup.
-    yield* Effect.promise(() =>
-      store
-        .list()
-        .then((records) => schedules.startActive(records.map((record) => record.threadId)))
-        .catch(() => undefined),
-    );
+    // Resume schedules after a restart in the background. Server readiness never
+    // waits on this, and a failure here must not stop the server from starting.
+    void store
+      .list()
+      .then((records) => schedules.startActive(records.map((record) => record.threadId)))
+      .catch(() => undefined);
     return store;
   }),
 );

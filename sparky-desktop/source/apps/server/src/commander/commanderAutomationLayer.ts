@@ -17,6 +17,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
 import type { ModelSelection } from "@sparky/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -119,6 +120,12 @@ export const commanderAutomationProgram = Effect.gen(function* () {
  * same services as the orchestration reactors. The Commander store is merged
  * upward, so the WebSocket layer can use CommanderStoreService.
  */
-export const CommanderAutomationLive = Layer.effectDiscard(commanderAutomationProgram).pipe(
-  Layer.provideMerge(commanderStoreLayer),
-);
+// A failure while starting automation is logged and never fails the server
+// layer, so the app still starts without Commander automation.
+export const CommanderAutomationLive = Layer.effectDiscard(
+  commanderAutomationProgram.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logError("Commander automation did not start", { cause: Cause.pretty(cause) }),
+    ),
+  ),
+).pipe(Layer.provideMerge(commanderStoreLayer));

@@ -7,7 +7,13 @@ import * as Layer from "effect/Layer";
 import { CommanderError } from "@sparky/contracts";
 
 import * as ServerConfig from "../config.ts";
-import { type CommanderStore, createCommanderStore } from "./commanderStore.ts";
+import {
+  addCommanderAutomationListener,
+  type CommanderStore,
+  createCommanderStore,
+} from "./commanderStore.ts";
+import { makeCommanderTurnMemoryReader, registerCommanderTurnMemory } from "./commanderTurnMemory.ts";
+import { createMemoryScheduleManager, systemTimers } from "./memoryScheduleManager.ts";
 
 export class CommanderStoreService extends Context.Service<
   CommanderStoreService,
@@ -36,6 +42,30 @@ export const layer = Layer.effect(
   CommanderStoreService,
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
-    return createCommanderStore({ rootDir: NodePath.join(config.stateDir, "commanders") });
+    const rootDir = NodePath.join(config.stateDir, "commanders");
+    const store = createCommanderStore({ rootDir });
+
+    // Memory schedules: one 05:00 run per Commander, tied to promote, un-command, and delete.
+    const schedules = createMemoryScheduleManager({
+      rootDir,
+      reorganize: (threadId) => store.reorganizeMemory(threadId),
+      now: () => new Date(),
+      timers: systemTimers,
+      onProblem: (threadId, problem) =>
+        Effect.runFork(
+          Effect.logWarning(`Commander memory schedule (${threadId}): ${problem.message}`),
+        ),
+    });
+    addCommanderAutomationListener(schedules.listener);
+    // Each turn of an active Commander reads its memory file first.
+    registerCommanderTurnMemory(makeCommanderTurnMemoryReader(store));
+    // Resume schedules after a restart. Failures are logged and never block startup.
+    yield* Effect.promise(() =>
+      store
+        .list()
+        .then((records) => schedules.startActive(records.map((record) => record.threadId)))
+        .catch(() => undefined),
+    );
+    return store;
   }),
 );

@@ -13,6 +13,8 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import { ElevationToolkitHandlersLive } from "./toolkits/elevationHandlers.ts";
+import { ElevationToolkit } from "./toolkits/elevationTools.ts";
 import { ComputerUseToolkitHandlersLive } from "./toolkits/computerUseHandlers.ts";
 import { ComputerUseToolkit } from "./toolkits/computerUseTools.ts";
 import { ExternalMcpToolkitHandlersLive } from "./toolkits/externalMcpHandlers.ts";
@@ -228,6 +230,10 @@ const ComputerUseToolkitRegistrationLive = McpServer.toolkit(ComputerUseToolkit)
   Layer.provide(ComputerUseToolkitHandlersLive),
 );
 
+const ElevationToolkitRegistrationLive = McpServer.toolkit(ElevationToolkit).pipe(
+  Layer.provide(ElevationToolkitHandlersLive),
+);
+
 const HtmlRenderToolkitRegistrationLive =McpServer.toolkit(HtmlRenderToolkit).pipe(
   Layer.provide(HtmlRenderToolkitHandlersLive),
 );
@@ -240,6 +246,7 @@ const ToolkitRegistrationLive = Layer.mergeAll(
   HtmlRenderToolkitRegistrationLive,
   ExternalMcpToolkitRegistrationLive,
   ComputerUseToolkitRegistrationLive,
+  ElevationToolkitRegistrationLive,
   PluginToolkitRegistrationLive,
 );
 

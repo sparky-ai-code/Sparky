@@ -116,6 +116,11 @@ import {
   PreviewAutomationStreamEvent,
 } from "./previewAutomation.ts";
 import {
+  ElevationRequestNotFoundError,
+  ElevationRespondInput,
+  ElevationStreamEvent,
+} from "./elevation.ts";
+import {
   ServerConfigStreamEvent,
   ServerConfig,
   ServerProviderUpdateError,
@@ -255,6 +260,8 @@ export const WS_METHODS = {
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
+  subscribeElevationRequests: "elevation.subscribeRequests",
+  respondElevationRequest: "elevation.respond",
 } as const;
 
 export const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -746,6 +753,18 @@ export const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess,
   stream: true,
 });
 
+export const WsSubscribeElevationRequestsRpc = Rpc.make(WS_METHODS.subscribeElevationRequests, {
+  payload: Schema.Struct({}),
+  success: ElevationStreamEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+export const WsRespondElevationRequestRpc = Rpc.make(WS_METHODS.respondElevationRequest, {
+  payload: ElevationRespondInput,
+  error: Schema.Union([ElevationRequestNotFoundError, EnvironmentAuthorizationError]),
+});
+
 export const WsRpcGroup = RpcGroup.make(
   WsServerProbeRpc,
   WsServerGetConfigRpc,
@@ -815,6 +834,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
+  WsSubscribeElevationRequestsRpc,
+  WsRespondElevationRequestRpc,
   WsOrchestrationDispatchCommandRpc,
   WsOrchestrationGetTurnDiffRpc,
   WsOrchestrationGetFullThreadDiffRpc,

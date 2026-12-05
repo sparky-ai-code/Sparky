@@ -16,6 +16,7 @@ import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { OnboardingGate } from "../components/OnboardingGate";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
+import { ElevationApprovalDialog } from "../components/elevation/ElevationApprovalDialog";
 import { Button } from "../components/ui/button";
 import {
   AnchoredToastProvider,
@@ -118,6 +119,7 @@ function RootRouteView() {
         <DocumentTitleSync />
         {primaryEnvironmentAuthenticated ? <AuthenticatedTracingBootstrap /> : null}
         <SshPasswordPromptDialog />
+        {primaryEnvironmentAuthenticated ? <ElevationApprovalDialog /> : null}
         <HostedStaticEnvironmentBootstrap />
         {primaryEnvironmentAuthenticated ? <EventRouter /> : null}
         {appShell}

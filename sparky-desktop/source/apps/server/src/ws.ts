@@ -85,6 +85,7 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
+import * as ElevationApprovalBroker from "./elevation/ElevationApprovalBroker.ts";
 import { listExternalMcpTools } from "./mcp/ExternalMcp.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -421,6 +422,8 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.previewAutomationConnect, AuthOrchestrationOperateScope],
   [WS_METHODS.previewAutomationRespond, AuthOrchestrationOperateScope],
   [WS_METHODS.previewAutomationFocusHost, AuthOrchestrationOperateScope],
+  [WS_METHODS.subscribeElevationRequests, AuthOrchestrationReadScope],
+  [WS_METHODS.respondElevationRequest, AuthOrchestrationOperateScope],
   [WS_METHODS.subscribePreviewEvents, AuthOrchestrationReadScope],
   [WS_METHODS.subscribeDiscoveredLocalServers, AuthOrchestrationReadScope],
   [WS_METHODS.subscribeServerConfig, AuthOrchestrationReadScope],
@@ -471,6 +474,7 @@ function toAuthAccessStreamEvent(
 const makeWsRpcLayer = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   previewAutomationBroker: PreviewAutomationBroker.PreviewAutomationBroker["Service"],
+  elevationApprovalBroker: ElevationApprovalBroker.ElevationApprovalBroker["Service"],
 ) =>
   WsRpcGroup.toLayer(
     Effect.gen(function* () {
@@ -2124,6 +2128,18 @@ const makeWsRpcLayer = (
             previewAutomationBroker.focusHost(input),
             { "rpc.aggregate": "preview-automation" },
           ),
+        [WS_METHODS.subscribeElevationRequests]: (_input) =>
+          observeRpcStreamEffect(
+            WS_METHODS.subscribeElevationRequests,
+            elevationApprovalBroker.subscribe,
+            { "rpc.aggregate": "elevation" },
+          ),
+        [WS_METHODS.respondElevationRequest]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.respondElevationRequest,
+            elevationApprovalBroker.respond(input),
+            { "rpc.aggregate": "elevation" },
+          ),
         [WS_METHODS.subscribePreviewEvents]: (_input) =>
           observeRpcStream(WS_METHODS.subscribePreviewEvents, previewManager.events, {
             "rpc.aggregate": "preview",
@@ -2255,6 +2271,7 @@ const makeWsRpcLayer = (
 export const websocketRpcRouteLayer = Layer.unwrap(
   Effect.gen(function* () {
     const previewAutomationBroker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+    const elevationApprovalBroker = yield* ElevationApprovalBroker.ElevationApprovalBroker;
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -2275,7 +2292,7 @@ export const websocketRpcRouteLayer = Layer.unwrap(
           disableTracing: true,
         }).pipe(
           Effect.provide(
-            makeWsRpcLayer(session, previewAutomationBroker).pipe(
+            makeWsRpcLayer(session, previewAutomationBroker, elevationApprovalBroker).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provideMerge(ServerConfig.layer(config)),

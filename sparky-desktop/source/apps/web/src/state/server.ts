@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   type EditorId,
+  type ElevationApprovalRequest,
   type ServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleWelcomePayload,
@@ -66,6 +67,21 @@ export const primaryServerConfigAtom = Atom.make(
 export const primaryServerConfigEventAtom = Atom.make(
   (get): ServerConfigStreamEvent | null => get(primaryServerStateAtom).latestEvent,
 ).pipe(Atom.withLabel("web-primary-server-config-event"));
+
+const EMPTY_ELEVATION_REQUESTS: ReadonlyArray<ElevationApprovalRequest> = [];
+
+/** Administrator-permission requests waiting for the user, on the primary environment. */
+export const primaryElevationRequestsAtom = Atom.make((get): ReadonlyArray<ElevationApprovalRequest> => {
+  const environmentId = get(primaryEnvironmentIdAtom);
+  if (environmentId === null) {
+    return EMPTY_ELEVATION_REQUESTS;
+  }
+  const target = { environmentId, input: {} };
+  return Option.getOrElse(
+    AsyncResult.value(get(serverEnvironment.elevationRequests(target))),
+    () => EMPTY_ELEVATION_REQUESTS,
+  );
+}).pipe(Atom.withLabel("web-primary-elevation-requests"));
 
 export const primaryServerWelcomeAtom = Atom.make(
   (get): ServerLifecycleWelcomePayload | null => get(primaryServerStateAtom).welcome,

@@ -1,5 +1,6 @@
 import {
   type ProjectEntry,
+  type ProjectSkill,
   type ProviderDriverKind,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
@@ -54,6 +55,13 @@ export type ComposerCommandItem =
       skill: ServerProviderSkill;
       label: string;
       description: string;
+    }
+  | {
+      id: string;
+      type: "claude-skill";
+      skill: ProjectSkill;
+      label: string;
+      description: string;
     };
 
 type ComposerCommandGroup = {
@@ -78,6 +86,12 @@ const PATH_PLAN_MODE_ITEM: Extract<ComposerCommandItem, { type: "slash-command" 
   command: "plan",
   label: "Plan mode",
   description: "Switch this chat to planning",
+};
+
+const CLAUDE_SKILL_SOURCE_LABEL: Record<ProjectSkill["source"], string> = {
+  personal: "Personal",
+  project: "Project",
+  plugin: "Plugin",
 };
 
 function SkillGlyph(props: { className?: string }) {
@@ -113,6 +127,7 @@ function groupCommandItems(
 
   const builtInItems = items.filter((item) => item.type === "slash-command");
   const providerItems = items.filter((item) => item.type === "provider-slash-command");
+  const claudeSkillItems = items.filter((item) => item.type === "claude-skill");
 
   const groups: ComposerCommandGroup[] = [];
   if (builtInItems.length > 0) {
@@ -120,6 +135,9 @@ function groupCommandItems(
   }
   if (providerItems.length > 0) {
     groups.push({ id: "provider", label: "Provider", items: providerItems });
+  }
+  if (claudeSkillItems.length > 0) {
+    groups.push({ id: "claude-skills", label: "Skills", items: claudeSkillItems });
   }
   return groups;
 }
@@ -395,7 +413,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   compactPath?: boolean;
 }) {
   const skillSourceLabel =
-    props.item.type === "skill" ? formatProviderSkillInstallSource(props.item.skill) : null;
+    props.item.type === "skill"
+      ? formatProviderSkillInstallSource(props.item.skill)
+      : props.item.type === "claude-skill"
+        ? CLAUDE_SKILL_SOURCE_LABEL[props.item.skill.source]
+        : null;
 
   return (
     <CommandItem
@@ -432,7 +454,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           <SkillGlyph className="size-3.5" />
         </span>
       ) : null}
-      {props.item.type === "skill" ? (
+      {props.item.type === "skill" || props.item.type === "claude-skill" ? (
         <span className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground/80">
           <SkillGlyph className="size-3.5" />
         </span>

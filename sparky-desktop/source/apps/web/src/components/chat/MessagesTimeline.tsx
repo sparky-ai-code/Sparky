@@ -972,7 +972,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <span>Steered</span>
         </div>
       ) : null}
-      <div className="relative max-w-[80%] rounded-2xl border border-border bg-secondary p-3">
+      <div className="relative max-w-[80%] rounded-2xl border border-border bg-secondary px-3.5 py-3 shadow-(--surface-highlight)">
         {agentAttribution ? (
           <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
             <MessagesSquareIcon className="size-3.5" aria-hidden="true" />
@@ -1148,11 +1148,7 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
           </div>
         ) : null}
         {row.visualReplyEntries?.map((entry) => (
-          <HtmlRenderCard
-            key={entry.id}
-            toolData={entry.toolData}
-            appearance={ctx.resolvedTheme}
-          />
+          <HtmlRenderCard key={entry.id} toolData={entry.toolData} appearance={ctx.resolvedTheme} />
         ))}
       </div>
     </>

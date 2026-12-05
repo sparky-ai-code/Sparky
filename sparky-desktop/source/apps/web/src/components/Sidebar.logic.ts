@@ -459,14 +459,14 @@ export function resolveThreadRowClassName(input: {
   if (input.isSelected && input.isActive) {
     return cn(
       baseClassName,
-      "!bg-white/[0.1] text-foreground font-medium hover:!bg-white/[0.14] hover:text-foreground dark:!bg-white/[0.1] dark:hover:!bg-white/[0.14]",
+      "!bg-black/[0.08] text-foreground font-medium hover:!bg-black/[0.11] hover:text-foreground dark:!bg-white/[0.1] dark:hover:!bg-white/[0.14]",
     );
   }
 
   if (input.isSelected) {
     return cn(
       baseClassName,
-      "!bg-white/[0.07] text-foreground hover:!bg-white/[0.11] hover:text-foreground dark:!bg-white/[0.07] dark:hover:!bg-white/[0.11]",
+      "!bg-black/[0.05] text-foreground hover:!bg-black/[0.08] hover:text-foreground dark:!bg-white/[0.07] dark:hover:!bg-white/[0.11]",
     );
   }
 

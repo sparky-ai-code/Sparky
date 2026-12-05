@@ -68,6 +68,38 @@ export function registerCommanderLifecycleHooks(hooks: Partial<CommanderLifecycl
   registeredHooks = { ...registeredHooks, ...hooks };
 }
 
+/**
+ * Additional automation listeners. Unlike `registerCommanderLifecycleHooks`, these
+ * add up rather than replace, so the memory scheduler and the trigger engine can
+ * both stop on un-command. Failures inside a listener are isolated and do not
+ * fail the store operation.
+ */
+export type CommanderAutomationListener = {
+  readonly startAutomation?: (threadId: string) => Promise<void> | void;
+  readonly stopAutomation?: (threadId: string) => Promise<void> | void;
+  /** Remove any automation state kept for the Commander (for example, its schedule). */
+  readonly deleteAutomationState?: (threadId: string) => Promise<void> | void;
+};
+
+const automationListeners: CommanderAutomationListener[] = [];
+
+export function addCommanderAutomationListener(listener: CommanderAutomationListener): void {
+  automationListeners.push(listener);
+}
+
+async function notifyAutomationListeners(
+  kind: keyof CommanderAutomationListener,
+  threadId: string,
+): Promise<void> {
+  for (const listener of automationListeners) {
+    try {
+      await listener[kind]?.(threadId);
+    } catch {
+      // Isolated: one listener failing must not block the others or the store operation.
+    }
+  }
+}
+
 export type CommanderStore = ReturnType<typeof createCommanderStore>;
 
 /**
@@ -194,6 +226,7 @@ export function createCommanderStore(input: {
       index.commanders[request.threadId] = entry;
       await writeIndex(index);
       await ensureMemoryFile(folder);
+      await notifyAutomationListeners("startAutomation", request.threadId);
       return toRecord(entry);
     });
 
@@ -219,6 +252,7 @@ export function createCommanderStore(input: {
       const entry = index.commanders[threadId];
       if (!entry || !entry.active) throw notFound("uncommand", threadId);
       await hooksNow().stopAutomation(threadId);
+      await notifyAutomationListeners("stopAutomation", threadId);
       entry.active = false;
       await writeIndex(index);
       return toRecord(entry);
@@ -237,6 +271,8 @@ export function createCommanderStore(input: {
       if (!entry && !(await pathExists(folder))) throw notFound("delete", request.threadId);
 
       await hooksNow().stopAutomation(request.threadId);
+      await notifyAutomationListeners("stopAutomation", request.threadId);
+      await notifyAutomationListeners("deleteAutomationState", request.threadId);
 
       const backgroundThreadsDeleted: string[] = [];
       const backgroundThreadsFailed: string[] = [];

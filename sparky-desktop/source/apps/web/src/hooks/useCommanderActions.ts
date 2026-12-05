@@ -35,11 +35,21 @@ export function useCommanderActions() {
     () => new Set(commanders.filter((commander) => commander.active).map((c) => c.threadId)),
     [commanders],
   );
+  const commanderIcons = useMemo(
+    () =>
+      new Map(
+        commanders
+          .filter((commander) => commander.active)
+          .map((commander) => [commander.threadId, commander.icon] as const),
+      ),
+    [commanders],
+  );
 
   return {
     environmentId,
     commanders,
     commanderThreadIds,
+    commanderIcons,
     refresh: () => listQuery.refresh(),
     promote: (input: CommanderPromoteInput) =>
       environmentId === null

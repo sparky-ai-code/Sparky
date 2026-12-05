@@ -122,6 +122,11 @@ import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { sameSplitChatThread, useSplitChatStore } from "../splitChatStore";
 
 import { useThreadActions } from "../hooks/useThreadActions";
+import { useCommanderActions } from "../hooks/useCommanderActions";
+import { CommanderDeleteHost } from "./CommanderDeleteDialog";
+import { CommanderIcon } from "./CommanderIcon";
+import { commanderMenuItems, handleCommanderMenuChoice } from "./commanderMenu";
+import { pinCommandersToTop } from "../lib/commanderSidebar";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { threadEnvironment, useEnvironmentThread } from "../state/threads";
@@ -550,6 +555,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const runDurationLabel = formatThreadRunDuration(thread);
   const modelProvider = getModelProviderPresentation({ slug: thread.modelSelection.model });
   const ModelProviderIcon = modelProvider?.Icon ?? null;
+  const commanderIcon = useCommanderActions().commanderIcons.get(thread.id) ?? null;
   const pr = resolveThreadPr(thread.branch, gitStatus.data);
   const prStatus = prStatusIndicator(pr, gitStatus.data?.sourceControlProvider);
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds);
@@ -941,7 +947,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             </span>
           ) : null}
           <div className="flex shrink-0 flex-col items-center gap-0.5">
-            {ModelProviderIcon ? (
+            {commanderIcon ? (
+              <span
+                className="inline-flex size-6 items-center justify-center text-muted-foreground/75"
+                role="img"
+                aria-label="Commander"
+              >
+                <CommanderIcon icon={commanderIcon} />
+              </span>
+            ) : ModelProviderIcon ? (
               <span
                 className="inline-flex size-6 items-center justify-center text-muted-foreground/75"
                 role="img"
@@ -2292,6 +2306,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     updateSettings,
   ]);
 
+  const commanders = useCommanderActions();
   const handleThreadContextMenu = useCallback(
     async (threadRef: ScopedThreadRef, position: { x: number; y: number }) => {
       const api = readLocalApi();
@@ -2310,11 +2325,13 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
         position,
       );
 
+      if (await handleCommanderMenuChoice({ clicked, threadId: thread.id, commanders })) return;
       if (clicked === "rename") {
         startThreadRename(threadKey, thread.title);
         return;
@@ -3128,14 +3145,18 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
   const renamingInputRef = useRef<HTMLInputElement | null>(null);
   const confirmArchiveButtonRefs = useRef(new Map<string, HTMLButtonElement>());
 
+  const commanders = useCommanderActions();
   const visibleThreads = useMemo(
     () =>
-      sortThreadsWithPinned(
-        threads.filter((thread) => thread.archivedAt === null),
-        threadSortOrder,
-        pinnedThreadKeys,
+      pinCommandersToTop(
+        sortThreadsWithPinned(
+          threads.filter((thread) => thread.archivedAt === null),
+          threadSortOrder,
+          pinnedThreadKeys,
+        ),
+        commanders.commanderThreadIds,
       ),
-    [pinnedThreadKeys, threadSortOrder, threads],
+    [commanders.commanderThreadIds, pinnedThreadKeys, threadSortOrder, threads],
   );
   const lastVisitedAtByThreadKey = useMemo(
     () =>
@@ -3373,10 +3394,12 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
           { id: "rename", label: "Rename thread" },
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
         position,
       );
+      if (await handleCommanderMenuChoice({ clicked, threadId: thread.id, commanders })) return;
       if (clicked === "rename") {
         startThreadRename(threadKey, thread.title);
         return;
@@ -4292,9 +4315,10 @@ export default function Sidebar() {
     animatedThreadListsRef.current.add(node);
   }, []);
 
+  const commanders = useCommanderActions();
   const visibleThreads = useMemo(
-    () => projectThreads.filter((thread) => thread.archivedAt === null),
-    [projectThreads],
+    () => pinCommandersToTop(projectThreads.filter((thread) => thread.archivedAt === null), commanders.commanderThreadIds),
+    [commanders.commanderThreadIds, projectThreads],
   );
   const visibleChatThreads = useMemo(
     () => chatThreads.filter((thread) => thread.archivedAt === null),
@@ -4677,6 +4701,7 @@ export default function Sidebar() {
 
   return (
     <>
+      <CommanderDeleteHost />
       {prewarmedSidebarThreadRefs.map((threadRef) => (
         <SidebarThreadDetailPrewarmer key={scopedThreadKey(threadRef)} threadRef={threadRef} />
       ))}

@@ -32,6 +32,15 @@ Commanders are for **public users**. The feature must be production-ready and mu
 - Requests from a background thread that do **not** need the user are handled by the Commander, with no UI change.
 - Requests that need the user (see section 5) are shown to the user directly.
 
+## 3a. Commander inbox
+
+- Each Commander has an **inbox**. Any agent that wants to reply to the Commander or send it a message sends it to the inbox, not directly to the Commander's turn.
+- Messages are processed **in arrival order (first in, first out)**.
+- The Commander handles **one message at a time**. It finishes the current message before it starts the next one.
+- A message arriving while the Commander is busy is **queued, not interrupting**. The current message is never cut off to make room for a newer one.
+- Queued messages are visible in the activity log with their status (queued, handling, done).
+- The inbox is the only way agents reach a Commander. This keeps a busy background fleet from flooding the Commander.
+
 ## 4. Autonomy
 
 The Commander acts on its own for:

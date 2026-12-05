@@ -74,6 +74,14 @@ export interface TriggerRunnerPorts {
   }) => Promise<void>;
   /** Appends a row to the activity log. */
   readonly appendActivity: (entry: TriggerActivityEntry) => Promise<void>;
+  /**
+   * Sends a trigger outcome to the Commander's inbox (spec section 3a). Every
+   * terminal outcome goes here, so the Commander can handle it in FIFO order.
+   */
+  readonly reportToInbox: (input: {
+    readonly commanderId: string;
+    readonly message: string;
+  }) => Promise<void>;
   /** Shows a result in the user's chat. */
   readonly showInChat: (input: {
     readonly commanderId: string;
@@ -144,6 +152,16 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       escalated: decision.kind === "escalate",
       shownInChat,
     });
+    await ports.reportToInbox({
+      commanderId: trigger.commanderId,
+      message: describeOutcome({
+        triggerName: trigger.name,
+        threadId: event.threadId,
+        resolution,
+        silentRetries: state.retriesUsed,
+        output: event.output,
+      }),
+    });
     if (shownInChat) {
       await ports.showInChat({
         commanderId: trigger.commanderId,
@@ -190,6 +208,27 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       }
     },
   };
+}
+
+const MAX_REPORT_OUTPUT_CHARS = 2_000;
+
+/** Inbox text for one terminal outcome. The output is capped so one report cannot flood the Commander. */
+export function describeOutcome(input: {
+  readonly triggerName: string;
+  readonly threadId: string;
+  readonly resolution: TriggerResolution;
+  readonly silentRetries: number;
+  readonly output: string;
+}): string {
+  const output =
+    input.output.length > MAX_REPORT_OUTPUT_CHARS
+      ? `${input.output.slice(0, MAX_REPORT_OUTPUT_CHARS)}... (truncated)`
+      : input.output;
+  const retries = `${input.silentRetries} silent ${input.silentRetries === 1 ? "retry" : "retries"}`;
+  return [
+    `Trigger "${input.triggerName}" finished on thread ${input.threadId}: ${input.resolution} after ${retries}.`,
+    output,
+  ].join("\n");
 }
 
 function describeFailure(cause: unknown): string {

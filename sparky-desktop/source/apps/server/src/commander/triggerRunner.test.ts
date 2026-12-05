@@ -40,6 +40,7 @@ function harness(options: {
   const activity: TriggerActivityEntry[] = [];
   const chat: Array<{ resolution: string; output: string }> = [];
   const followUps: number[] = [];
+  const inbox: string[] = [];
   const verdicts = [...(options.matches ?? [])];
   const trigger: Trigger = { ...baseTrigger, ...options.trigger };
 
@@ -55,12 +56,15 @@ function harness(options: {
     appendActivity: async (entry) => {
       activity.push(entry);
     },
+    reportToInbox: async ({ message }) => {
+      inbox.push(message);
+    },
     showInChat: async ({ resolution, output }) => {
       chat.push({ resolution, output });
     },
     now: () => "2026-12-05T10:00:00.000Z",
   };
-  return { runner: makeTriggerRunner(ports), activity, chat, followUps };
+  return { runner: makeTriggerRunner(ports), activity, chat, followUps, inbox };
 }
 
 describe("decideAfterFinish", () => {
@@ -115,7 +119,7 @@ describe("shouldShowInChat", () => {
 
 describe("makeTriggerRunner", () => {
   it("logs a match silently in show-nothing mode", async () => {
-    const { runner, activity, chat, followUps } = harness({
+    const { runner, activity, chat, followUps, inbox } = harness({
       trigger: { displayMode: "none" },
       matches: [true],
     });
@@ -129,6 +133,8 @@ describe("makeTriggerRunner", () => {
       escalated: false,
       shownInChat: false,
     });
+    // Every terminal outcome reaches the Commander's inbox, even when chat stays silent.
+    expect(inbox).toHaveLength(1);
   });
 
   it("retries silently and records the retry count when a later attempt matches", async () => {

@@ -13,12 +13,16 @@
  *
  * @module commander/commanderAutomation
  */
-import type {
-  CommandId,
-  ThreadId,
-  CommanderActivityEntry,
-  OrchestrationCommand,
-  OrchestrationEvent,
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  type CommandId,
+  type ThreadId,
+  type CommanderActivityEntry,
+  type ModelSelection,
+  type OrchestrationCommand,
+  type OrchestrationEvent,
+  type ProjectId,
+  type RuntimeMode,
 } from "@sparky/contracts";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
@@ -71,6 +75,12 @@ export interface CommanderAutomationInput {
   readonly dispatch: (command: OrchestrationCommand) => Promise<unknown>;
   /** Judge for one Commander, built on that Commander's own model. */
   readonly judgeFor: (commanderId: string) => CommanderJudge;
+  /** The Commander thread's project, model, and runtime mode. Background threads inherit them. */
+  readonly commanderThread: (commanderId: string) => Promise<{
+    readonly projectId: string;
+    readonly modelSelection: ModelSelection;
+    readonly runtimeMode: RuntimeMode;
+  }>;
   readonly newId: () => string;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
@@ -97,10 +107,23 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
   const background = makeBackgroundRunner({
     store: input.triggers,
     ports: {
-      createBackgroundThread: async () => {
-        throw new Error(
-          "Background threads are not available yet. They need the hidden-thread flag before a Commander can summon them.",
-        );
+      createBackgroundThread: async ({ threadId, commanderId, title }) => {
+        const parent = await input.commanderThread(commanderId);
+        await input.dispatch({
+          type: "thread.create",
+          commandId: input.newId() as CommandId,
+          threadId: threadId as ThreadId,
+          projectId: parent.projectId as ProjectId,
+          title,
+          modelSelection: parent.modelSelection,
+          runtimeMode: parent.runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          branch: null,
+          worktreePath: null,
+          createdAt: input.now(),
+          // Background thread: kept out of the thread lists, so it never shows in the sidebar.
+          hidden: true,
+        } as OrchestrationCommand);
       },
       startTurn: async ({ threadId, text }) => {
         await startTurn({ commanderId: threadId, messageId: input.newId(), text });

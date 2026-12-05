@@ -47,7 +47,8 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           pending_approval_count,
           pending_user_input_count,
           has_actionable_proposed_plan,
-          deleted_at
+          deleted_at,
+          hidden
         )
         VALUES (
           ${row.threadId},
@@ -66,7 +67,8 @@ const makeProjectionThreadRepository = Effect.gen(function* () {
           ${row.pendingApprovalCount},
           ${row.pendingUserInputCount},
           ${row.hasActionableProposedPlan},
-          ${row.deletedAt}
+          ${row.deletedAt},
+          ${row.hidden === true ? 1 : 0}
         )
         ON CONFLICT (thread_id)
         DO UPDATE SET

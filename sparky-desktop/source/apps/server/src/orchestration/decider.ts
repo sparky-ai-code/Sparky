@@ -257,6 +257,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           interactionMode: command.interactionMode,
           branch: command.branch,
           worktreePath: command.worktreePath,
+          ...(command.hidden === true ? { hidden: true } : {}),
           createdAt: command.createdAt,
           updatedAt: command.createdAt,
         },

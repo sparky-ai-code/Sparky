@@ -126,3 +126,56 @@ it.effect("a visible turn carries no hidden flag", () =>
     expect(userMessage?.payload).not.toHaveProperty("hidden");
   }),
 );
+
+// Thread-level probe: a hidden background thread keeps its identity, and a
+// visible thread is unchanged. The thread lists exclude hidden threads in the
+// snapshot query (not run here; see the commit message).
+it.effect("a hidden thread create keeps the thread identity and marks the thread hidden", () =>
+  Effect.gen(function* () {
+    const readModel = yield* seed;
+    const backgroundThreadId = ThreadId.make("thread-background-probe");
+    const result = yield* decideOrchestrationCommand({
+      command: {
+        type: "thread.create",
+        commandId: CommandId.make("cmd-background-create"),
+        threadId: backgroundThreadId,
+        projectId: ProjectId.make("project-hidden-probe"),
+        title: "Background probe",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" },
+        runtimeMode: "approval-required",
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        branch: null,
+        worktreePath: null,
+        createdAt: now,
+        hidden: true,
+      } as OrchestrationCommand,
+      readModel,
+    });
+    const created = eventsOf(result).find((event) => event.type === "thread.created");
+    expect(created?.payload).toMatchObject({ threadId: backgroundThreadId, hidden: true });
+  }),
+);
+
+it.effect("a visible thread create carries no hidden flag", () =>
+  Effect.gen(function* () {
+    const readModel = yield* seed;
+    const result = yield* decideOrchestrationCommand({
+      command: {
+        type: "thread.create",
+        commandId: CommandId.make("cmd-visible-create"),
+        threadId: ThreadId.make("thread-visible-probe"),
+        projectId: ProjectId.make("project-hidden-probe"),
+        title: "Visible probe",
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" },
+        runtimeMode: "approval-required",
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        branch: null,
+        worktreePath: null,
+        createdAt: now,
+      } as OrchestrationCommand,
+      readModel,
+    });
+    const created = eventsOf(result).find((event) => event.type === "thread.created");
+    expect(created?.payload).not.toHaveProperty("hidden");
+  }),
+);

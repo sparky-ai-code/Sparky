@@ -53,6 +53,8 @@ export const commanderAutomationProgram = Effect.gen(function* () {
           return Effect.fail(new Error(`Project for Commander ${commanderId} was not found.`));
         }
         return Effect.succeed({
+          projectId: thread.projectId,
+          runtimeMode: thread.runtimeMode,
           modelSelection: thread.modelSelection as ModelSelection,
           cwd: project.workspaceRoot,
         });
@@ -87,6 +89,12 @@ export const commanderAutomationProgram = Effect.gen(function* () {
     },
     dispatch: (command) => Effect.runPromise(engine.dispatch(command)),
     judgeFor,
+    commanderThread: async (commanderId) => {
+      const { projectId, runtimeMode, modelSelection } = await Effect.runPromise(
+        lookupCommander(commanderId),
+      );
+      return { projectId, runtimeMode, modelSelection };
+    },
     newId: () => NodeCrypto.randomUUID(),
     now: () => new Date().toISOString(),
   });

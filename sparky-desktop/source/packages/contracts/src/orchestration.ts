@@ -554,6 +554,8 @@ const ThreadCreateCommand = Schema.Struct({
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
+  /** Commander background thread: left out of thread lists. */
+  hidden: Schema.optional(Schema.Boolean),
 });
 
 const ThreadDeleteCommand = Schema.Struct({
@@ -918,6 +920,8 @@ export const ThreadCreatedPayload = Schema.Struct({
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
+  /** Commander background thread: left out of thread lists. */
+  hidden: Schema.optional(Schema.Boolean),
 });
 
 export const ThreadDeletedPayload = Schema.Struct({

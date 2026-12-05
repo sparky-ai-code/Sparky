@@ -140,6 +140,9 @@ export const CommanderActivityEntry = Schema.Struct({
   silentRetries: Schema.Int,
   escalated: Schema.Boolean,
   note: Schema.optional(Schema.String),
+  /** Inbox message this row belongs to. Status changes for one message share this id. */
+  inboxMessageId: Schema.optional(Schema.String),
+  inboxStatus: Schema.optional(Schema.Literals(["queued", "handling", "done", "failed"])),
 });
 export type CommanderActivityEntry = typeof CommanderActivityEntry.Type;
 

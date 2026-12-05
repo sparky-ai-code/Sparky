@@ -8,7 +8,10 @@ use sparky_config::{max_output_tokens_for_model, DEFAULT_CONTEXT_WINDOW_TOKENS};
 use sparky_extensions::{EventBus, SparkyEvent};
 use sparky_prompt::PromptBuilder;
 use sparky_session::SessionManager;
-use sparky_tools::{ToolExecutionMode, ToolExecutionResult, ToolRegistry, END_TASK_TOOL_NAME};
+use sparky_tools::{
+    parse_user_questions, ToolExecutionMode, ToolExecutionResult, ToolRegistry, UserQuestion,
+    ASK_USER_QUESTIONS_TOOL_NAME, END_TASK_TOOL_NAME,
+};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -44,6 +47,20 @@ pub struct ToolApprovalRequest {
     pub reply: oneshot::Sender<ToolApprovalDecision>,
 }
 
+/// The user's reply to an `ask_user_questions` widget. Empty `answers` means skipped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UserInputResponse {
+    pub answers: Vec<(String, String)>,
+}
+
+/// A pending question widget delivered to the process host. Dropping the reply channel skips it.
+pub struct UserInputRequest {
+    pub request_id: String,
+    pub tool_call_id: String,
+    pub questions: Vec<UserQuestion>,
+    pub reply: oneshot::Sender<UserInputResponse>,
+}
+
 /// Unknown tools are considered capable of side effects (including MCP/extension tools).
 /// Only known, read-only builtins are exempt; commands always need authorization.
 pub fn requires_tool_approval(mode: AccessMode, tool_name: &str) -> bool {
@@ -54,6 +71,7 @@ pub fn requires_tool_approval(mode: AccessMode, tool_name: &str) -> bool {
         tool_name,
         "read" | "ls" | "grep" | "find" | "web_search" | "memory_search"
             | "bash_monitor" | "update_plan" | "end_task" | "ask_user"
+            | "ask_user_questions"
     ) {
         return false;
     }
@@ -129,6 +147,82 @@ mod tests {
 
         drop(agent);
         remove_temporary_workspace(workspace).await;
+    }
+
+    fn question_call() -> ToolCall {
+        ToolCall {
+            id: "questions-1".to_string(),
+            name: ASK_USER_QUESTIONS_TOOL_NAME.to_string(),
+            arguments: serde_json::json!({
+                "questions": [
+                    { "id": "energy", "question": "Energy?", "options": [{"label": "Wired"}, {"label": "Steady"}] },
+                    { "id": "sleep", "question": "Sleep?", "options": ["Fine", "Bad"] },
+                ]
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn ask_user_questions_waits_for_host_answers() {
+        let mut agent = AgentLoop::new(
+            Arc::new(StreamingProvider),
+            ToolRegistry::new(),
+            EventBus::new(),
+            AgentLoopOptions::default(),
+        );
+        agent.set_access_mode(AccessMode::ApprovalRequired);
+        let (sender, mut requests) = mpsc::unbounded_channel();
+        agent.set_user_input_sender(sender);
+        let call = question_call();
+        let (result, ()) = tokio::join!(agent.execute_tool_call_result_with_events(&call, true), async {
+            let request = requests.recv().await.expect("user input request");
+            assert_eq!(request.tool_call_id, "questions-1");
+            assert_eq!(request.questions.len(), 2);
+            assert_eq!(request.questions[0].options[0], ("Wired".to_string(), "Wired".to_string()));
+            request
+                .reply
+                .send(UserInputResponse { answers: vec![("energy".to_string(), "Steady".to_string())] })
+                .unwrap();
+        });
+        assert!(!result.is_error, "{}", result.output);
+        assert!(result.output.contains("- Energy?: Steady"), "{}", result.output);
+        assert!(result.output.contains("- Sleep?: (skipped)"), "{}", result.output);
+    }
+
+    #[tokio::test]
+    async fn ask_user_questions_resolves_as_skipped_when_the_user_skips() {
+        let mut agent = AgentLoop::new(
+            Arc::new(StreamingProvider),
+            ToolRegistry::new(),
+            EventBus::new(),
+            AgentLoopOptions::default(),
+        );
+        let (sender, mut requests) = mpsc::unbounded_channel();
+        agent.set_user_input_sender(sender);
+        let call = question_call();
+        let (result, ()) = tokio::join!(agent.execute_tool_call_result_with_events(&call, true), async {
+            let request = requests.recv().await.unwrap();
+            request.reply.send(UserInputResponse::default()).unwrap();
+        });
+        assert!(!result.is_error);
+        assert!(result.output.contains("skipped"), "{}", result.output);
+    }
+
+    #[tokio::test]
+    async fn ask_user_questions_without_a_host_reports_an_error_and_bad_args_are_rejected() {
+        let agent = AgentLoop::new(
+            Arc::new(StreamingProvider),
+            ToolRegistry::new(),
+            EventBus::new(),
+            AgentLoopOptions::default(),
+        );
+        let result = agent.execute_tool_call_result_with_events(&question_call(), true).await;
+        assert!(result.is_error);
+        let mut bad = question_call();
+        bad.arguments = serde_json::json!({ "questions": [{ "question": "x", "options": [] }] });
+        let result = agent.execute_tool_call_result_with_events(&bad, true).await;
+        assert!(result.is_error);
+        assert!(result.output.contains("at least one option"));
     }
 
     #[tokio::test]
@@ -1193,6 +1287,7 @@ pub struct AgentLoop {
     options: AgentLoopOptions,
     access_mode: AccessMode,
     approval_sender: Option<mpsc::UnboundedSender<ToolApprovalRequest>>,
+    user_input_sender: Option<mpsc::UnboundedSender<UserInputRequest>>,
     next_approval_id: AtomicU64,
     session_approved_tools: Mutex<HashSet<String>>,
 }
@@ -1235,6 +1330,7 @@ impl AgentLoop {
             options,
             access_mode: AccessMode::FullAccess,
             approval_sender: None,
+            user_input_sender: None,
             next_approval_id: AtomicU64::new(1),
             session_approved_tools: Mutex::new(HashSet::new()),
         }
@@ -1249,6 +1345,56 @@ impl AgentLoop {
 
     pub fn set_approval_sender(&mut self, sender: mpsc::UnboundedSender<ToolApprovalRequest>) {
         self.approval_sender = Some(sender);
+    }
+
+    pub fn set_user_input_sender(&mut self, sender: mpsc::UnboundedSender<UserInputRequest>) {
+        self.user_input_sender = Some(sender);
+    }
+
+    /// Shows the question widget through the host and waits for the user's reply.
+    /// Returns `None` when no host is attached so the plain tool can report that.
+    async fn ask_user_questions(&self, tool_call: &ToolCall) -> Option<ToolExecutionResult> {
+        let sender = self.user_input_sender.as_ref()?;
+        let questions = match parse_user_questions(&tool_call.arguments) {
+            Ok(questions) => questions,
+            Err(message) => return Some(ToolExecutionResult::error(message)),
+        };
+        let (reply, receiver) = oneshot::channel();
+        let request_id = format!(
+            "sparky-input-{}-{}",
+            std::process::id(),
+            self.next_approval_id.fetch_add(1, Ordering::Relaxed),
+        );
+        if sender
+            .send(UserInputRequest {
+                request_id,
+                tool_call_id: tool_call.id.clone(),
+                questions: questions.clone(),
+                reply,
+            })
+            .is_err()
+        {
+            return None;
+        }
+        let response = receiver.await.unwrap_or_default();
+        if response.answers.is_empty() {
+            return Some(ToolExecutionResult::success(
+                "The user skipped the questions. Continue with the safest explicit assumptions.",
+            ));
+        }
+        let mut output = String::from("The user answered:
+");
+        for question in &questions {
+            match response.answers.iter().find(|(id, _)| id == &question.id) {
+                Some((_, answer)) => {
+                    output.push_str(&format!("- {}: {}
+", question.question, answer))
+                }
+                None => output.push_str(&format!("- {}: (skipped)
+", question.question)),
+            }
+        }
+        Some(ToolExecutionResult::success(output))
     }
 
     async fn tool_is_authorized(&self, tool_call: &ToolCall) -> bool {
@@ -1788,9 +1934,22 @@ impl AgentLoop {
                     tool_call.name
                 ))
             } else {
-                match tool.execute(tool_call.arguments.clone(), &self.options.cwd).await {
-                    Ok(res) => res,
-                    Err(e) => ToolExecutionResult::error(format!("Tool execution error: {}", e)),
+                let interactive = if tool_call.name == ASK_USER_QUESTIONS_TOOL_NAME {
+                    self.ask_user_questions(tool_call).await
+                } else {
+                    None
+                };
+                match interactive {
+                    Some(res) => res,
+                    None => match tool
+                        .execute(tool_call.arguments.clone(), &self.options.cwd)
+                        .await
+                    {
+                        Ok(res) => res,
+                        Err(e) => {
+                            ToolExecutionResult::error(format!("Tool execution error: {}", e))
+                        }
+                    },
                 }
             }
         } else {

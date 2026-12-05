@@ -218,6 +218,8 @@ import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
+import { AgentWidget } from "./widgets/AgentWidget";
+import { questionsPayloadFromPendingInput } from "./widgets/pendingInputAdapter";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import {
   buildAgentNotificationBody,
@@ -4964,6 +4966,21 @@ function ChatViewContent(props: ChatViewProps) {
     setActivePendingUserInputQuestionIndex(Math.max(activePendingProgress.questionIndex - 1, 0));
   }, [activePendingProgress, setActivePendingUserInputQuestionIndex]);
 
+  const pendingQuestionsWidget = useMemo(
+    () =>
+      activePendingUserInput ? (
+        <AgentWidget
+          key={activePendingUserInput.requestId}
+          payload={questionsPayloadFromPendingInput(activePendingUserInput)}
+          disabled={respondingUserInputRequestIds.includes(activePendingUserInput.requestId)}
+          onResolve={(resolution) => {
+            void onRespondToUserInput(activePendingUserInput.requestId, resolution.answers);
+          }}
+        />
+      ) : null,
+    [activePendingUserInput, onRespondToUserInput, respondingUserInputRequestIds],
+  );
+
   const onSubmitPlanFollowUp = useCallback(
     async ({
       text,
@@ -5690,6 +5707,7 @@ function ChatViewContent(props: ChatViewProps) {
                 onIsAtEndChange={onIsAtEndChange}
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
                 hideEmptyPlaceholder={isDraftHeroState}
+                pendingWidget={pendingQuestionsWidget}
               />
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}

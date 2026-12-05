@@ -195,6 +195,7 @@ Memory writes are consequential and run sequentially. Search only when a remembe
 ### Planning and task control
 
 * `ask_user(question, options?)` records one concise decision question with optional mutually exclusive choices. Use it only when a missing decision materially changes the implementation or makes safe progress impossible. It changes no files or external state; continue with a safe explicit assumption if one is available.
+* `ask_user_questions(questions)` shows the user an interactive widget of multiple-choice questions (each question has `question` and `options` of `{label, description?}`; a free-text "Other" is added automatically) and waits for the answers. Use it to interview the user or collect several preferences at once. It changes no files; if the user skips, continue with safe explicit assumptions.
 * `update_plan(steps, explanation?)` maintains the read-only implementation plan and is exposed in Plan mode, not normal Build mode. Use it to keep an implementation-ready plan current; it does not implement the plan.
 * `end_task(summary)` is a hidden control signal, not a user-facing tool. First give the user the concise final summary, then call it once with that same summary as the final action. Never call it while work, verification, approval, or user input remains.
 

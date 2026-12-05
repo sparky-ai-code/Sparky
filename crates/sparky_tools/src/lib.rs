@@ -23,7 +23,10 @@ pub use memory::{
     MemoryTool, SharedMemoryStore, MEMORY_ADD_TOOL_NAME, MEMORY_DELETE_TOOL_NAME,
     MEMORY_SEARCH_TOOL_NAME, MEMORY_UPDATE_TOOL_NAME,
 };
-pub use plan::{AskUserTool, EndTaskTool, UpdatePlanTool, END_TASK_TOOL_NAME};
+pub use plan::{
+    parse_user_questions, AskUserQuestionsTool, AskUserTool, EndTaskTool, UpdatePlanTool,
+    UserQuestion, ASK_USER_QUESTIONS_TOOL_NAME, END_TASK_TOOL_NAME,
+};
 pub use read::ReadTool;
 pub use registry::{is_hidden_control_tool, ToolRegistry};
 pub use tool::{Tool, ToolExecutionMode, ToolExecutionResult};

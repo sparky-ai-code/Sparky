@@ -99,6 +99,18 @@ export interface SparkyToolCompletedEvent {
   readonly isError: boolean;
 }
 
+export interface SparkyUserInputRequestedEvent {
+  readonly requestId: string;
+  readonly toolCallId: string;
+  readonly questions: ReadonlyArray<{
+    readonly id: string;
+    readonly header: string;
+    readonly question: string;
+    readonly multiSelect: boolean;
+    readonly options: ReadonlyArray<{ readonly label: string; readonly description: string }>;
+  }>;
+}
+
 export interface SparkyUsageEvent {
   readonly promptTokens: number;
   readonly completionTokens: number;
@@ -112,6 +124,7 @@ export interface SparkyStreamCallbacks {
   readonly onToolStarted?: ((event: SparkyToolStartedEvent) => void) | undefined;
   readonly onToolCompleted?: ((event: SparkyToolCompletedEvent) => void) | undefined;
   readonly onApprovalRequested?: ((event: SparkyApprovalRequestedEvent) => void) | undefined;
+  readonly onUserInputRequested?: ((event: SparkyUserInputRequestedEvent) => void) | undefined;
   readonly onUsage?: ((event: SparkyUsageEvent) => void) | undefined;
   /** Fired as soon as the result frame for this request is received. */
   readonly onResult?: ((result: SparkyProcessResult) => void) | undefined;
@@ -325,6 +338,25 @@ export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
           toolCallId: event.toolCallId,
           toolName: event.toolName,
           arguments: event.arguments,
+        });
+        return;
+      }
+      if (event.type === "user_input.requested") {
+        const questions = (event as { questions?: unknown }).questions;
+        if (
+          typeof event.requestId !== "string" ||
+          !event.requestId.trim() ||
+          typeof event.toolCallId !== "string" ||
+          !Array.isArray(questions) ||
+          questions.length === 0
+        ) {
+          setProtocolError("Sparky returned a malformed user input request.");
+          return;
+        }
+        callbacks.onUserInputRequested?.({
+          requestId: event.requestId,
+          toolCallId: event.toolCallId,
+          questions: questions as SparkyUserInputRequestedEvent["questions"],
         });
         return;
       }
@@ -1267,9 +1299,16 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
         requestType: "command_execution_approval" | "file_change_approval" | "dynamic_tool_call";
       }
     >();
+    const pendingUserInputs = new Map<
+      string,
+      { threadId: ThreadId; turnId: TurnId; childKey: string }
+    >();
     const clearTurnApprovals = (childKey: string) => {
       for (const [requestId, request] of pendingApprovals) {
         if (request.childKey === childKey) pendingApprovals.delete(requestId);
+      }
+      for (const [requestId, request] of pendingUserInputs) {
+        if (request.childKey === childKey) pendingUserInputs.delete(requestId);
       }
     };
     const persistentProcesses = new Map<string, PersistentSparkyProcess>();
@@ -1628,6 +1667,20 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                       ...stamp(threadId, turnId),
                       requestId,
                       payload: { requestType, detail },
+                    }),
+                  );
+                },
+                onUserInputRequested: (event) => {
+                  if (isTurnCancelled()) return;
+                  attemptProducedOutput = true;
+                  pendingUserInputs.set(event.requestId, { threadId, turnId, childKey });
+                  assistantSegments.closeBeforeTool();
+                  runEffectSync(
+                    publish({
+                      type: "user-input.requested",
+                      ...stamp(threadId, turnId),
+                      requestId: RuntimeRequestId.make(event.requestId),
+                      payload: { questions: event.questions },
                     }),
                   );
                 },
@@ -2127,16 +2180,49 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             payload: { requestType: pending.requestType, decision },
           });
         }),
-      respondToUserInput: (threadId) =>
-        sessions.has(threadId)
-          ? Effect.fail(
-              new ProviderAdapterValidationError({
+      respondToUserInput: (threadId, requestId, answers) =>
+        Effect.gen(function* () {
+          if (!sessions.has(threadId)) return yield* missingSession(threadId);
+          const pending = pendingUserInputs.get(String(requestId));
+          if (!pending || pending.threadId !== threadId) {
+            return yield* new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "respondToUserInput",
+              detail: `Unknown pending user input request '${requestId}'.`,
+            });
+          }
+          const child = activeChildren.get(pending.childKey);
+          if (!child || !child.stdin.writable) {
+            pendingUserInputs.delete(String(requestId));
+            return yield* new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "respondToUserInput",
+              detail: "Sparky question process is no longer available.",
+            });
+          }
+          yield* Effect.try({
+            try: () => {
+              child.stdin.write(
+                `${JSON.stringify({ type: "user_input.respond", requestId: String(requestId), answers })}
+`,
+                "utf8",
+              );
+            },
+            catch: (cause) =>
+              new ProviderAdapterRequestError({
                 provider: PROVIDER,
-                operation: "respondToUserInput",
-                issue: "Sparky does not expose structured follow-up requests.",
+                method: "respondToUserInput",
+                detail: `Unable to deliver Sparky question answers: ${String(cause)}`,
               }),
-            )
-          : missingSession(threadId),
+          });
+          pendingUserInputs.delete(String(requestId));
+          yield* publish({
+            type: "user-input.resolved",
+            ...stamp(threadId, pending.turnId),
+            requestId: RuntimeRequestId.make(String(requestId)),
+            payload: { answers },
+          });
+        }),
       stopSession: (threadId) =>
         Effect.gen(function* () {
           const activeKeys = [
@@ -2199,6 +2285,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           prewarmedProcesses.clear();
           persistentProcesses.clear();
           pendingApprovals.clear();
+          pendingUserInputs.clear();
           activeChildren.clear();
           sessions.clear();
         }),

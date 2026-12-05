@@ -3,7 +3,7 @@ use clap::Parser;
 use futures::StreamExt;
 use sparky_agent::{
     AccessMode, AgentLoop, AgentLoopOptions, InteractionMode, ToolApprovalDecision,
-    ToolApprovalRequest,
+    ToolApprovalRequest, UserInputRequest, UserInputResponse,
 };
 use sparky_ai::{
     codex_auth_status, login_codex, logout_codex, AnthropicProvider, AssistantMessageEvent,
@@ -472,12 +472,36 @@ async fn run_persistent_json_stream(
         String,
         tokio::sync::oneshot::Sender<ToolApprovalDecision>,
     >::new()));
+    let pending_user_inputs = Arc::new(tokio::sync::Mutex::new(HashMap::<
+        String,
+        tokio::sync::oneshot::Sender<UserInputResponse>,
+    >::new()));
+    let user_inputs_for_reader = pending_user_inputs.clone();
     let (turn_sender, mut turns) = tokio::sync::mpsc::unbounded_channel::<String>();
     let approvals_for_reader = pending_approvals.clone();
     tokio::spawn(async move {
         let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) {
+                if value.get("type").and_then(|v| v.as_str()) == Some("user_input.respond") {
+                    if let Some(request_id) = value.get("requestId").and_then(|v| v.as_str()) {
+                        let answers = value
+                            .get("answers")
+                            .and_then(|v| v.as_object())
+                            .map(|map| {
+                                map.iter()
+                                    .filter_map(|(id, answer)| {
+                                        answer.as_str().map(|a| (id.clone(), a.to_string()))
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        if let Some(reply) = user_inputs_for_reader.lock().await.remove(request_id) {
+                            let _ = reply.send(UserInputResponse { answers });
+                        }
+                    }
+                    continue;
+                }
                 if value.get("type").and_then(|v| v.as_str()) == Some("approval.respond") {
                     if let Some(request_id) = value.get("requestId").and_then(|v| v.as_str()) {
                         let decision = match value.get("decision").and_then(|v| v.as_str()) {
@@ -498,6 +522,7 @@ async fn run_persistent_json_stream(
         }
         // If the host disconnects, every outstanding request is denied.
         approvals_for_reader.lock().await.clear();
+        user_inputs_for_reader.lock().await.clear();
     });
 
     let (approval_sender, mut approval_requests) =
@@ -513,6 +538,42 @@ async fn run_persistent_json_stream(
                 "toolCallId": request.tool_call_id,
                 "toolName": request.tool_name,
                 "arguments": request.arguments,
+            }));
+        }
+    });
+
+    let (user_input_sender, mut user_input_requests) =
+        tokio::sync::mpsc::unbounded_channel::<UserInputRequest>();
+    agent_loop.set_user_input_sender(user_input_sender);
+    let user_inputs_for_writer = pending_user_inputs.clone();
+    tokio::spawn(async move {
+        while let Some(request) = user_input_requests.recv().await {
+            user_inputs_for_writer.lock().await.insert(request.request_id.clone(), request.reply);
+            let questions = request
+                .questions
+                .iter()
+                .map(|question| {
+                    serde_json::json!({
+                        "id": question.id,
+                        "header": question.header,
+                        "question": question.question,
+                        "multiSelect": false,
+                        "options": question
+                            .options
+                            .iter()
+                            .map(|(label, description)| serde_json::json!({
+                                "label": label,
+                                "description": description,
+                            }))
+                            .collect::<Vec<_>>(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            write_json_line(serde_json::json!({
+                "type": "user_input.requested",
+                "requestId": request.request_id,
+                "toolCallId": request.tool_call_id,
+                "questions": questions,
             }));
         }
     });

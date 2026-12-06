@@ -322,7 +322,17 @@ export const ClaudeCodeDriver: ProviderDriver<typeof configSchema.Type, ServerCo
         attachmentsDir: server.attachmentsDir,
         privateWorkspaceDir: resolve(server.stateDir, "claude-code-chats"),
         launchArgs,
-      });
+      }).pipe(
+        Effect.mapError(
+          (error) =>
+            new ProviderDriverError({
+              driver: CLAUDE_CODE_DRIVER,
+              instanceId: input.instanceId,
+              detail: error.detail,
+              cause: error,
+            }),
+        ),
+      );
       return {
         instanceId: input.instanceId,
         driverKind: CLAUDE_CODE_DRIVER,

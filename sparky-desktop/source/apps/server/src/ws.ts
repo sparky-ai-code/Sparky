@@ -2,6 +2,7 @@ import * as Cause from "effect/Cause";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -119,6 +120,12 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as RelayClient from "@sparky/shared/relayClient";
+/** A configured MCP server could not be reached during the health check. */
+export class McpServerUnavailableError extends Schema.TaggedErrorClass<McpServerUnavailableError>()(
+  "McpServerUnavailableError",
+  { serverId: Schema.String },
+) {}
+
 const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -1655,24 +1662,28 @@ const makeWsRpcLayer = (
                 configs,
                 (config) =>
                   Effect.tryPromise({
-                    try: async () => {
-                      const tools = await listExternalMcpTools(config);
-                      return {
-                        id: config.id,
-                        status: "online" as const,
-                        checkedAt: Date.now(),
-                        toolCount: Array.isArray(tools) ? tools.length : 0,
-                      };
-                    },
-                    catch: () => new Error("MCP server is unavailable."),
+                    try: () => listExternalMcpTools(config),
+                    catch: () => new McpServerUnavailableError({ serverId: config.id }),
                   }).pipe(
+                    Effect.flatMap((tools) =>
+                      Clock.currentTimeMillis.pipe(
+                        Effect.map((checkedAt) => ({
+                          id: config.id,
+                          status: "online" as const,
+                          checkedAt,
+                          toolCount: Array.isArray(tools) ? tools.length : 0,
+                        })),
+                      ),
+                    ),
                     Effect.catch(() =>
-                      Effect.succeed({
-                        id: config.id,
-                        status: "offline" as const,
-                        checkedAt: Date.now(),
-                        toolCount: 0,
-                      }),
+                      Clock.currentTimeMillis.pipe(
+                        Effect.map((checkedAt) => ({
+                          id: config.id,
+                          status: "offline" as const,
+                          checkedAt,
+                          toolCount: 0,
+                        })),
+                      ),
                     ),
                   ),
                 { concurrency: 4 },

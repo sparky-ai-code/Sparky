@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - The computer-use driver is a process manager driven through Effect.tryPromise at call sites.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeReadline from "node:readline";
 

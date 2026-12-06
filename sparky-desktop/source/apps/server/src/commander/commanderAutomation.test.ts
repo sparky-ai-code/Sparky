@@ -3,7 +3,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import type { OrchestrationCommand, OrchestrationEvent } from "@sparky/contracts";
+import type {
+  ModelSelection,
+  OrchestrationCommand,
+  OrchestrationEvent,
+} from "@sparky/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { makeCommanderAutomation, toCommanderActivityEntry } from "./commanderAutomation.ts";
@@ -21,6 +25,13 @@ beforeEach(async () => {
 afterEach(async () => {
   await NodeFSP.rm(dir, { recursive: true, force: true });
 });
+
+// Commander thread settings for background thread creation in tests.
+const commanderThreadFake = {
+  projectId: "project-test",
+  modelSelection: { instanceId: "sparky", model: "test-model" } as ModelSelection,
+  runtimeMode: "full-access" as const,
+};
 
 const activityEntry = (overrides: Partial<TriggerActivityEntry>): TriggerActivityEntry => ({
   commanderId: "cmd",
@@ -90,6 +101,7 @@ describe("makeCommanderAutomation", () => {
         commands.push(command);
       },
       judgeFor: () => async () => ({ matchesGoal: verdicts.shift() === '{"matches": true}' }),
+      commanderThread: async () => commanderThreadFake,
       newId: () => `id-${++counter}`,
       now: () => "2026-12-05T10:00:00.000Z",
     });
@@ -122,6 +134,7 @@ describe("makeCommanderAutomation", () => {
       activityLog: { appendActivity: async () => undefined },
       dispatch: async () => undefined,
       judgeFor: () => async () => ({ matchesGoal: true }),
+      commanderThread: async () => commanderThreadFake,
       newId: () => "x",
       now: () => "2026-12-05T10:00:00.000Z",
     });

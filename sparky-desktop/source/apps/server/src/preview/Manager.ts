@@ -228,7 +228,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           snapshot,
           ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
         });
-        return [{ snapshot, created: true }, { sessions }] as const;
+        return [{ snapshot, created: true }, { ...state, sessions }] as const;
       });
       if (opened.created) {
         yield* PubSub.publish(eventsPubSub, {

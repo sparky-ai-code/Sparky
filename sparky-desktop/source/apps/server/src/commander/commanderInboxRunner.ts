@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - The inbox is a promise-based queue driven from Effect.promise; the timer is injectable.
 /**
  * Runs each Commander's inbox through its own turn path (spec section 3a).
  *

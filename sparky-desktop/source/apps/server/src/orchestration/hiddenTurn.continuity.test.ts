@@ -20,6 +20,7 @@ import {
   type OrchestrationCommand,
   type OrchestrationEvent,
 } from "@sparky/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import { expect, it } from "@effect/vitest";
 
@@ -103,6 +104,7 @@ function eventsOf(result: OrchestrationEvent | ReadonlyArray<OrchestrationEvent>
   }>;
 }
 
+it.layer(NodeServices.layer)("hidden Commander turns and threads", (it) => {
 it.effect("a hidden turn marks its user message hidden and keeps thread and message identity", () =>
   Effect.gen(function* () {
     const readModel = yield* seed;
@@ -179,3 +181,4 @@ it.effect("a visible thread create carries no hidden flag", () =>
     expect(created?.payload).not.toHaveProperty("hidden");
   }),
 );
+});

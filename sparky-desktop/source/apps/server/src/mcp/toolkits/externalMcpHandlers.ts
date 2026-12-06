@@ -1,9 +1,20 @@
+// @effect-diagnostics cryptoRandomUUIDInEffect:off - The id names a user-configured MCP server; it needs no seeded randomness.
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import * as ServerSettings from "../../serverSettings.ts";
 import type { McpServerConfig } from "@sparky/contracts";
 import { callExternalMcpTool, listExternalMcpTools } from "../ExternalMcp.ts";
 import { ExternalMcpToolkit } from "./externalMcpTools.ts";
+
+/** A configured MCP server could not be reached or returned an error. The message is safe to show. */
+class ExternalMcpConnectionError extends Schema.TaggedErrorClass<ExternalMcpConnectionError>()(
+  "ExternalMcpConnectionError",
+  { message: Schema.String },
+) {}
+
+const connectionMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 const handlers = {
   sparky_mcp_setup_server: (input) =>
@@ -38,11 +49,9 @@ const handlers = {
       };
       const tools = yield* Effect.tryPromise({
         try: () => listExternalMcpTools(server),
-        catch: () => new Error("MCP connection failed."),
+        catch: () => new ExternalMcpConnectionError({ message: "MCP connection failed." }),
       }).pipe(
-        Effect.catch((error) =>
-          Effect.succeed({ error: error instanceof Error ? error.message : "MCP connection failed." }),
-        ),
+        Effect.catch((error) => Effect.succeed({ error: error.message })),
       );
       if (!Array.isArray(tools)) return tools;
       yield* settings.updateSettings({ mcpServers: [...current.mcpServers, server] });
@@ -69,13 +78,13 @@ const handlers = {
         (server) =>
           Effect.tryPromise({
             try: () => listExternalMcpTools(server),
-            catch: (error) => error,
+            catch: (error) => new ExternalMcpConnectionError({ message: connectionMessage(error) }),
           }).pipe(
             Effect.map((tools) => ({ serverName: server.name, tools })),
             Effect.catch((error) =>
               Effect.succeed({
                 serverName: server.name,
-                error: error instanceof Error ? error.message : String(error),
+                error: error.message,
               }),
             ),
           ),
@@ -91,11 +100,9 @@ const handlers = {
       if (!server) return { error: `MCP server '${input.serverName}' is not configured or enabled.` };
       return yield* Effect.tryPromise({
         try: () => callExternalMcpTool(server, input.toolName, input.arguments),
-        catch: (error) => error,
+        catch: (error) => new ExternalMcpConnectionError({ message: connectionMessage(error) }),
       }).pipe(
-        Effect.catch((error) =>
-          Effect.succeed({ error: error instanceof Error ? error.message : String(error) }),
-        ),
+        Effect.catch((error) => Effect.succeed({ error: error.message })),
       );
     }),
 } satisfies Parameters<typeof ExternalMcpToolkit.toLayer>[0];

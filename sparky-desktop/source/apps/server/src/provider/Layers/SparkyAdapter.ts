@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalTimers:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalTimers:off preferSchemaOverJson:off - Lines written to the Sparky process are plain JSON objects; a schema would add no safety here.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -226,7 +226,8 @@ interface SessionState {
   nextTurn: number;
 }
 
-type SparkyChildProcess = ReturnType<typeof NodeChildProcess.spawn>;
+// Every spawn here uses pipes for stdin, stdout, and stderr, so the streams are never null.
+type SparkyChildProcess = NodeChildProcess.ChildProcessWithoutNullStreams;
 
 interface PendingPersistentTurn {
   readonly decoder: ReturnType<typeof makeSparkyStreamDecoder>;
@@ -241,7 +242,7 @@ interface PersistentSparkyProcess {
   signature: string;
   prewarmed?: boolean | undefined;
   stderr: string;
-  pending?: PendingPersistentTurn;
+  pending?: PendingPersistentTurn | undefined;
 }
 
 export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {

@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off globalDateInEffect:off - Test fixtures are built from the wall clock to set idle times.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ProjectId,

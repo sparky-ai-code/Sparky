@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - The test waits one macrotask for the promise-based inbox queue.
 import { describe, expect, it } from "vite-plus/test";
 
 import type { OrchestrationEvent } from "@sparky/contracts";
@@ -22,7 +23,12 @@ const msg = (id: string): CommanderInboxMessage => ({
 
 function harness(options: { failStartFor?: string; timeoutNow?: boolean } = {}) {
   const started: string[] = [];
-  const logs: Array<{ commanderId: string; messageId?: string; status?: string; note?: string }> = [];
+  const logs: Array<{
+    commanderId: string;
+    messageId?: string | undefined;
+    status?: string | undefined;
+    note?: string | undefined;
+  }> = [];
   const runner = makeCommanderInboxRunner({
     startCommanderTurn: async ({ messageId }) => {
       if (messageId === options.failStartFor) throw new Error("cannot start");

@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off - The test uses the process cwd and a timestamped missing directory name.
 import * as NodePath from "node:path";
 
 import { it } from "@effect/vitest";

@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - The review cwd probe is a synchronous directory check inside a pure helper.
 import * as NodeFS from "node:fs";
 
 import * as Effect from "effect/Effect";
@@ -150,6 +151,26 @@ const decodeResult = Schema.decodeUnknownSync(GitPullRequestReviewResult);
 
 type ReviewValidationFailureKind = "format" | "anchors";
 
+/** Why a pull request review could not be produced. The message is safe to show. */
+export class PullRequestReviewError extends Schema.TaggedErrorClass<PullRequestReviewError>()(
+  "PullRequestReviewError",
+  {
+    reason: Schema.Literals([
+      "no-reviewable-lines",
+      "diff-segment-failed",
+      "prompt-encoding-failed",
+      "invalid-output",
+      "report-too-large",
+    ]),
+    message: Schema.String,
+  },
+) {}
+
+const reviewError = (reason: PullRequestReviewError["reason"], message: string) =>
+  new PullRequestReviewError({ reason, message });
+
+const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
+
 class ReviewOutputValidationError extends Error {
   readonly kind: ReviewValidationFailureKind;
 
@@ -206,12 +227,13 @@ function retryGuidance(error: unknown): string {
     : 'The previous output was not valid JSON matching the requested schema. Return exactly one JSON object with non-empty "summary" and an explicit "findings" array. Each finding must include path, line, severity, title, and body.';
 }
 
-function invalidReviewAfterRetry(error: unknown): Error {
+function invalidReviewAfterRetry(error: unknown): PullRequestReviewError {
   const detail =
     error instanceof ReviewOutputValidationError
       ? error.message
       : "response could not be validated against the required review schema";
-  return new Error(
+  return reviewError(
+    "invalid-output",
     `The model returned an invalid review after a retry: ${detail}. No review was posted; try another review model.`,
   );
 }
@@ -224,11 +246,12 @@ export const runPullRequestReview = (
   Effect.gen(function* () {
     const segments = yield* Effect.try({
       try: () => splitPullRequestDiffForReview(input.context.diff),
-      catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+      catch: (cause) => reviewError("diff-segment-failed", messageOf(cause)),
     });
     if (segments.length === 0 || getPullRequestAddedLineMap(input.context.diff).size === 0) {
       return yield* Effect.fail(
-        new Error(
+        reviewError(
+          "no-reviewable-lines",
           "No reviewable added lines were found. Binary, deleted-only, and metadata-only changes cannot receive this review.",
         ),
       );
@@ -242,7 +265,7 @@ export const runPullRequestReview = (
       const prompt = yield* Effect.try({
         try: () => buildPullRequestReviewPrompt({ ...input.context, diff: segment }),
         catch: () =>
-          new Error("The diff segment could not be encoded safely. No review was posted."),
+          reviewError("prompt-encoding-failed", "The diff segment could not be encoded safely. No review was posted."),
       });
       for (let pass = 0; pass < passes; pass += 1) {
         const request =
@@ -259,7 +282,10 @@ export const runPullRequestReview = (
         const response = yield* call(request);
         const review = yield* Effect.try({
           try: () => validateOutput(response.response, segment),
-          catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+          catch: (cause) =>
+            cause instanceof ReviewOutputValidationError
+              ? cause
+              : reviewError("invalid-output", messageOf(cause)),
         }).pipe(
           Effect.catch((validationError) =>
             call(
@@ -268,7 +294,10 @@ export const runPullRequestReview = (
               Effect.flatMap((retry) =>
                 Effect.try({
                   try: () => validateOutput(retry.response, segment),
-                  catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+                  catch: (cause) =>
+                    cause instanceof ReviewOutputValidationError
+                      ? cause
+                      : reviewError("invalid-output", messageOf(cause)),
                 }).pipe(
                   Effect.catch((retryError) => Effect.fail(invalidReviewAfterRetry(retryError))),
                 ),
@@ -349,7 +378,8 @@ export const runPullRequestReview = (
           skippedFindings,
         }),
       catch: () =>
-        new Error(
+        reviewError(
+          "report-too-large",
           "The combined review exceeds the report limit. No review was posted; review a smaller PR.",
         ),
     });

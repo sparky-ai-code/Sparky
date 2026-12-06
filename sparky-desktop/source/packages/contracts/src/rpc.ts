@@ -143,6 +143,16 @@ import {
   MemoryUpdateInput,
 } from "./memory.ts";
 import {
+  Whiteboard,
+  WhiteboardCreateInput,
+  WhiteboardDeleteInput,
+  WhiteboardDeleteResult,
+  WhiteboardError,
+  WhiteboardListResult,
+  WhiteboardReadInput,
+  WhiteboardUpdateInput,
+} from "./whiteboard.ts";
+import {
   McpServerConnectionStatus,
   ServerSettings,
   ServerSettingsError,
@@ -236,6 +246,13 @@ export const WS_METHODS = {
   memoryAdd: "memory.add",
   memoryUpdate: "memory.update",
   memoryDelete: "memory.delete",
+
+  // Local whiteboard methods
+  whiteboardList: "whiteboard.list",
+  whiteboardCreate: "whiteboard.create",
+  whiteboardRead: "whiteboard.read",
+  whiteboardUpdate: "whiteboard.update",
+  whiteboardDelete: "whiteboard.delete",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -374,6 +391,36 @@ export const WsMemoryDeleteRpc = Rpc.make(WS_METHODS.memoryDelete, {
   payload: MemoryDeleteInput,
   success: Schema.Struct({ deleted: Schema.Boolean }),
   error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardListRpc = Rpc.make(WS_METHODS.whiteboardList, {
+  payload: Schema.Struct({}),
+  success: WhiteboardListResult,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardCreateRpc = Rpc.make(WS_METHODS.whiteboardCreate, {
+  payload: WhiteboardCreateInput,
+  success: Whiteboard,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardReadRpc = Rpc.make(WS_METHODS.whiteboardRead, {
+  payload: WhiteboardReadInput,
+  success: Whiteboard,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardUpdateRpc = Rpc.make(WS_METHODS.whiteboardUpdate, {
+  payload: WhiteboardUpdateInput,
+  success: Whiteboard,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardDeleteRpc = Rpc.make(WS_METHODS.whiteboardDelete, {
+  payload: WhiteboardDeleteInput,
+  success: WhiteboardDeleteResult,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
 });
 
 export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -765,6 +812,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsMemoryAddRpc,
   WsMemoryUpdateRpc,
   WsMemoryDeleteRpc,
+  WsWhiteboardListRpc,
+  WsWhiteboardCreateRpc,
+  WsWhiteboardReadRpc,
+  WsWhiteboardUpdateRpc,
+  WsWhiteboardDeleteRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,

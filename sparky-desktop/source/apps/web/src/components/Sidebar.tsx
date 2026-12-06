@@ -556,7 +556,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const runDurationLabel = formatThreadRunDuration(thread);
   const modelProvider = getModelProviderPresentation({ slug: thread.modelSelection.model });
   const ModelProviderIcon = modelProvider?.Icon ?? null;
-  const commanderIcon = useCommanderActions().commanderIcons.get(thread.id) ?? null;
+  const commanders = useCommanderActions();
+  const commanderIcon = commanders.commanderIcons.get(thread.id) ?? null;
   const pr = resolveThreadPr(thread.branch, gitStatus.data);
   const prStatus = prStatusIndicator(pr, gitStatus.data?.sourceControlProvider);
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds);
@@ -1006,6 +1007,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <ArchiveIcon className="size-3.5" />
                   Archive thread
                 </MenuItem>
+                {commanderMenuItems(commanders.commanderThreadIds.has(thread.id)).map((item) => (
+                  <MenuItem
+                    key={item.id}
+                    onClick={() => {
+                      void handleCommanderMenuChoice({
+                        clicked: item.id,
+                        threadId: thread.id,
+                        commanders,
+                      });
+                    }}
+                  >
+                    {item.label}
+                  </MenuItem>
+                ))}
               </MenuPopup>
             </Menu>
             {isConfirmingArchive ? (

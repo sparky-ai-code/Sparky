@@ -43,6 +43,13 @@ export const SpreadsheetSummary = Schema.Struct({
 });
 export type SpreadsheetSummary = typeof SpreadsheetSummary.Type;
 
+/** A stored spreadsheet plus the display text the server computed for each non-empty cell. */
+export const SpreadsheetSnapshot = Schema.Struct({
+  ...Spreadsheet.fields,
+  values: Schema.Record(Schema.String, Schema.String),
+});
+export type SpreadsheetSnapshot = typeof SpreadsheetSnapshot.Type;
+
 export const SpreadsheetListResult = Schema.Struct({
   spreadsheets: Schema.Array(SpreadsheetSummary),
 });

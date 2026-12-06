@@ -81,6 +81,8 @@ import * as ProviderRegistry from "./provider/Services/ProviderRegistry.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as MemoryStore from "./memoryStore.ts";
 import * as WhiteboardStore from "./whiteboardStore.ts";
+import * as SpreadsheetStore from "./spreadsheet/spreadsheetStore.ts";
+import { toSpreadsheetSnapshot } from "./spreadsheet/formula.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -377,6 +379,10 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.memoryAdd, AuthOrchestrationOperateScope],
   [WS_METHODS.memoryUpdate, AuthOrchestrationOperateScope],
   [WS_METHODS.memoryDelete, AuthOrchestrationOperateScope],
+  [WS_METHODS.spreadsheetList, AuthOrchestrationReadScope],
+  [WS_METHODS.spreadsheetCreate, AuthOrchestrationOperateScope],
+  [WS_METHODS.spreadsheetRead, AuthOrchestrationReadScope],
+  [WS_METHODS.spreadsheetUpdate, AuthOrchestrationOperateScope],
   [WS_METHODS.whiteboardList, AuthOrchestrationReadScope],
   [WS_METHODS.whiteboardCreate, AuthOrchestrationOperateScope],
   [WS_METHODS.whiteboardRead, AuthOrchestrationReadScope],
@@ -509,6 +515,7 @@ const makeWsRpcLayer = (
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const memoryStore = yield* MemoryStore.MemoryStoreService;
       const whiteboardStore = yield* WhiteboardStore.WhiteboardStoreService;
+      const spreadsheetStore = yield* SpreadsheetStore.SpreadsheetStoreService;
       const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
       const automaticGitFetchInterval = serverSettings.getSettings.pipe(
         Effect.map((settings) => settings.automaticGitFetchInterval),
@@ -1693,6 +1700,28 @@ const makeWsRpcLayer = (
           observeRpcEffect(WS_METHODS.memoryDelete, memoryStore.remove(input), {
             "rpc.aggregate": "memory",
           }),
+        [WS_METHODS.spreadsheetList]: (_input) =>
+          observeRpcEffect(WS_METHODS.spreadsheetList, spreadsheetStore.list(), {
+            "rpc.aggregate": "spreadsheet",
+          }),
+        [WS_METHODS.spreadsheetCreate]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.spreadsheetCreate,
+            spreadsheetStore.create(input).pipe(Effect.map(toSpreadsheetSnapshot)),
+            { "rpc.aggregate": "spreadsheet" },
+          ),
+        [WS_METHODS.spreadsheetRead]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.spreadsheetRead,
+            spreadsheetStore.read(input).pipe(Effect.map(toSpreadsheetSnapshot)),
+            { "rpc.aggregate": "spreadsheet" },
+          ),
+        [WS_METHODS.spreadsheetUpdate]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.spreadsheetUpdate,
+            spreadsheetStore.update(input).pipe(Effect.map(toSpreadsheetSnapshot)),
+            { "rpc.aggregate": "spreadsheet" },
+          ),
         [WS_METHODS.whiteboardList]: (_input) =>
           observeRpcEffect(WS_METHODS.whiteboardList, whiteboardStore.list(), {
             "rpc.aggregate": "whiteboard",
@@ -2308,6 +2337,7 @@ export const websocketRpcRouteLayer = Layer.unwrap(
               Layer.provideMerge(ServerConfig.layer(config)),
               Layer.provideMerge(MemoryStore.layer),
               Layer.provideMerge(WhiteboardStore.layer),
+              Layer.provideMerge(SpreadsheetStore.layer),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

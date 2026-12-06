@@ -143,6 +143,14 @@ import {
   MemoryUpdateInput,
 } from "./memory.ts";
 import {
+  SpreadsheetCreateInput,
+  SpreadsheetError,
+  SpreadsheetListResult,
+  SpreadsheetReadInput,
+  SpreadsheetSnapshot,
+  SpreadsheetUpdateInput,
+} from "./spreadsheet.ts";
+import {
   Whiteboard,
   WhiteboardCreateInput,
   WhiteboardDeleteInput,
@@ -246,6 +254,10 @@ export const WS_METHODS = {
   memoryAdd: "memory.add",
   memoryUpdate: "memory.update",
   memoryDelete: "memory.delete",
+  spreadsheetList: "spreadsheet.list",
+  spreadsheetCreate: "spreadsheet.create",
+  spreadsheetRead: "spreadsheet.read",
+  spreadsheetUpdate: "spreadsheet.update",
 
   // Local whiteboard methods
   whiteboardList: "whiteboard.list",
@@ -367,6 +379,30 @@ export const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess,
   payload: ServerSignalProcessInput,
   success: ServerSignalProcessResult,
   error: EnvironmentAuthorizationError,
+});
+
+export const WsSpreadsheetListRpc = Rpc.make(WS_METHODS.spreadsheetList, {
+  payload: Schema.Struct({}),
+  success: SpreadsheetListResult,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
+});
+
+export const WsSpreadsheetCreateRpc = Rpc.make(WS_METHODS.spreadsheetCreate, {
+  payload: SpreadsheetCreateInput,
+  success: SpreadsheetSnapshot,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
+});
+
+export const WsSpreadsheetReadRpc = Rpc.make(WS_METHODS.spreadsheetRead, {
+  payload: SpreadsheetReadInput,
+  success: SpreadsheetSnapshot,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
+});
+
+export const WsSpreadsheetUpdateRpc = Rpc.make(WS_METHODS.spreadsheetUpdate, {
+  payload: SpreadsheetUpdateInput,
+  success: SpreadsheetSnapshot,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
 });
 
 export const WsMemoryListRpc = Rpc.make(WS_METHODS.memoryList, {
@@ -812,6 +848,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsMemoryAddRpc,
   WsMemoryUpdateRpc,
   WsMemoryDeleteRpc,
+  WsSpreadsheetListRpc,
+  WsSpreadsheetCreateRpc,
+  WsSpreadsheetReadRpc,
+  WsSpreadsheetUpdateRpc,
   WsWhiteboardListRpc,
   WsWhiteboardCreateRpc,
   WsWhiteboardReadRpc,

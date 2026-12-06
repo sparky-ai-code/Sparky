@@ -391,10 +391,19 @@ export function createCommanderStore(input: {
     });
 
   /** Memory text for a Commander's turn. A missing or unreadable file yields an empty string. */
-  const memoryForTurn = async (threadId: string): Promise<string> => {
-    const result = await readMemory(threadId).catch(() => undefined);
-    return result?.status === "ok" ? result.content : "";
-  };
+  // Returns the memory for a turn. It also refreshes the operating rules in the file when they are
+  // out of date, so every existing Commander gets the current rules on its next turn.
+  const memoryForTurn = (threadId: string): Promise<string> =>
+    serialize(async () => {
+      const result = await readMemory(threadId).catch(() => undefined);
+      if (result?.status !== "ok") return "";
+      const next = normalizeMemoryDocument(result.content);
+      if (next === result.content) return result.content;
+      await writeFileAtomic(NodePath.join(folderFor(threadId), COMMANDER_MEMORY_FILE_NAME), next).catch(
+        () => undefined,
+      );
+      return next;
+    });
 
   /**
    * Deterministic tidy-up used by the 05:00 reorganize job. It removes duplicate
@@ -477,14 +486,20 @@ export function createCommanderStore(input: {
 
 // ---------- memory document helpers (pure) ----------
 
-const EMPTY_MEMORY_DOCUMENT = [
-  "# Sparky Commander memory",
-  "",
+// The Commander's operating rules. They live in the memory preamble and are refreshed whenever a
+// memory file is read, so existing Commanders pick up changes to them.
+const OPERATING_RULES = [
   "Operating rules. Follow these without waiting to be asked:",
   "- You almost never do the work yourself. Your job is to start and coordinate teams of background agents, the way the A, B and C team was run for the Commander feature: one shared worktree, a clear area for each agent, and agents that message you back when they finish.",
   "- Messages arrive in your inbox. Answer each one in the background, one at a time, by starting or messaging the right agent. Do not block on a message.",
   "- Models: use claude-haiku-5-5 for implementation, claude-opus-5-5 for design and review, and the reasoning level the user asks for.",
   "- Report to the user with a short summary. Keep agent-to-agent messages out of the user's chat.",
+];
+
+const EMPTY_MEMORY_DOCUMENT = [
+  "# Sparky Commander memory",
+  "",
+  ...OPERATING_RULES,
   "",
   `## ${MEMORY_SECTION_LIKED}`,
   "",
@@ -524,13 +539,34 @@ function parseMemory(text: string): ParsedMemory {
   return { preamble, sections, extra };
 }
 
-function normalizeMemoryDocument(text: string): string {
+// Replaces any earlier operating-rules block in the preamble with the current one. Other preamble
+// text and the title are kept, so a memory file gets the current rules without losing anything else.
+function withOperatingRules(preamble: string[]): string[] {
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of preamble) {
+    if (line.startsWith("Operating rules.")) {
+      skipping = true;
+      continue;
+    }
+    if (skipping) {
+      if (line.trim() === "") skipping = false;
+      continue;
+    }
+    kept.push(line);
+  }
+  const titleIndex = kept.findIndex((line) => /^#\s/.test(line));
+  const title = titleIndex >= 0 ? kept[titleIndex]! : "# Sparky Commander memory";
+  const rest = kept.filter((_, index) => index !== titleIndex);
+  const body = trimBlankEdges(rest);
+  return body.length > 0 ? [title, "", ...OPERATING_RULES, "", ...body] : [title, "", ...OPERATING_RULES];
+}
+
+export function normalizeMemoryDocument(text: string): string {
   if (text.trim() === "") return EMPTY_MEMORY_DOCUMENT;
   const parsed = parseMemory(text);
   const out: string[] = [];
-  const preamble = trimBlankEdges(parsed.preamble);
-  if (preamble.length > 0) out.push(...preamble, "");
-  else out.push("# Sparky Commander memory", "");
+  out.push(...withOperatingRules(trimBlankEdges(parsed.preamble)), "");
   for (const name of KNOWN_SECTIONS) {
     out.push(`## ${name}`);
     const seen = new Set<string>();

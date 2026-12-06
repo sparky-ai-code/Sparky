@@ -87,6 +87,11 @@ export function canAgentSendThreadMessage(
     permissions[source.runtimeMode] >= permissions[target.runtimeMode];
 }
 
+// Only a true flag is sent, so existing create calls produce the same command as before.
+export function threadCreateHiddenField(hidden: boolean | undefined): { readonly hidden?: true } {
+  return hidden ? { hidden: true } : {};
+}
+
 // Git metadata is optional for threads running in an ordinary project folder.
 export function resolveCurrentWorkspaceBranch(
   status: { readonly isRepo: boolean; readonly refName: string | null } | null,
@@ -560,6 +565,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
           branch,
           worktreePath,
           createdAt,
+          ...threadCreateHiddenField(input.hidden),
         },
         scope.authSessionId ? { authSessionId: scope.authSessionId } : undefined,
       );

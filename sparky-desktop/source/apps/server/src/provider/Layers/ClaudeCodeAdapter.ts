@@ -34,6 +34,7 @@ import {
   claudeSparkyArgs,
   sparkyToolNameOf,
   splitClaudeAppendSystemPrompt,
+  syncSparkyCommanderMemory,
 } from "./claudeCodeSparky.ts";
 import {
   asClaudeJson,
@@ -237,7 +238,12 @@ export const makeClaudeCodeAdapter = (
       userDataDir: options.userDataDir,
     });
     yield* Effect.tryPromise({
-      try: () => installSparkyPlugin(sparkyPluginDir, sparkyPluginFiles),
+      try: async () => {
+        await installSparkyPlugin(sparkyPluginDir, sparkyPluginFiles);
+        // Runs on every start, so it covers both a fresh install and an update.
+        // It only creates missing Commander memory files.
+        if (options.userDataDir) await syncSparkyCommanderMemory(options.userDataDir);
+      },
       catch: (error) => requestError("installSparkySkill", String(error)),
     });
     const events = yield* PubSub.unbounded<ProviderRuntimeEvent>();

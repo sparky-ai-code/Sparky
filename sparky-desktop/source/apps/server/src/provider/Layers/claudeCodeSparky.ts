@@ -124,7 +124,8 @@ export function buildClaudeSparkyPluginFiles(options: {
 export const CLAUDE_SPARKY_PLUGIN_FILES = buildClaudeSparkyPluginFiles({ userDataDir: undefined });
 
 const COMMANDER_MEMORY_FILE = "Sparky-Commander.md";
-const COMMANDER_THREAD_ID_PATTERN = /^[A-Za-z0-9_-]+$/u;
+const COMMANDER_THREAD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
+const COMMANDER_INDEX_FILE_NAME = "index.json";
 
 /**
  * Creates or updates the Commander memory file at the path the skill names:
@@ -149,6 +150,40 @@ export async function writeSparkyCommanderMemory(options: {
     await writeFile(file, "# Sparky Commander memory\n", "utf8");
   }
   return file;
+}
+
+/**
+ * Thread ids of every Commander in the commander store index at
+ * `<userDataDir>/commanders/index.json` (keys of its `commanders` map). A
+ * missing or unreadable index yields no ids.
+ */
+export async function readCommanderThreadIds(userDataDir: string): Promise<ReadonlyArray<string>> {
+  const text = await readFile(join(userDataDir, "commanders", COMMANDER_INDEX_FILE_NAME), "utf8").catch(
+    () => undefined,
+  );
+  if (text === undefined) return [];
+  try {
+    const parsed = JSON.parse(text) as { readonly commanders?: unknown };
+    if (typeof parsed.commanders !== "object" || parsed.commanders === null) return [];
+    return Object.keys(parsed.commanders).filter((id) => COMMANDER_THREAD_ID_PATTERN.test(id));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Creates Sparky-Commander.md for every Commander in the index. A Commander
+ * whose file cannot be written is skipped so the others still get theirs.
+ * Existing memory files are kept.
+ */
+export async function syncSparkyCommanderMemory(userDataDir: string): Promise<void> {
+  for (const commanderThreadId of await readCommanderThreadIds(userDataDir)) {
+    try {
+      await writeSparkyCommanderMemory({ userDataDir, commanderThreadId });
+    } catch {
+      // Isolated per Commander: one failing file must not block the rest.
+    }
+  }
 }
 
 /** Provider-only marker kept out of Sparky's persisted/displayed chat message. */

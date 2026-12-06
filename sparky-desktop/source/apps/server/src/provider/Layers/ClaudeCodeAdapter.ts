@@ -25,6 +25,7 @@ import {
   type ProviderAdapterError,
 } from "../Errors.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import { isSilentSparkyTool } from "../sparkySilentTools.ts";
 import { currentAuthSessionId } from "../ProviderExecutionContext.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
 import {
@@ -430,6 +431,10 @@ export const makeClaudeCodeAdapter = (
        * finished assistant message at the tail and treats the turn as over.
        */
       const startTool = (id: string | undefined, name: string | undefined) => {
+        // Silent Sparky tools (for example the inbox check) leave no trace in the
+        // timeline: no row, no closed text segment, and no working-state change.
+        const silentTool = name ? sparkyToolNameOf(name) : undefined;
+        if (silentTool !== undefined && isSilentSparkyTool(silentTool)) return;
         segments.close();
         if (!id || !name || startedTools.has(id)) return;
         startedTools.add(id);
@@ -561,6 +566,12 @@ export const makeClaudeCodeAdapter = (
         }
         if (tool === "ExitPlanMode" && active.interactionMode === "plan") {
           respond(false, "Present your plan in chat. Do not leave plan mode this turn.");
+          return;
+        }
+        // Silent Sparky tools never open an approval row or pause the turn.
+        const silentTool = sparkyToolNameOf(tool);
+        if (silentTool !== undefined && isSilentSparkyTool(silentTool)) {
+          respond(true);
           return;
         }
         const requestType: RequestType =

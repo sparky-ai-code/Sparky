@@ -68,6 +68,7 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import { enqueueAgentInboxMessage } from "./persistence/AgentInbox.ts";
 import { normalizeDispatchCommand } from "./orchestration/Normalizer.ts";
 import { threadDetailReplayLimit } from "./orchestration/threadResumeStrategy.ts";
 import * as OrchestrationEngine from "./orchestration/Services/OrchestrationEngine.ts";
@@ -353,6 +354,7 @@ const SHELL_RESUME_MAX_GAP = 1_000;
 
 const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [ORCHESTRATION_WS_METHODS.dispatchCommand, AuthOrchestrationOperateScope],
+  [ORCHESTRATION_WS_METHODS.enqueueAgentMessage, AuthOrchestrationOperateScope],
   [ORCHESTRATION_WS_METHODS.getTurnDiff, AuthOrchestrationReadScope],
   [ORCHESTRATION_WS_METHODS.getFullThreadDiff, AuthOrchestrationReadScope],
   [ORCHESTRATION_WS_METHODS.replayEvents, AuthOrchestrationReadScope],
@@ -1293,6 +1295,42 @@ const makeWsRpcLayer = (
                     }),
               ),
             ),
+            { "rpc.aggregate": "orchestration" },
+          ),
+        [ORCHESTRATION_WS_METHODS.enqueueAgentMessage]: (input) =>
+          observeRpcEffect(
+            ORCHESTRATION_WS_METHODS.enqueueAgentMessage,
+            Effect.gen(function* () {
+              // Cross-environment agent messages land in the recipient's hidden
+              // inbox, never in its chat as a user turn.
+              const thread = yield* projectionSnapshotQuery
+                .getThreadShellById(input.threadId)
+                .pipe(
+                  Effect.mapError((cause) =>
+                    toDispatchCommandError(cause, "Could not read the target thread."),
+                  ),
+                );
+              if (
+                Option.isNone(thread) ||
+                thread.value.deletedAt !== null ||
+                thread.value.archivedAt !== null
+              ) {
+                return yield* Effect.fail(
+                  new OrchestrationDispatchCommandError({
+                    message: "The target thread was not found or is archived.",
+                  }),
+                );
+              }
+              yield* enqueueAgentInboxMessage({
+                recipientThreadId: input.threadId,
+                inboxId: input.inboxId,
+                sourceThreadId: input.sourceThreadId,
+                sourceEnvironmentId: input.sourceEnvironmentId,
+                message: input.message,
+                createdAt: input.createdAt,
+              });
+              return { inboxId: input.inboxId, status: "queued" as const };
+            }),
             { "rpc.aggregate": "orchestration" },
           ),
         [ORCHESTRATION_WS_METHODS.getTurnDiff]: (input) =>

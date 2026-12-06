@@ -25,7 +25,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { drainAgentInbox, enqueueAgentInboxMessage } from "./agentInbox.ts";
+import { drainAgentInbox, enqueueAgentInboxMessage } from "../../../persistence/AgentInbox.ts";
 import {
   CheckInboxTool,
   CreateThreadTool,

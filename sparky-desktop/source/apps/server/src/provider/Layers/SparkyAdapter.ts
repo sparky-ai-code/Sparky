@@ -45,14 +45,18 @@ import {
 } from "../Errors.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { currentAuthSessionId } from "../ProviderExecutionContext.ts";
+import { SILENT_SPARKY_TOOLS } from "../sparkySilentTools.ts";
 import type { ProviderAdapterShape, ProviderThreadSnapshot } from "../Services/ProviderAdapter.ts";
 import type { EventNdjsonLogger } from "./EventNdjsonLogger.ts";
 
 const PROVIDER = ProviderDriverKind.make("sparky");
 const T3_MCP_BEARER_TOKEN_ENV_VAR = "T3_MCP_BEARER_TOKEN";
 // Control tools that must never produce timeline rows or working-state changes.
-// sparky_inbox_check reads the hidden agent inbox; its results go to the model only.
-const HIDDEN_SPARKY_CONTROL_TOOLS = new Set(["end_task", "sparky_inbox_check"]);
+// Silent tools (for example sparky_inbox_check) are shared with every adapter.
+const HIDDEN_SPARKY_CONTROL_TOOLS: ReadonlySet<string> = new Set([
+  "end_task",
+  ...SILENT_SPARKY_TOOLS,
+]);
 const SPARKY_VISUAL_REPLY_INSTRUCTIONS = `When a chart, diagram, mockup, table, or other visual will communicate the answer more clearly than prose, use the html_render MCP tool to publish a self-contained HTML visual reply. It appears inline in the chat. Do not announce or describe the visual in the final reply; only add information it does not already contain.`;
 const SPARKY_BROWSER_INSTRUCTIONS = `Browser tools are reserved for explicit browser requests and tasks that genuinely require UI interaction or visual verification. Never use preview_* tools for ordinary public-web research, current facts, documentation, news, or URL lookup; use the web_search tool instead. If web_search can answer the request, do not open or navigate the browser. Only use preview_* when the user asks for the browser or the task requires testing an app UI, clicking through a flow, login, rendering, or client-side behavior. When browser work is allowed, the t3-code MCP tools named preview_* control the collaborative browser shared with the user. First call preview_status. If no automation-capable preview is attached, call preview_open. Then use preview_navigate, preview_snapshot, and the focused interaction tools. Prefer snapshot-provided locators over coordinates.`;
 

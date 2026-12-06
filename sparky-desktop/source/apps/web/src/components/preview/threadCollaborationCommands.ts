@@ -92,3 +92,8 @@ export const threadRelayDispatch = createEnvironmentRpcCommand(connectionAtomRun
   label: "thread-relay:dispatch-command",
   tag: ORCHESTRATION_WS_METHODS.dispatchCommand,
 });
+
+export const threadRelayEnqueueAgentMessage = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "thread-relay:enqueue-agent-message",
+  tag: ORCHESTRATION_WS_METHODS.enqueueAgentMessage,
+});

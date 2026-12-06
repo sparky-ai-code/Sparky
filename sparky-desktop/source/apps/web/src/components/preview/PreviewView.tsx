@@ -576,6 +576,7 @@ export function PreviewView({ threadRef, tabId: requestedTabId, configuredUrls, 
           handleResetZoom();
           return;
         case "toggle-panel":
+        case "open-panel":
           return;
       }
     });

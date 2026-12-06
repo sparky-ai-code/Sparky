@@ -36,6 +36,12 @@ describe("hidden Sparky control tools", () => {
     expect(isHiddenSparkyControlTool("update_plan")).toBe(false);
     expect(isHiddenSparkyControlTool("preview_click")).toBe(false);
   });
+
+  // Regression: a silent inbox check must not create tool rows or working state.
+  it("hides the inbox check tool from UI lifecycle rendering", () => {
+    expect(isHiddenSparkyControlTool("sparky_inbox_check")).toBe(true);
+    expect(isHiddenSparkyControlTool("sparky_thread_message")).toBe(false);
+  });
 });
 
 describe("native search worker environment", () => {

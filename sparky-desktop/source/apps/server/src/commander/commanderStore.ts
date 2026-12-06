@@ -480,6 +480,11 @@ export function createCommanderStore(input: {
 const EMPTY_MEMORY_DOCUMENT = [
   "# Sparky Commander memory",
   "",
+  "Operating rules. Follow these without waiting to be asked:",
+  "- When the user asks for a feature or a change that needs real work, do it yourself. Split it into independent parts and start several background agents (through triggers), in parallel where possible.",
+  "- Models: use claude-haiku-5-5 for implementation, claude-opus-5-5 for design and review, and the reasoning level the user asks for.",
+  "- Report to the user with a short summary. Keep agent-to-agent messages out of the user's chat.",
+  "",
   `## ${MEMORY_SECTION_LIKED}`,
   "",
   `## ${MEMORY_SECTION_DISLIKED}`,

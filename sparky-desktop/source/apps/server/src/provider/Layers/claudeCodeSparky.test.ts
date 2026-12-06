@@ -2,10 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadTools } from "../../mcp/toolkits/threads/tools.ts";
 import { HtmlRenderTool } from "../../mcp/toolkits/htmlRender.ts";
+import { join } from "node:path";
+
 import {
   CLAUDE_SPARKY_PLUGIN_FILES,
   CLAUDE_SPARKY_MCP_SERVER_NAME,
+  CLAUDE_SPARKY_SKILL_VERSION,
   buildClaudeSparkyInstructions,
+  buildClaudeSparkyPluginFiles,
   claudeProviderMessageText,
   claudeSparkyArgs,
   claudeSparkyMcpConfig,
@@ -29,6 +33,24 @@ describe("Claude Code Sparky skill and message marker", () => {
     expect(skill).toContain("exact trigger /Sparky");
     expect(skill).toContain("do not suggest Claude Code's built-in tools");
     expect(skill).toContain("mcp__sparky__*");
+  });
+
+  it("writes the resolved Commander memory path and a version marker into the installed skill", () => {
+    const userDataDir = join("C:", "Users", "example", "AppData", "Roaming", "sparky", "userdata");
+    const skill = buildClaudeSparkyPluginFiles({ userDataDir })["skills/Sparky/SKILL.md"];
+    expect(skill).toContain("## Commander memory location");
+    expect(skill).toContain(
+      join(userDataDir, "commanders", "<commander-thread-id>", "Sparky-Commander.md"),
+    );
+    expect(skill).toContain(`version: ${CLAUDE_SPARKY_SKILL_VERSION}`);
+    expect(skill).not.toContain("{{");
+  });
+
+  it("tells Claude to search instead of guessing when the userdata folder is unresolved", () => {
+    const skill = buildClaudeSparkyPluginFiles({ userDataDir: undefined })[
+      "skills/Sparky/SKILL.md"
+    ];
+    expect(skill).toContain("Search for Sparky-Commander.md under the Sparky userdata folder");
   });
 
   it("adds a provider-only marker without changing Sparky's original chat text", () => {

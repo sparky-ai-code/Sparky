@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool-call icons</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #18181b; background: #fff; }
+  header { padding: 24px 28px 8px; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  header p { margin: 0; color: #52525b; }
+  h2 { font-size: 14px; font-weight: 600; margin: 28px 28px 10px; }
+  .ico { display: inline-block; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; margin-right: 12px; }
+  table { border-collapse: collapse; margin: 0 28px 32px; width: calc(100% - 56px); }
+  th, td { text-align: left; padding: 0; border-bottom: 1px solid #e4e4e7; }
+  th { font-weight: 600; color: #52525b; padding: 8px 12px; font-size: 12px; }
+  td { padding: 8px 12px; height: 44px; vertical-align: middle; }
+  td.prov { color: #52525b; width: 96px; }
+  td.name code, td.key code { font: 12px/1 ui-monospace, Consolas, monospace; }
+  td.key code { color: #71717a; }
+  td.cell { width: 150px; }
+  td.cell .ico { margin-right: 14px; }
+  td.light { background: #ffffff; color: #27272a; }
+  td.dark { background: #18181b; color: #e4e4e7; border-left: 1px solid #e4e4e7; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0; margin: 0 28px 40px; border-top: 1px solid #e4e4e7; border-left: 1px solid #e4e4e7; }
+  figure { margin: 0; padding: 16px 12px; border-right: 1px solid #e4e4e7; border-bottom: 1px solid #e4e4e7; }
+  figure .ico { margin-right: 12px; }
+  figcaption { margin-top: 10px; font: 11px/1.2 ui-monospace, Consolas, monospace; color: #71717a; }
+  .panel-dark { background: #18181b; color: #e4e4e7; padding: 16px 0 1px; }
+  .panel-dark h2 { color: #e4e4e7; }
+  .panel-dark .gallery { border-color: #3f3f46; }
+  .panel-dark figure { border-color: #3f3f46; }
+  .panel-dark figcaption { color: #a1a1aa; }
+  .panel-dark table th, .panel-dark table td { border-color: #3f3f46; }
+  .panel-dark table th { color: #a1a1aa; }
+  .panel-dark td.prov { color: #a1a1aa; }
+  .panel-dark td.key code { color: #a1a1aa; }
+  @media (prefers-color-scheme: dark) {
+    body { color: #e4e4e7; background: #18181b; }
+    header p { color: #a1a1aa; }
+    th, td, figure, .gallery { border-color: #3f3f46; }
+    th, td.prov { color: #a1a1aa; }
+    td.key code, figcaption { color: #a1a1aa; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-messages-square" viewBox="0 0 24 24"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"/></symbol>
+<symbol id="i-folder-git" viewBox="0 0 24 24"><circle cx="12" cy="13" r="2"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M14 13h3"/><path d="M7 13h3"/></symbol>
+<symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+<symbol id="i-circle-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/></symbol>
+<symbol id="i-square-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+<symbol id="i-file-plus-2" viewBox="0 0 24 24"><path d="M11.35 22H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v5.35"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M14 19h6"/><path d="M17 16v6"/></symbol>
+<symbol id="i-message-circle" viewBox="0 0 24 24"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></symbol>
+<symbol id="i-corner-down-right" viewBox="0 0 24 24"><path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></symbol>
+<symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol>
+<symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+<symbol id="i-plug-zap" viewBox="0 0 24 24"><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/></symbol>
+<symbol id="i-git-pull-request" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+<symbol id="i-calendar-clock" viewBox="0 0 24 24"><path d="M16 14v2.2l1.6 1"/><path d="M16 2v4"/><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M3 10h5"/><path d="M8 2v4"/><circle cx="16" cy="16" r="6"/></symbol>
+<symbol id="i-play-circle" viewBox="0 0 24 24"><path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/><circle cx="12" cy="12" r="10"/></symbol>
+<symbol id="i-pause-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="10" x2="10" y1="15" y2="9"/><line x1="14" x2="14" y1="15" y2="9"/></symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+<symbol id="i-panels-top-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></symbol>
+<symbol id="i-file-pen-line" viewBox="0 0 24 24"><path d="m18.226 5.226-2.52-2.52A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-.351"/><path d="M21.378 12.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/><path d="M8 18h1"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+<symbol id="i-folder-search" viewBox="0 0 24 24"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"/><path d="m21 21-1.9-1.9"/><circle cx="17" cy="17" r="3"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+<symbol id="i-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+<symbol id="i-split" viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"/><path d="m15 9 6-6"/></symbol>
+<symbol id="i-bookmark-plus" viewBox="0 0 24 24"><path d="M12 7v6"/><path d="M15 10H9"/><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></symbol>
+<symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></symbol>
+<symbol id="i-mouse-pointer-click" viewBox="0 0 24 24"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/></symbol>
+<symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+<symbol id="i-code-2" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
+<symbol id="i-hammer" viewBox="0 0 24 24"><path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/></symbol>
+<symbol id="i-search-web" viewBox="0 0 24 24"><path d="M4.75 9.75a5 5 0 1 0 10 0 5 5 0 0 0-10 0Z"/><path d="m13.4 13.4 5.85 5.85"/><path d="M9.75 6.9v5.7M6.9 9.75h5.7"/></symbol>
+</svg>
+<header>
+  <h1>Tool-call icons</h1>
+  <p>One stroke width (1.75 on a 24 grid), one colour (currentColor), no accent. Shown at 1x (14 px) and 2x (28 px) on light and dark backgrounds.</p>
+</header>
+
+<h2>Tool name to icon</h2>
+<table>
+  <thead>
+    <tr><th>Provider</th><th>Tool name</th><th>Icon</th><th>Light background</th><th>Dark background</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_threads_list</code></td>
+      <td class="key"><code>messages-square</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-messages-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-messages-square"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-messages-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-messages-square"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_project_branches</code></td>
+      <td class="key"><code>folder-git</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-git"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-git"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-git"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-git"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_thread_models</code></td>
+      <td class="key"><code>sliders-horizontal</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_thread_read</code></td>
+      <td class="key"><code>eye</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-eye"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-eye"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_thread_create</code></td>
+      <td class="key"><code>file-plus-2</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-plus-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-plus-2"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-plus-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-plus-2"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_thread_message</code></td>
+      <td class="key"><code>message-circle</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-message-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-message-circle"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-message-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-message-circle"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_thread_steer</code></td>
+      <td class="key"><code>corner-down-right</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-corner-down-right"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-corner-down-right"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-corner-down-right"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-corner-down-right"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_thread_archive / sparky_thread_unarchive</code></td>
+      <td class="key"><code>archive</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-archive"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-archive"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-archive"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-archive"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_mcp_list_tools</code></td>
+      <td class="key"><code>list-checks</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_mcp_setup_server</code></td>
+      <td class="key"><code>plug-zap</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug-zap"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug-zap"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug-zap"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug-zap"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>sparky_mcp_call_tool</code></td>
+      <td class="key"><code>plug-zap</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug-zap"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug-zap"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug-zap"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug-zap"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>getpullrequestcomments</code></td>
+      <td class="key"><code>messages-square</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-messages-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-messages-square"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-messages-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-messages-square"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>review_pull_request</code></td>
+      <td class="key"><code>git-pull-request</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-git-pull-request"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-git-pull-request"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-git-pull-request"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-git-pull-request"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>create_worktree</code></td>
+      <td class="key"><code>folder-git</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-git"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-git"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-git"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-git"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>html_render</code></td>
+      <td class="key"><code>panels-top-left</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-panels-top-left"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-panels-top-left"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-panels-top-left"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-panels-top-left"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>read</code></td>
+      <td class="key"><code>file</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>write</code></td>
+      <td class="key"><code>file-plus-2</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-plus-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-plus-2"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-plus-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-plus-2"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>edit</code></td>
+      <td class="key"><code>file-pen-line</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-pen-line"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-pen-line"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-pen-line"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-pen-line"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>ls / list_files</code></td>
+      <td class="key"><code>folder</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>grep</code></td>
+      <td class="key"><code>search</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>find</code></td>
+      <td class="key"><code>folder-search</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-search"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-search"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>bash / bash_monitor</code></td>
+      <td class="key"><code>terminal</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-terminal"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-terminal"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>web_search</code></td>
+      <td class="key"><code>search-web</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search-web"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search-web"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search-web"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search-web"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>update_plan</code></td>
+      <td class="key"><code>list-checks</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>memory_update</code></td>
+      <td class="key"><code>bookmark</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-bookmark"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-bookmark"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-bookmark"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-bookmark"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>memory_search</code></td>
+      <td class="key"><code>search</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>memory_delete</code></td>
+      <td class="key"><code>trash-2</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-trash-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-trash-2"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-trash-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-trash-2"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>automation_list / automation_create</code></td>
+      <td class="key"><code>calendar-clock</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-calendar-clock"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-calendar-clock"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-calendar-clock"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-calendar-clock"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>automation_run_now</code></td>
+      <td class="key"><code>play-circle</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-play-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-play-circle"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-play-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-play-circle"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>automation_toggle</code></td>
+      <td class="key"><code>pause-circle</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-pause-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-pause-circle"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-pause-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-pause-circle"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>automation_delete</code></td>
+      <td class="key"><code>trash-2</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-trash-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-trash-2"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-trash-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-trash-2"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>image_view</code></td>
+      <td class="key"><code>eye</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-eye"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-eye"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>preview_snapshot</code></td>
+      <td class="key"><code>eye</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-eye"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-eye"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>preview_click</code></td>
+      <td class="key"><code>mouse-pointer-click</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-mouse-pointer-click"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-mouse-pointer-click"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-mouse-pointer-click"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-mouse-pointer-click"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>preview_type / preview_press</code></td>
+      <td class="key"><code>keyboard</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-keyboard"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-keyboard"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-keyboard"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-keyboard"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>preview_evaluate</code></td>
+      <td class="key"><code>code-2</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-code-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-code-2"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-code-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-code-2"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>preview_* (other)</code></td>
+      <td class="key"><code>globe</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-globe"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-globe"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-globe"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-globe"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>any name containing "archive"</code></td>
+      <td class="key"><code>archive</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-archive"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-archive"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-archive"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-archive"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Sparky</td>
+      <td class="name"><code>memory_add</code></td>
+      <td class="key"><code>bookmark-plus</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-bookmark-plus"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-bookmark-plus"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-bookmark-plus"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-bookmark-plus"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>Read</code></td>
+      <td class="key"><code>file</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>Write</code></td>
+      <td class="key"><code>file-plus-2</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-plus-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-plus-2"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-plus-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-plus-2"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>Edit / MultiEdit</code></td>
+      <td class="key"><code>file-pen-line</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-pen-line"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-pen-line"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-pen-line"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-pen-line"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>NotebookEdit</code></td>
+      <td class="key"><code>file-pen-line</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-pen-line"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-pen-line"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-pen-line"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-pen-line"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>Glob</code></td>
+      <td class="key"><code>folder-search</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-search"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-search"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>Grep</code></td>
+      <td class="key"><code>search</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>Bash / BashOutput</code></td>
+      <td class="key"><code>terminal</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-terminal"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-terminal"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>KillShell</code></td>
+      <td class="key"><code>square</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-square"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-square"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>ExitPlanMode</code></td>
+      <td class="key"><code>list-checks</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>WebFetch</code></td>
+      <td class="key"><code>globe</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-globe"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-globe"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-globe"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-globe"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>WebSearch</code></td>
+      <td class="key"><code>search-web</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search-web"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search-web"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search-web"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search-web"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>TodoWrite</code></td>
+      <td class="key"><code>list-checks</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>Task / Agent</code></td>
+      <td class="key"><code>split</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-split"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-split"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-split"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-split"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Claude Code</td>
+      <td class="name"><code>AskUserQuestion</code></td>
+      <td class="key"><code>message-circle</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-message-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-message-circle"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-message-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-message-circle"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Shared</td>
+      <td class="name"><code>MCP tool call (no name match)</code></td>
+      <td class="key"><code>plug</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Shared</td>
+      <td class="name"><code>Command row (no name match)</code></td>
+      <td class="key"><code>terminal</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-terminal"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-terminal"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Shared</td>
+      <td class="name"><code>File change row (no name match)</code></td>
+      <td class="key"><code>square-pen</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-square-pen"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-square-pen"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-square-pen"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-square-pen"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Shared</td>
+      <td class="name"><code>Thinking row (not a tool call)</code></td>
+      <td class="key"><code>circle-dot</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-circle-dot"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-circle-dot"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-circle-dot"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-circle-dot"/></svg></td>
+    </tr>
+    <tr>
+      <td class="prov">Shared</td>
+      <td class="name"><code>Unknown tool (fallback)</code></td>
+      <td class="key"><code>hammer</code></td>
+      <td class="cell light"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-hammer"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-hammer"/></svg></td>
+      <td class="cell dark"><svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-hammer"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-hammer"/></svg></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Icon set</h2>
+<div class="gallery">
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-messages-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-messages-square"/></svg>
+      <figcaption><code>messages-square</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-git"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-git"/></svg>
+      <figcaption><code>folder-git</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-sliders-horizontal"/></svg>
+      <figcaption><code>sliders-horizontal</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-circle-dot"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-circle-dot"/></svg>
+      <figcaption><code>circle-dot</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-wrench"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-wrench"/></svg>
+      <figcaption><code>wrench</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-square-pen"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-square-pen"/></svg>
+      <figcaption><code>square-pen</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-plus-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-plus-2"/></svg>
+      <figcaption><code>file-plus-2</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-message-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-message-circle"/></svg>
+      <figcaption><code>message-circle</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-corner-down-right"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-corner-down-right"/></svg>
+      <figcaption><code>corner-down-right</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-archive"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-archive"/></svg>
+      <figcaption><code>archive</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-list-checks"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-list-checks"/></svg>
+      <figcaption><code>list-checks</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug-zap"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug-zap"/></svg>
+      <figcaption><code>plug-zap</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-plug"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-plug"/></svg>
+      <figcaption><code>plug</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-git-pull-request"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-git-pull-request"/></svg>
+      <figcaption><code>git-pull-request</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-calendar-clock"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-calendar-clock"/></svg>
+      <figcaption><code>calendar-clock</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-play-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-play-circle"/></svg>
+      <figcaption><code>play-circle</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-pause-circle"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-pause-circle"/></svg>
+      <figcaption><code>pause-circle</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-trash-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-trash-2"/></svg>
+      <figcaption><code>trash-2</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-panels-top-left"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-panels-top-left"/></svg>
+      <figcaption><code>panels-top-left</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-eye"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-eye"/></svg>
+      <figcaption><code>eye</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file"/></svg>
+      <figcaption><code>file</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-file-pen-line"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-file-pen-line"/></svg>
+      <figcaption><code>file-pen-line</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder"/></svg>
+      <figcaption><code>folder</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-folder-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-folder-search"/></svg>
+      <figcaption><code>folder-search</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search"/></svg>
+      <figcaption><code>search</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-terminal"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-terminal"/></svg>
+      <figcaption><code>terminal</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-square"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-square"/></svg>
+      <figcaption><code>square</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-globe"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-globe"/></svg>
+      <figcaption><code>globe</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-split"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-split"/></svg>
+      <figcaption><code>split</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-bookmark-plus"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-bookmark-plus"/></svg>
+      <figcaption><code>bookmark-plus</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-bookmark"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-bookmark"/></svg>
+      <figcaption><code>bookmark</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-mouse-pointer-click"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-mouse-pointer-click"/></svg>
+      <figcaption><code>mouse-pointer-click</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-keyboard"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-keyboard"/></svg>
+      <figcaption><code>keyboard</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-code-2"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-code-2"/></svg>
+      <figcaption><code>code-2</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-hammer"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-hammer"/></svg>
+      <figcaption><code>hammer</code></figcaption>
+    </figure>
+    <figure>
+      <svg class="ico" width="14" height="14" aria-hidden="true"><use href="#i-search-web"/></svg><svg class="ico" width="28" height="28" aria-hidden="true"><use href="#i-search-web"/></svg>
+      <figcaption><code>search-web</code></figcaption>
+    </figure>
+</div>
+</body>
+</html>

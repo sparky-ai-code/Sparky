@@ -5,7 +5,9 @@ import {
   readLocalModelAnalyticsEvents,
   type LocalModelUsageEvent,
 } from "../../account/modelAnalytics";
+import { useClaudeUsageSnapshot } from "../../account/claudeUsageLimits";
 import { Button } from "../ui/button";
+import { ClaudeUsageLimitsSection } from "./ClaudeUsageLimitsSection";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { getDisplayModelName, getModelProviderPresentation } from "../chat/providerIconUtils";
 import { SettingsPageContainer } from "./settingsLayout";
@@ -305,11 +307,18 @@ export function UserAnalyticsSettingsPanel() {
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState<WindowDays>(30);
   const [refreshToken, setRefreshToken] = useState(0);
+  const [claudeNow, setClaudeNow] = useState(() => Date.now());
+  const claudeUsage = useClaudeUsageSnapshot();
 
   useEffect(() => {
     setEvents(readLocalModelAnalyticsEvents());
     setLoading(false);
   }, [refreshToken]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setClaudeNow(Date.now()), 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const periodEvents = useMemo(() => {
     const cutoff = new Date();
@@ -434,6 +443,8 @@ export function UserAnalyticsSettingsPanel() {
           </div>
         </div>
       </header>
+
+      <ClaudeUsageLimitsSection snapshot={claudeUsage} now={claudeNow} />
 
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading usage…</p>

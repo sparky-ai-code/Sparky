@@ -35,6 +35,7 @@ import { discoverSparkyModels, type SparkyModelDiscovery } from "./SparkyModelCa
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { ServerConfig } from "../../config.ts";
 import { COMPUTER_USE_SKILL } from "./computerUseSkill.ts";
+import { SPARKY_AGENT_GUIDE } from "./sparkyClaudeSkill.ts";
 import packageJson from "../../../package.json" with { type: "json" };
 
 const DRIVER_KIND = ProviderDriverKind.make("sparky");
@@ -365,7 +366,7 @@ export const SparkyDriver: ProviderDriver<
                     .filter((part) => part.length > 0)
                     .join("\n\n")
                 : "";
-              return [personalityPrompt, custom, computerUse, SPARKY_PLUGIN_INSTRUCTIONS]
+              return [personalityPrompt, custom, computerUse, SPARKY_AGENT_GUIDE, SPARKY_PLUGIN_INSTRUCTIONS]
                 .filter((instructions) => instructions.length > 0)
                 .join("\n\n");
             }),

@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off
+
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -29,6 +31,12 @@ You are running inside Sparky, a desktop app that hosts agent threads. Use the s
 - Do not message your own thread. Plan-mode threads cannot create or message threads.
 - Report to the user with a short summary. Keep agent-to-agent messages out of the user's chat.
 `;
+
+// The same guidance for the built-in Sparky agent. It goes into the system prompt without the
+// Claude Code frontmatter, so the built-in harness follows the same delegation rules.
+const FRONTMATTER = /^---[\s\S]*?---\n/;
+export const SPARKY_AGENT_GUIDE =
+  '<built_in_skill name="sparky">\n' + SPARKY_CLAUDE_SKILL.replace(FRONTMATTER, "") + "</built_in_skill>";
 
 // Writes the skill to <homeDir>/.claude/skills/Sparky/SKILL.md. Returns false if it could not be written.
 // Rewrites the file when its content differs, so an updated app always ships the current skill.

@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { addCommanderAutomationListener, createCommanderStore } from "./commanderStore.ts";
@@ -12,11 +13,11 @@ const local = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, m
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(NodePath.join(tmpdir(), "commander-manager-"));
+  root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "commander-manager-"));
 });
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await NodeFSP.rm(root, { recursive: true, force: true });
 });
 
 function build(start: Date) {
@@ -49,8 +50,8 @@ describe("memory schedule manager", () => {
     await flush();
 
     expect(reorganize.mock.calls.map((call) => call[0]).sort()).toEqual(["cmd-a", "cmd-b"]);
-    expect(existsSync(schedulePath("cmd-a"))).toBe(true);
-    expect(existsSync(schedulePath("cmd-b"))).toBe(true);
+    expect(NodeFS.existsSync(schedulePath("cmd-a"))).toBe(true);
+    expect(NodeFS.existsSync(schedulePath("cmd-b"))).toBe(true);
   });
 
   it("starting twice does not arm a second timer", async () => {
@@ -72,9 +73,9 @@ describe("memory schedule manager", () => {
     const { manager } = build(local(2026, 12, 5, 4, 0));
     await manager.start("cmd-a");
     await manager.configure("cmd-a", { time: "06:00" });
-    expect(existsSync(schedulePath("cmd-a"))).toBe(true);
+    expect(NodeFS.existsSync(schedulePath("cmd-a"))).toBe(true);
     await manager.deleteState("cmd-a");
-    expect(existsSync(schedulePath("cmd-a"))).toBe(false);
+    expect(NodeFS.existsSync(schedulePath("cmd-a"))).toBe(false);
   });
 
   it("refuses ids that could escape the store root", async () => {
@@ -85,9 +86,9 @@ describe("memory schedule manager", () => {
 
   it("reports a corrupt schedule file and keeps defaults, without crashing", async () => {
     const { manager, onProblem } = build(local(2026, 12, 5, 4, 0));
-    const { mkdir } = await import("node:fs/promises");
-    await mkdir(NodePath.join(root, "cmd-bad"), { recursive: true });
-    await writeFile(schedulePath("cmd-bad"), "{oops", "utf8");
+    
+    await NodeFSP.mkdir(NodePath.join(root, "cmd-bad"), { recursive: true });
+    await NodeFSP.writeFile(schedulePath("cmd-bad"), "{oops", "utf8");
     await manager.start("cmd-bad");
     expect(onProblem).toHaveBeenCalledWith("cmd-bad", expect.objectContaining({ kind: "load" }));
     expect(manager.nextRunAt("cmd-bad")).toEqual(local(2026, 12, 5, 5, 0));
@@ -120,7 +121,7 @@ describe("memory schedule follows the Commander lifecycle through the store", ()
     // A schedule change is saved to disk, so there is a file to keep or delete.
     const lcSchedule = NodePath.join(storeRoot, "lc-1", COMMANDER_SCHEDULE_FILE_NAME);
     await manager.configure("lc-1", { time: "06:00" });
-    expect(existsSync(lcSchedule)).toBe(true);
+    expect(NodeFS.existsSync(lcSchedule)).toBe(true);
 
     await store.remove({
       threadId: "lc-1",
@@ -128,6 +129,6 @@ describe("memory schedule follows the Commander lifecycle through the store", ()
       deleteActivityLog: false,
       deleteBackgroundThreads: false,
     });
-    expect(existsSync(lcSchedule)).toBe(false);
+    expect(NodeFS.existsSync(lcSchedule)).toBe(false);
   });
 });

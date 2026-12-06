@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDateInEffect:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// The default clock is used outside Effect by the promise-based store; callers can inject `now`.
 /**
  * Plain-file store for Commander triggers and the background-thread registry.
  *
@@ -14,9 +15,14 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { CommanderError } from "@sparky/contracts";
 
 import type { Trigger } from "./triggerRunner.ts";
 import type { TriggerDisplayMode } from "./triggerPolicy.ts";
+
+/** Trigger failures are tagged so callers see a typed CommanderError, not a plain Error. */
+const triggerError = (reason: "invalid-input" | "storage" | "not-found", message: string) =>
+  new CommanderError({ operation: "trigger", reason, message });
 
 export const TRIGGER_STORE_FILE_NAME = "triggers.json";
 export const MAX_TRIGGER_GOAL_CHARS = 4_000;
@@ -69,10 +75,10 @@ export function validateTriggerText(input: { name: string; goal: string }): void
   const name = input.name.trim();
   const goal = input.goal.trim();
   if (name.length === 0 || name.length > MAX_TRIGGER_NAME_CHARS) {
-    throw new Error(`Trigger name must be 1-${MAX_TRIGGER_NAME_CHARS} characters.`);
+    throw triggerError("invalid-input", `Trigger name must be 1-${MAX_TRIGGER_NAME_CHARS} characters.`);
   }
   if (goal.length === 0 || goal.length > MAX_TRIGGER_GOAL_CHARS) {
-    throw new Error(`Trigger goal must be 1-${MAX_TRIGGER_GOAL_CHARS} characters.`);
+    throw triggerError("invalid-input", `Trigger goal must be 1-${MAX_TRIGGER_GOAL_CHARS} characters.`);
   }
 }
 
@@ -86,10 +92,10 @@ function isDisplayMode(value: unknown): value is TriggerDisplayMode {
 
 function parseStoredFile(raw: string): StoredFile {
   const parsed: unknown = JSON.parse(raw);
-  if (typeof parsed !== "object" || parsed === null) throw new Error("not an object");
+  if (typeof parsed !== "object" || parsed === null) throw triggerError("storage", "not an object");
   const candidate = parsed as Partial<StoredFile>;
   if (candidate.version !== 1 || !Array.isArray(candidate.triggers)) {
-    throw new Error("unsupported triggers.json shape");
+    throw triggerError("storage", "unsupported triggers.json shape");
   }
   const triggers = candidate.triggers.filter(
     (t): t is Trigger =>
@@ -186,7 +192,7 @@ export function createTriggerStore(input: {
         const current = file.triggers.find(
           (t) => t.id === triggerId && t.commanderId === commanderId,
         );
-        if (!current) throw new Error(`No trigger ${triggerId} for this Commander.`);
+        if (!current) throw triggerError("not-found", `No trigger ${triggerId} for this Commander.`);
         const next: Trigger = {
           ...current,
           ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),

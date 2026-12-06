@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
 /**
  * Daily memory reorganization schedule for one Commander (spec section 6).
  *
@@ -12,8 +13,8 @@
  *
  * @module commander/memorySchedule
  */
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
 export const DEFAULT_MEMORY_RUN_TIME = "05:00";
 export const DEFAULT_MEMORY_INTERVAL_DAYS = 1;
@@ -168,7 +169,7 @@ export function createJsonMemoryScheduleStore(filePath: string): MemoryScheduleS
     async load() {
       let text: string;
       try {
-        text = await readFile(filePath, "utf8");
+        text = await NodeFSP.readFile(filePath, "utf8");
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
           return { state: DEFAULT_MEMORY_SCHEDULE_STATE };
@@ -188,13 +189,13 @@ export function createJsonMemoryScheduleStore(filePath: string): MemoryScheduleS
       }
     },
     async save(state) {
-      await mkdir(dirname(filePath), { recursive: true });
+      await NodeFSP.mkdir(NodePath.dirname(filePath), { recursive: true });
       const tempPath = `${filePath}.${process.pid}.tmp`;
-      await writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-      await rename(tempPath, filePath);
+      await NodeFSP.writeFile(tempPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+      await NodeFSP.rename(tempPath, filePath);
     },
     async remove() {
-      await rm(filePath, { force: true });
+      await NodeFSP.rm(filePath, { force: true });
     },
   };
 }

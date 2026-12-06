@@ -1,6 +1,7 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   DEFAULT_MEMORY_SCHEDULE_STATE,
@@ -259,13 +260,13 @@ describe("memory scheduler", () => {
 describe("JSON file schedule store", () => {
   let dir: string | undefined;
   afterEach(async () => {
-    if (dir) await rm(dir, { recursive: true, force: true });
+    if (dir) await NodeFSP.rm(dir, { recursive: true, force: true });
     dir = undefined;
   });
 
   it("returns defaults when no file exists, then round-trips a saved state", async () => {
-    dir = await mkdtemp(join(tmpdir(), "commander-schedule-"));
-    const path = join(dir, "nested", "schedule.json");
+    dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "commander-schedule-"));
+    const path = NodePath.join(dir, "nested", "schedule.json");
     const store = createJsonMemoryScheduleStore(path);
 
     expect((await store.load()).state).toEqual(DEFAULT_MEMORY_SCHEDULE_STATE);
@@ -277,19 +278,19 @@ describe("JSON file schedule store", () => {
     };
     await store.save(state);
     expect((await store.load()).state).toEqual(state);
-    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(state);
+    expect(JSON.parse(await NodeFSP.readFile(path, "utf8"))).toEqual(state);
 
     await store.remove();
     expect((await store.load()).state).toEqual(DEFAULT_MEMORY_SCHEDULE_STATE);
   });
 
   it("degrades to defaults with a problem for a corrupt file, without deleting it", async () => {
-    dir = await mkdtemp(join(tmpdir(), "commander-schedule-"));
-    const path = join(dir, "schedule.json");
-    await writeFile(path, "{broken", "utf8");
+    dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "commander-schedule-"));
+    const path = NodePath.join(dir, "schedule.json");
+    await NodeFSP.writeFile(path, "{broken", "utf8");
     const result = await createJsonMemoryScheduleStore(path).load();
     expect(result.state).toEqual(DEFAULT_MEMORY_SCHEDULE_STATE);
     expect(result.problem).toBeTruthy();
-    expect(await readFile(path, "utf8")).toBe("{broken");
+    expect(await NodeFSP.readFile(path, "utf8")).toBe("{broken");
   });
 });

@@ -1,3 +1,4 @@
+import type { CommanderRecord } from "@sparky/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   commanderTurnText,
@@ -7,9 +8,9 @@ import {
   type TurnMemoryStore,
 } from "./commanderTurnMemory.ts";
 
-const record = (threadId: string, active: boolean) => ({
+const record = (threadId: string, active: boolean): CommanderRecord => ({
   threadId,
-  icon: { kind: "lucide" as const, name: "bot" },
+  icon: { kind: "lucide", name: "bot" },
   promotedAt: "2026-12-05T00:00:00.000Z",
   promotedBy: "user" as const,
   active,

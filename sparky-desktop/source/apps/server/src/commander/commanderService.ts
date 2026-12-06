@@ -1,9 +1,10 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
 import * as NodePath from "node:path";
 
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { CommanderError } from "@sparky/contracts";
 
 import * as ServerConfig from "../config.ts";
@@ -18,7 +19,7 @@ import { createMemoryScheduleManager, systemTimers } from "./memoryScheduleManag
 export class CommanderStoreService extends Context.Service<
   CommanderStoreService,
   CommanderStore
->()("t3/commander/CommanderStoreService") {}
+>()("t3/commander/commanderService/CommanderStoreService") {}
 
 /** Wrap a store call so every failure reaches the client as a typed CommanderError. */
 export function commanderCall<A>(
@@ -28,7 +29,7 @@ export function commanderCall<A>(
   return Effect.tryPromise({
     try: run,
     catch: (cause) =>
-      cause instanceof CommanderError
+      Schema.is(CommanderError)(cause)
         ? cause
         : new CommanderError({
             operation,

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDateInEffect:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
 import * as NodeFS from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -16,8 +16,8 @@ const PNG_DATA_URL = `data:image/png;base64,${Buffer.from("png-bytes").toString(
 
 describe("commanderStore", () => {
   let root: string;
-  let stopAutomation: ReturnType<typeof vi.fn>;
-  let deleteBackgroundThread: ReturnType<typeof vi.fn>;
+  let stopAutomation = vi.fn<(threadId: string) => void>();
+  let deleteBackgroundThread = vi.fn<(threadId: string) => Promise<boolean>>();
 
   const makeStore = () =>
     createCommanderStore({
@@ -30,8 +30,8 @@ describe("commanderStore", () => {
 
   beforeEach(async () => {
     root = await NodeFS.mkdtemp(NodePath.join(NodeOS.tmpdir(), "commander-store-"));
-    stopAutomation = vi.fn();
-    deleteBackgroundThread = vi.fn(async () => true);
+    stopAutomation = vi.fn<(threadId: string) => void>();
+    deleteBackgroundThread = vi.fn<(threadId: string) => Promise<boolean>>(async () => true);
   });
 
   afterEach(async () => {

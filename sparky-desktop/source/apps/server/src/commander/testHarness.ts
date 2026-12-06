@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off
 /**
  * Shared test harness for the Commander feature. Used only by tests; it is not
  * imported by the app. Everything is in memory: no disk, no network, no real

@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off
 /**
  * Owns one memory schedule per Commander and ties it to the Commander lifecycle
  * (spec sections 2 and 6):
@@ -13,6 +14,7 @@
  *
  * @module commander/memoryScheduleManager
  */
+import { CommanderError } from "@sparky/contracts";
 import * as NodePath from "node:path";
 
 import type { CommanderAutomationListener } from "./commanderStore.ts";
@@ -62,7 +64,11 @@ const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 function assertSafeId(threadId: string): void {
   if (!SAFE_ID.test(threadId) || threadId.includes("..")) {
-    throw new Error(`Invalid Commander id for a memory schedule: ${threadId}`);
+    throw new CommanderError({
+      operation: "memory.schedule",
+      reason: "invalid-input",
+      message: `Invalid Commander id for a memory schedule: ${threadId}`,
+    });
   }
 }
 

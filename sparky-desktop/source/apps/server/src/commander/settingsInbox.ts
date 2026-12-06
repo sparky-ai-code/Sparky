@@ -26,8 +26,10 @@ export interface SettingsInboxOptions extends SettingsActionDeps {
 export function createSettingsInbox(
   options: SettingsInboxOptions,
 ): CommanderInbox<SettingChangeRequest, SettingChangeOutcome> {
+  const onInboxEvent = options.onInboxEvent;
   return createCommanderInbox<SettingChangeRequest, SettingChangeOutcome>({
     handle: (request) => applyCommanderSettingChange(request, options),
-    onEvent: options.onInboxEvent,
+    // Set the key only when there is a listener: `undefined` is not a valid value for it.
+    ...(onInboxEvent !== undefined ? { onEvent: onInboxEvent } : {}),
   });
 }

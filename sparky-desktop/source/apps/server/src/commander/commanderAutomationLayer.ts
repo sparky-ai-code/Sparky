@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDateInEffect:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// The sync `now` port for the promise-based automation reads the wall clock; it is injectable.
 /**
  * Server composition root for Commander automation.
  *
@@ -20,6 +21,7 @@ import type { ModelSelection } from "@sparky/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -34,6 +36,12 @@ import type { CommanderJudge } from "./commanderAutomation.ts";
 import { resolveSparkyBinaryPath } from "./sparkyBinaryPath.ts";
 import { createTriggerStore } from "./triggerStore.ts";
 
+/** Raised when a Commander thread or its project cannot be read from the read model. */
+export class CommanderAutomationLookupError extends Schema.TaggedErrorClass<CommanderAutomationLookupError>()(
+  "CommanderAutomationLookupError",
+  { commanderId: Schema.String, message: Schema.String },
+) {}
+
 export const commanderAutomationProgram = Effect.gen(function* () {
   const engine = yield* OrchestrationEngineService;
   const snapshots = yield* ProjectionSnapshotQuery;
@@ -47,11 +55,21 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       Effect.flatMap((readModel) => {
         const thread = readModel.threads.find((entry) => entry.id === commanderId);
         if (!thread) {
-          return Effect.fail(new Error(`Commander thread ${commanderId} was not found.`));
+          return Effect.fail(
+            new CommanderAutomationLookupError({
+              commanderId,
+              message: `Commander thread ${commanderId} was not found.`,
+            }),
+          );
         }
         const project = readModel.projects.find((entry) => entry.id === thread.projectId);
         if (!project) {
-          return Effect.fail(new Error(`Project for Commander ${commanderId} was not found.`));
+          return Effect.fail(
+            new CommanderAutomationLookupError({
+              commanderId,
+              message: `Project for Commander ${commanderId} was not found.`,
+            }),
+          );
         }
         return Effect.succeed({
           projectId: thread.projectId,

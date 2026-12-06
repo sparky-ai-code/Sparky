@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDateInEffect:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -147,7 +147,11 @@ export function createCommanderStore(input: {
     try {
       const parsed = JSON.parse(text) as IndexFile;
       if (parsed?.version !== 1 || typeof parsed.commanders !== "object" || !parsed.commanders) {
-        throw new Error("unsupported index shape");
+        throw new CommanderError({
+          operation,
+          reason: "storage",
+          message: "The Commander index has an unsupported shape.",
+        });
       }
       return parsed;
     } catch (cause) {

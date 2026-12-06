@@ -161,6 +161,14 @@ import {
   WhiteboardUpdateInput,
 } from "./whiteboard.ts";
 import {
+  Doc,
+  DocsCreateInput,
+  DocsError,
+  DocsListResult,
+  DocsReadInput,
+  DocsUpdateInput,
+} from "./docs.ts";
+import {
   McpServerConnectionStatus,
   ServerSettings,
   ServerSettingsError,
@@ -265,6 +273,11 @@ export const WS_METHODS = {
   whiteboardRead: "whiteboard.read",
   whiteboardUpdate: "whiteboard.update",
   whiteboardDelete: "whiteboard.delete",
+  // Local docs methods
+  docsList: "docs.list",
+  docsCreate: "docs.create",
+  docsRead: "docs.read",
+  docsUpdate: "docs.update",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -457,6 +470,30 @@ export const WsWhiteboardDeleteRpc = Rpc.make(WS_METHODS.whiteboardDelete, {
   payload: WhiteboardDeleteInput,
   success: WhiteboardDeleteResult,
   error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsListRpc = Rpc.make(WS_METHODS.docsList, {
+  payload: Schema.Struct({}),
+  success: DocsListResult,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsCreateRpc = Rpc.make(WS_METHODS.docsCreate, {
+  payload: DocsCreateInput,
+  success: Doc,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsReadRpc = Rpc.make(WS_METHODS.docsRead, {
+  payload: DocsReadInput,
+  success: Doc,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsUpdateRpc = Rpc.make(WS_METHODS.docsUpdate, {
+  payload: DocsUpdateInput,
+  success: Doc,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
 });
 
 export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -857,6 +894,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsWhiteboardReadRpc,
   WsWhiteboardUpdateRpc,
   WsWhiteboardDeleteRpc,
+  WsDocsListRpc,
+  WsDocsCreateRpc,
+  WsDocsReadRpc,
+  WsDocsUpdateRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,

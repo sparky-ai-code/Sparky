@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import * as Context from "effect/Context";
@@ -121,6 +122,34 @@ export function buildClaudeSparkyPluginFiles(options: {
 
 /** Plugin files with no userdata folder resolved (no Commander path written). */
 export const CLAUDE_SPARKY_PLUGIN_FILES = buildClaudeSparkyPluginFiles({ userDataDir: undefined });
+
+const COMMANDER_MEMORY_FILE = "Sparky-Commander.md";
+const COMMANDER_THREAD_ID_PATTERN = /^[A-Za-z0-9_-]+$/u;
+
+/**
+ * Creates or updates the Commander memory file at the path the skill names:
+ * `<userDataDir>/commanders/<commanderThreadId>/Sparky-Commander.md`. With no
+ * `content`, an existing file is kept and a missing one is created with an
+ * empty heading. Returns the file path.
+ */
+export async function writeSparkyCommanderMemory(options: {
+  readonly userDataDir: string;
+  readonly commanderThreadId: string;
+  readonly content?: string | undefined;
+}): Promise<string> {
+  if (!COMMANDER_THREAD_ID_PATTERN.test(options.commanderThreadId)) {
+    throw new Error(`Invalid Commander thread id: ${options.commanderThreadId}`);
+  }
+  const dir = join(options.userDataDir, "commanders", options.commanderThreadId);
+  const file = join(dir, COMMANDER_MEMORY_FILE);
+  await mkdir(dir, { recursive: true });
+  if (options.content !== undefined) {
+    await writeFile(file, options.content, "utf8");
+  } else if ((await readFile(file, "utf8").catch(() => undefined)) === undefined) {
+    await writeFile(file, "# Sparky Commander memory\n", "utf8");
+  }
+  return file;
+}
 
 /** Provider-only marker kept out of Sparky's persisted/displayed chat message. */
 export function claudeProviderMessageText(text: string): string {

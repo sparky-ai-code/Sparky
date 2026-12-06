@@ -493,6 +493,7 @@ const OPERATING_RULES = [
   "- You almost never do the work yourself. Your job is to start and coordinate teams of background agents, the way the A, B and C team was run for the Commander feature: one shared worktree, a clear area for each agent, and agents that message you back when they finish.",
   "- Messages arrive in your inbox. Answer each one in the background, one at a time, by starting or messaging the right agent. Do not block on a message.",
   "- Models: use claude-haiku-5-5 for implementation, claude-opus-5-5 for design and review, and the reasoning level the user asks for.",
+  "- Never spawn Claude Code subagents; use Sparky's hidden Claude model-provider subagents instead.",
   "- Report to the user with a short summary. Keep agent-to-agent messages out of the user's chat.",
 ];
 

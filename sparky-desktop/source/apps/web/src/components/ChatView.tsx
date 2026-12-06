@@ -211,6 +211,7 @@ import {
   useThread,
   useThreadProposedPlans,
   useThreadRefs,
+  useThreadShell,
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
@@ -2066,6 +2067,9 @@ function ChatViewContent(props: ChatViewProps) {
   useEffect(() => {
     if (phase !== "running") setSteeringStartedAt(null);
   }, [phase]);
+  // Hidden Commander background threads never notify. The shell carries the flag;
+  // the thread detail does not.
+  const isHiddenBackgroundThread = useThreadShell(routeThreadRef)?.hidden === true;
   const notificationTurnStatesRef = useRef(
     new Map<
       string,
@@ -2078,7 +2082,7 @@ function ChatViewContent(props: ChatViewProps) {
     >(),
   );
   useEffect(() => {
-    if (!isElectron || !activeThread || !activeLatestTurn) return;
+    if (!isElectron || !activeThread || !activeLatestTurn || isHiddenBackgroundThread) return;
 
     const turnId = activeLatestTurn.turnId;
     const turnKey = `${activeThread.environmentId}:${activeThread.id}:${String(turnId)}`;
@@ -2123,7 +2127,7 @@ function ChatViewContent(props: ChatViewProps) {
     void desktopBridge.showNotification({ title, body }).catch((error: unknown) => {
       console.error("Failed to show agent completion notification.", error);
     });
-  }, [activeLatestTurn, activeThread, isElectron, latestTurnSettled]);
+  }, [activeLatestTurn, activeThread, isElectron, isHiddenBackgroundThread, latestTurnSettled]);
   useEffect(() => {
     attachmentPreviewHandoffByMessageIdRef.current = attachmentPreviewHandoffByMessageId;
   }, [attachmentPreviewHandoffByMessageId]);

@@ -837,12 +837,20 @@ const makeWsRpcLayer = (
                     sequence,
                     threadId,
                   }),
+                // Hidden (Commander background) threads never appear in the shell
+                // list, so every later update for them is a removal, not an upsert.
                 onSome: (nextThread) =>
-                  Option.some<OrchestrationShellStreamEvent>({
-                    kind: "thread-upserted" as const,
-                    sequence,
-                    thread: nextThread,
-                  }),
+                  nextThread.hidden === true
+                    ? Option.some<OrchestrationShellStreamEvent>({
+                        kind: "thread-removed" as const,
+                        sequence,
+                        threadId,
+                      })
+                    : Option.some<OrchestrationShellStreamEvent>({
+                        kind: "thread-upserted" as const,
+                        sequence,
+                        thread: nextThread,
+                      }),
               }),
             ),
           ),

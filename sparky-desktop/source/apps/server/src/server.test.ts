@@ -6364,6 +6364,61 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),
   );
 
+  it.effect("subscribeShell sends thread-removed, not an upsert, for a hidden thread", () =>
+    Effect.gen(function* () {
+      const hiddenThreadId = ThreadId.make("thread-hidden-background");
+      const now = "2026-01-01T00:00:00.000Z";
+
+      // A hidden Commander thread still projects a shell row (it runs turns and
+      // emits events), so the stream must not surface it as an upsert: the
+      // sidebar would show it, and a later snapshot would drop it again.
+      const event: OrchestrationEvent = {
+        sequence: 1,
+        eventId: EventId.make("event-hidden-thread-turn"),
+        aggregateKind: "thread",
+        aggregateId: hiddenThreadId,
+        occurredAt: now,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        type: "thread.message-sent",
+        payload: {} as never,
+      };
+
+      yield* buildAppUnderTest({
+        layers: {
+          orchestrationEngine: {
+            latestSequence: Effect.succeed(1),
+            readEvents: () => Stream.make(event),
+          },
+          projectionSnapshotQuery: {
+            getThreadShellById: () =>
+              Effect.succeed(
+                Option.some(
+                  makeDefaultOrchestrationThreadShell({ id: hiddenThreadId, hidden: true }),
+                ),
+              ),
+          },
+        },
+      });
+
+      const wsUrl = yield* getWsServerUrl("/ws");
+      const items = yield* Effect.scoped(
+        withWsRpcClient(wsUrl, (client) =>
+          client[ORCHESTRATION_WS_METHODS.subscribeShell]({ afterSequence: 0 }).pipe(
+            Stream.take(1),
+            Stream.runCollect,
+          ),
+        ),
+      );
+
+      const [first] = Array.from(items);
+      assert.equal(first?.kind, "thread-removed");
+      assert.equal(first?.kind === "thread-removed" ? first.threadId : null, hiddenThreadId);
+    }).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
   it.effect("subscribeShell retries a transient shell projection refetch failure", () =>
     Effect.gen(function* () {
       const threadId = ThreadId.make("thread-transient-refetch");

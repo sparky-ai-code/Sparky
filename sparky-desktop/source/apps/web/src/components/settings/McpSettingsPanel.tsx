@@ -66,7 +66,7 @@ export function McpSettingsPanel() {
       save([
         ...connections,
         {
-          id: crypto.randomUUID(),
+          id: randomUUID(),
           name: normalizedName,
           url: parsedEndpoint.href,
           authorizationToken: authorizationToken.trim(),

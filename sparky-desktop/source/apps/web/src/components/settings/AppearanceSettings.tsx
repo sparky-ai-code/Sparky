@@ -9,6 +9,7 @@ import {
 } from "../../appearance";
 import { useTheme } from "../../hooks/useTheme";
 import { Button } from "../ui/button";
+import { randomUUID } from "~/lib/utils";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -42,7 +43,7 @@ export function AppearanceSettingsPanel() {
     const name = themeName.trim();
     if (!name) return;
     const accent = appearance.customColor ?? [...THEMES, ...appearance.customThemes].find((item) => item.id === appearance.theme)?.accent ?? "#175BFF";
-    const id = `custom-${crypto.randomUUID()}`;
+    const id = `custom-${randomUUID()}`;
     update({ customThemes: [...appearance.customThemes, { id, name, accent }], theme: id, customColor: null });
     setThemeName("");
   };

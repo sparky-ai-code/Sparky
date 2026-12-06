@@ -26,11 +26,15 @@ export interface AgentThreadAttribution {
 export function parseAgentThreadAttribution(text: string): AgentThreadAttribution | null {
   const match = /^\[Message from Sparky agent in thread (.+?) \(environment (.+?)\)\]\nReply to this agent with sparky_thread_message\(threadId=("(?:[^"\\]|\\.)*"), environmentId=("(?:[^"\\]|\\.)*")\)\. A reply in this conversation alone is not delivered to the sender\.\n\n([\s\S]*)$/.exec(text);
   if (!match) return null;
+  const [, , , threadLiteral, environmentLiteral, message] = match;
+  if (threadLiteral === undefined || environmentLiteral === undefined || message === undefined) {
+    return null;
+  }
   try {
-    const threadId = JSON.parse(match[3]) as unknown;
-    const environmentId = JSON.parse(match[4]) as unknown;
+    const threadId = JSON.parse(threadLiteral) as unknown;
+    const environmentId = JSON.parse(environmentLiteral) as unknown;
     if (typeof threadId !== "string" || typeof environmentId !== "string") return null;
-    return { threadId, environmentId, message: match[5] };
+    return { threadId, environmentId, message };
   } catch {
     return null;
   }

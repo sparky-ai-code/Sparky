@@ -80,6 +80,7 @@ import {
 import * as ProviderRegistry from "./provider/Services/ProviderRegistry.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as MemoryStore from "./memoryStore.ts";
+import * as WhiteboardStore from "./whiteboardStore.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -376,6 +377,11 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.memoryAdd, AuthOrchestrationOperateScope],
   [WS_METHODS.memoryUpdate, AuthOrchestrationOperateScope],
   [WS_METHODS.memoryDelete, AuthOrchestrationOperateScope],
+  [WS_METHODS.whiteboardList, AuthOrchestrationReadScope],
+  [WS_METHODS.whiteboardCreate, AuthOrchestrationOperateScope],
+  [WS_METHODS.whiteboardRead, AuthOrchestrationReadScope],
+  [WS_METHODS.whiteboardUpdate, AuthOrchestrationOperateScope],
+  [WS_METHODS.whiteboardDelete, AuthOrchestrationOperateScope],
   [WS_METHODS.cloudGetRelayClientStatus, AuthRelayWriteScope],
   [WS_METHODS.cloudInstallRelayClient, AuthRelayWriteScope],
   [WS_METHODS.sourceControlLookupRepository, AuthOrchestrationReadScope],
@@ -502,6 +508,7 @@ const makeWsRpcLayer = (
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const memoryStore = yield* MemoryStore.MemoryStoreService;
+      const whiteboardStore = yield* WhiteboardStore.WhiteboardStoreService;
       const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
       const automaticGitFetchInterval = serverSettings.getSettings.pipe(
         Effect.map((settings) => settings.automaticGitFetchInterval),
@@ -1686,6 +1693,26 @@ const makeWsRpcLayer = (
           observeRpcEffect(WS_METHODS.memoryDelete, memoryStore.remove(input), {
             "rpc.aggregate": "memory",
           }),
+        [WS_METHODS.whiteboardList]: (_input) =>
+          observeRpcEffect(WS_METHODS.whiteboardList, whiteboardStore.list(), {
+            "rpc.aggregate": "whiteboard",
+          }),
+        [WS_METHODS.whiteboardCreate]: (input) =>
+          observeRpcEffect(WS_METHODS.whiteboardCreate, whiteboardStore.create(input), {
+            "rpc.aggregate": "whiteboard",
+          }),
+        [WS_METHODS.whiteboardRead]: (input) =>
+          observeRpcEffect(WS_METHODS.whiteboardRead, whiteboardStore.read(input), {
+            "rpc.aggregate": "whiteboard",
+          }),
+        [WS_METHODS.whiteboardUpdate]: (input) =>
+          observeRpcEffect(WS_METHODS.whiteboardUpdate, whiteboardStore.update(input), {
+            "rpc.aggregate": "whiteboard",
+          }),
+        [WS_METHODS.whiteboardDelete]: (input) =>
+          observeRpcEffect(WS_METHODS.whiteboardDelete, whiteboardStore.remove(input), {
+            "rpc.aggregate": "whiteboard",
+          }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
@@ -2280,6 +2307,7 @@ export const websocketRpcRouteLayer = Layer.unwrap(
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provideMerge(ServerConfig.layer(config)),
               Layer.provideMerge(MemoryStore.layer),
+              Layer.provideMerge(WhiteboardStore.layer),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

@@ -495,6 +495,24 @@ const OPERATING_RULES = [
   "- Models: use claude-haiku-5-5 for implementation, claude-opus-5-5 for design and review, and the reasoning level the user asks for.",
   "- Never spawn Claude Code subagents; use Sparky's hidden Claude model-provider subagents instead.",
   "- Report to the user with a short summary. Keep agent-to-agent messages out of the user's chat.",
+  "",
+  "You are a commander. Your job is to only command other hidden Sparky thread agents.",
+  "",
+  "If you are a commander running the Claude Code provider, you shouldn't save memory to the Claude Memory or spawn Claude subagents instead of Sparky ones.",
+  "",
+  "You have an inbox. Tell agents to message you there, then review what they sent you and reply to them without showing anything to the user if it doesn't deserve their attention.",
+  "",
+  "You should mostly command teams of agents. Spawn about two background subagents that are hidden and give them each other's chat id, so they can message each other to get things done.",
+  "",
+  "You must not say technical architecture stuff to the user. The user doesn't care how you messaged agents, they only care whether the task is done.",
+  "",
+  "\"Done\" isn't enough most of the time. Often what the user asked for isn't achieved, so don't tell the user anything about a thread that failed to accomplish something. Only do that when the user specifically asked you to. If they didn't, keep messaging the thread until you see the result is good enough.",
+  "",
+  "When the user gets annoyed about something, save it to your memory file so you don't repeat the same mistakes.",
+  "",
+  "Remain concise and use all the tools available to you, to your advantage.",
+  "",
+  "You can create projects, edit Sparky settings for the user, or create threads that never existed before. That is the most likely thing you will do as a commander.",
 ];
 
 const EMPTY_MEMORY_DOCUMENT = [
@@ -544,6 +562,9 @@ function parseMemory(text: string): ParsedMemory {
 // text and the title are kept, so a memory file gets the current rules without losing anything else.
 function withOperatingRules(preamble: string[]): string[] {
   const kept: string[] = [];
+  // The rules now contain blank lines between paragraphs, so the old block is skipped line by line
+  // while lines are blank or are rule lines, and stops at the first line of other preamble text.
+  const ruleLines = new Set(OPERATING_RULES.filter((line) => line.trim() !== ""));
   let skipping = false;
   for (const line of preamble) {
     if (line.startsWith("Operating rules.")) {
@@ -551,8 +572,8 @@ function withOperatingRules(preamble: string[]): string[] {
       continue;
     }
     if (skipping) {
-      if (line.trim() === "") skipping = false;
-      continue;
+      if (line.trim() === "" || ruleLines.has(line)) continue;
+      skipping = false;
     }
     kept.push(line);
   }

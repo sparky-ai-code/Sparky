@@ -132,9 +132,9 @@ export function MemorySettingsPanel() {
             workspace.
           </p>
           <div className="relative">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <SearchIcon className="pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="pl-9"
+              className="ps-9"
               type="search"
               placeholder="Search memories"
               aria-label="Search memories"

@@ -564,7 +564,7 @@ const make = Effect.gen(function* () {
       activeSession !== undefined &&
       activeSession.providerInstanceId !== undefined
         ? activeSession.providerInstanceId
-        : thread.modelSelection.instanceId;
+        : (thread.session?.providerInstanceId ?? thread.modelSelection.instanceId);
     const storedDesiredModelSelection = yield* annotateModelSelectionContextSource({
       selection: requestedModelSelection ?? thread.modelSelection,
       thread,
@@ -573,12 +573,14 @@ const make = Effect.gen(function* () {
       providerService.getInstanceInfo(storedInstanceId).pipe(
         Effect.map((info) => ({ instanceId: storedInstanceId, info, migrated: false }) as const),
         Effect.catch((originalError) =>
-          providerService.getInstanceInfo(SPARKY_INSTANCE_ID).pipe(
-            Effect.map(
-              (info) => ({ instanceId: SPARKY_INSTANCE_ID, info, migrated: true }) as const,
-            ),
-            Effect.mapError(() => originalError),
-          ),
+          storedInstanceId === "claudeAgent"
+            ? Effect.fail(originalError)
+            : providerService.getInstanceInfo(SPARKY_INSTANCE_ID).pipe(
+                Effect.map(
+                  (info) => ({ instanceId: SPARKY_INSTANCE_ID, info, migrated: true }) as const,
+                ),
+                Effect.mapError(() => originalError),
+              ),
         ),
       );
     const currentResolution = yield* resolveInstanceWithSparkyMigration(
@@ -729,7 +731,14 @@ const make = Effect.gen(function* () {
     const existingSessionThreadId =
       thread.session && thread.session.status !== "stopped" && activeSession ? thread.id : null;
     if (existingSessionThreadId && activeSession) {
-      const runtimeModeChanged = thread.runtimeMode !== thread.session?.runtimeMode;
+      // A Claude Code turn can be running (a background job, or another thread
+      // steering it). Its process is long-lived and takes new messages on stdin,
+      // so a settings difference must not restart it mid-turn: startSession
+      // rejects an active turn, and the message would fail instead of steering.
+      const claudeTurnActive =
+        preferredProvider === "claudeAgent" && thread.session?.activeTurnId != null;
+      const runtimeModeChanged =
+        !claudeTurnActive && thread.runtimeMode !== thread.session?.runtimeMode;
       const activeWorkspaceContext: ProviderWorkspaceContext =
         activeSession.workspaceContext ??
         (workspaceContext === "none" && activeSession.cwd !== undefined
@@ -748,6 +757,7 @@ const make = Effect.gen(function* () {
       const shouldRestartForModelChange = modelChanged && sessionModelSwitch === "unsupported";
       const previousModelSelection = threadModelSelections.get(threadId) ?? thread.modelSelection;
       const shouldRestartForModelSelectionChange =
+        !claudeTurnActive &&
         preferredProvider === "claudeAgent" &&
         requestedModelSelection !== undefined &&
         !Equal.equals(previousModelSelection, requestedModelSelection);

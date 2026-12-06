@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  claudeCodeToolHeading,
+  resolveWorkEntryToolKey,
   computeStableMessagesTimelineRows,
   computeMessageDurationStart,
   deriveMessagesTimelineRows,
@@ -11,9 +13,11 @@ import {
 
 describe("parseAgentThreadAttribution", () => {
   it("extracts the sender address and hides the relay instructions from displayed text", () => {
-    expect(parseAgentThreadAttribution(
-      '[Message from Sparky agent in thread parent-thread (environment local-env)]\nReply to this agent with sparky_thread_message(threadId="parent-thread", environmentId="local-env"). A reply in this conversation alone is not delivered to the sender.\n\nReview tests.',
-    )).toEqual({ threadId: "parent-thread", environmentId: "local-env", message: "Review tests." });
+    expect(
+      parseAgentThreadAttribution(
+        '[Message from Sparky agent in thread parent-thread (environment local-env)]\nReply to this agent with sparky_thread_message(threadId="parent-thread", environmentId="local-env"). A reply in this conversation alone is not delivered to the sender.\n\nReview tests.',
+      ),
+    ).toEqual({ threadId: "parent-thread", environmentId: "local-env", message: "Review tests." });
   });
 
   it("leaves ordinary user messages unchanged", () => {
@@ -882,6 +886,67 @@ describe("deriveMessagesTimelineRows", () => {
     expect(rows.map((row) => row.id)).toEqual(["stale-streaming-entry", "working-indicator-row"]);
   });
 
+  it("keeps the working row when a finished assistant paragraph precedes a pending tool call", () => {
+    const entries = [
+      {
+        id: "commentary-1",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:05Z",
+        message: {
+          id: "commentary-1-message" as never,
+          role: "assistant" as const,
+          text: "Checking the first file.",
+          turnId: "turn-1" as never,
+          createdAt: "2026-01-01T00:00:05Z",
+          updatedAt: "2026-01-01T00:00:06Z",
+          streaming: false,
+        },
+      },
+      {
+        id: "commentary-2",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:07Z",
+        message: {
+          id: "commentary-2-message" as never,
+          role: "assistant" as const,
+          text: "I've added the fix and am checking those tests now.",
+          turnId: "turn-1" as never,
+          createdAt: "2026-01-01T00:00:07Z",
+          updatedAt: "2026-01-01T00:00:08Z",
+          streaming: false,
+        },
+      },
+    ];
+    const latestTurn = {
+      turnId: "turn-1" as never,
+      state: "running" as const,
+      startedAt: "2026-01-01T00:00:00Z",
+      completedAt: null,
+    };
+    const base = {
+      timelineEntries: entries,
+      latestTurn,
+      isWorking: true,
+      activeTurnStartedAt: "2026-01-01T00:00:00Z",
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    };
+
+    const whileProviderRunning = deriveMessagesTimelineRows({
+      ...base,
+      runningTurnId: "turn-1" as never,
+    });
+    expect(whileProviderRunning.map((row) => row.id)).toContain("working-indicator-row");
+
+    // Once the provider no longer reports the turn as running, the finished
+    // tail is accepted as completion (existing fallback behavior).
+    const afterProviderSettled = deriveMessagesTimelineRows({
+      ...base,
+      runningTurnId: null,
+    });
+    expect(afterProviderSettled.map((row) => row.id)).not.toContain("working-indicator-row");
+  });
+
   it("does not fold the active in-progress turn", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [
@@ -1429,5 +1494,32 @@ describe("computeStableMessagesTimelineRows", () => {
 
     expect(reordered).not.toBe(initial);
     expect(reordered.result).toEqual([initial.result[1], initial.result[0]]);
+  });
+});
+
+describe("Claude Code tool presentation", () => {
+  it("keys a Claude dynamic tool call on its title because it has no toolName", () => {
+    expect(resolveWorkEntryToolKey({ itemType: "dynamic_tool_call", toolTitle: "Bash" })).toBe(
+      "Bash",
+    );
+    expect(
+      resolveWorkEntryToolKey({
+        itemType: "dynamic_tool_call",
+        toolName: "sparky_thread_read",
+        toolTitle: "Read thread",
+      }),
+    ).toBe("sparky_thread_read");
+    expect(resolveWorkEntryToolKey({ itemType: "mcp_tool_call", toolTitle: "Bash" })).toBe(
+      undefined,
+    );
+  });
+
+  it("gives Claude Code tools readable headings, case-insensitively", () => {
+    expect(claudeCodeToolHeading("Bash")).toBe("Run command");
+    expect(claudeCodeToolHeading("webfetch")).toBe("Fetch web page");
+    expect(claudeCodeToolHeading("TodoWrite")).toBe("Update to-do list");
+    expect(claudeCodeToolHeading("Glob")).toBe("Find files");
+    expect(claudeCodeToolHeading("SomeCustomTool")).toBeUndefined();
+    expect(claudeCodeToolHeading(undefined)).toBeUndefined();
   });
 });

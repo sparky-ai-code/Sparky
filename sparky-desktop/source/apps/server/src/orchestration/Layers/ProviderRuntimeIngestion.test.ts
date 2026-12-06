@@ -2671,6 +2671,117 @@ describe("ProviderRuntimeIngestion", () => {
     expect(completionEvents).toHaveLength(1);
   });
 
+  it("keeps Claude text segments separate from the tool calls between them", async () => {
+    const harness = await createHarness({ serverSettings: { enableAssistantStreaming: true } });
+    const provider = ProviderDriverKind.make("claudeAgent");
+    const turnId = asTurnId("turn-claude-segments");
+    const at = (second: number) => `2026-01-01T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const base = { provider, threadId: asThreadId("thread-1"), turnId };
+    const segmentText = (itemId: string, second: number, text: string) => {
+      harness.emit({
+        ...base,
+        type: "item.started",
+        eventId: asEventId(`evt-${itemId}-started`),
+        createdAt: at(second),
+        itemId: asItemId(itemId),
+        payload: { itemType: "assistant_message", status: "inProgress" },
+      });
+      // The first delta is committed at once; the rest of the segment is only
+      // committed when the segment's item.completed flushes it.
+      harness.emit({
+        ...base,
+        type: "content.delta",
+        eventId: asEventId(`evt-${itemId}-delta-1`),
+        createdAt: at(second),
+        itemId: asItemId(itemId),
+        payload: { streamKind: "assistant_text", delta: text.slice(0, 4) },
+      });
+      if (text.length > 4)
+        harness.emit({
+          ...base,
+          type: "content.delta",
+          eventId: asEventId(`evt-${itemId}-delta-2`),
+          createdAt: at(second),
+          itemId: asItemId(itemId),
+          payload: { streamKind: "assistant_text", delta: text.slice(4) },
+        });
+      harness.emit({
+        ...base,
+        type: "item.completed",
+        eventId: asEventId(`evt-${itemId}-completed`),
+        createdAt: at(second),
+        itemId: asItemId(itemId),
+        payload: { itemType: "assistant_message", status: "completed", detail: text },
+      });
+    };
+    const tool = (itemId: string, second: number, status: "inProgress" | "completed") =>
+      harness.emit({
+        ...base,
+        type: status === "inProgress" ? "item.started" : "item.completed",
+        eventId: asEventId(`evt-${itemId}-${status}`),
+        createdAt: at(second),
+        itemId: asItemId(itemId),
+        payload: { itemType: "dynamic_tool_call", status, title: "Bash" },
+      });
+
+    harness.emit({
+      ...base,
+      type: "turn.started",
+      eventId: asEventId("evt-turn-started-claude-segments"),
+      createdAt: at(0),
+    });
+    await waitForThread(
+      harness.readModel,
+      (thread) => thread.session?.activeTurnId === "turn-claude-segments",
+    );
+
+    const first = "Let me check the config file before changing anything in this project.";
+    const second = "Found it. Updating the file now and then running the whole suite again.";
+    const third = "Ok.";
+    segmentText("claude-assistant-turn-claude-segments", 1, first);
+    tool("toolu-1", 2, "inProgress");
+    tool("toolu-1", 3, "completed");
+    segmentText("claude-assistant-turn-claude-segments-1", 4, second);
+    tool("toolu-2", 5, "inProgress");
+    tool("toolu-2", 6, "completed");
+    segmentText("claude-assistant-turn-claude-segments-2", 7, third);
+    harness.emit({
+      ...base,
+      type: "turn.completed",
+      eventId: asEventId("evt-turn-completed-claude-segments"),
+      createdAt: at(8),
+      payload: { state: "completed" },
+    });
+
+    const thread = await waitForThread(
+      harness.readModel,
+      (entry) =>
+        entry.session?.status === "ready" &&
+        entry.messages.filter(
+          (message: ProviderRuntimeTestMessage) =>
+            message.role === "assistant" && !message.streaming,
+        ).length === 3,
+    );
+    const assistantMessages = thread.messages.filter(
+      (message: ProviderRuntimeTestMessage) => message.role === "assistant",
+    );
+    expect(assistantMessages.map((message: ProviderRuntimeTestMessage) => message.id)).toEqual([
+      "assistant:claude-assistant-turn-claude-segments",
+      "assistant:claude-assistant-turn-claude-segments-1",
+      "assistant:claude-assistant-turn-claude-segments-2",
+    ]);
+    expect(assistantMessages.map((message: ProviderRuntimeTestMessage) => message.text)).toEqual([
+      first,
+      second,
+      third,
+    ]);
+    // Each segment keeps the time its text began, so it sorts between the tool
+    // calls around it.
+    expect(
+      assistantMessages.map((message: ProviderRuntimeTestMessage) => message.createdAt),
+    ).toEqual([at(1), at(4), at(7)]);
+  });
+
   it("maps canonical request events into approval activities with requestKind", async () => {
     const harness = await createHarness();
     const now = "2026-01-01T00:00:00.000Z";

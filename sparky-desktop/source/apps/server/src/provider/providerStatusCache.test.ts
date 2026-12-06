@@ -212,6 +212,39 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
     );
   });
 
+  it("drops cached Claude Code models that the live driver no longer reports", () => {
+    const cachedProvider = makeProvider(CLAUDE_AGENT_DRIVER, {
+      models: [
+        {
+          slug: "claude-sonnet-5-5",
+          name: "Claude Sonnet 5.5",
+          isCustom: false,
+          isDefault: true,
+          capabilities: emptyCapabilities,
+        },
+        { slug: "sonnet", name: "Claude Sonnet", isCustom: false, capabilities: emptyCapabilities },
+        { slug: "opus", name: "Claude Opus", isCustom: false, capabilities: emptyCapabilities },
+      ],
+    });
+    const fallbackProvider = makeProvider(CLAUDE_AGENT_DRIVER, {
+      models: [
+        {
+          slug: "claude-sonnet-5-5",
+          name: "Claude Sonnet 5.5",
+          isCustom: false,
+          isDefault: true,
+          capabilities: emptyCapabilities,
+        },
+      ],
+    });
+
+    const hydrated = hydrateCachedProvider({ cachedProvider, fallbackProvider });
+    assert.deepStrictEqual(
+      hydrated.models.map((model) => model.slug),
+      ["claude-sonnet-5-5"],
+    );
+  });
+
   it("replaces the previous Sparky catalog on every successful discovery refresh", () => {
     const previousProvider = makeProvider(SPARKY_DRIVER, {
       models: [

@@ -103,7 +103,7 @@ jobs:
           name: wsl-node-pty-x64
           path: wsl-prebuild
       - name: Build desktop application
-        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+        run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
       - name: Verify GitHub OAuth bundle
         run: node scripts/verify-github-oauth-build.mjs
       - name: Build unsigned Windows installer

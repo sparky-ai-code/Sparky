@@ -15,6 +15,7 @@ type NumericUsage = {
   readonly lastReasoningOutputTokens?: unknown;
   readonly lastUsedTokens?: unknown;
   readonly toolUses?: unknown;
+  readonly totalCostUsd?: unknown;
 };
 
 function numeric(value: unknown): number | undefined {
@@ -60,6 +61,7 @@ function usageForTurn(thread: OrchestrationThread, turnId: string): NumericUsage
         (sum("lastOutputTokens", "outputTokens") ?? 0) +
         (sum("lastReasoningOutputTokens", "reasoningOutputTokens") ?? 0),
     toolUses: latestToolUses,
+    totalCostUsd: sum("totalCostUsd"),
   };
 }
 
@@ -114,6 +116,8 @@ export async function recordCompletedTurnUsage(input: {
     reasoningOutputTokens: numeric(usage.lastReasoningOutputTokens),
     totalTokens,
     toolUses: numeric(usage.toolUses),
+    // Providers that report their own cost (Claude Code) win over the list-price estimate.
+    costUsd: numeric(usage.totalCostUsd),
     occurredAt: turn.completedAt ?? input.thread.updatedAt,
   };
   recordModelAnalyticsEvent(event);

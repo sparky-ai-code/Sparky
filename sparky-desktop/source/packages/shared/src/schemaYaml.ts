@@ -16,6 +16,14 @@ import {
   type ToStringOptions,
 } from "yaml";
 
+/**
+ * Parses YAML text directly (no schema getter). Throws on invalid YAML, so
+ * callers that treat bad input as "absent" should wrap it in try/catch.
+ */
+export function parseYamlText(text: string): unknown {
+  return parseYamlString(text);
+}
+
 export type YamlParseOptions = ParseOptions & DocumentOptions & SchemaOptions & ToJSOptions;
 export type YamlStringifyOptions = DocumentOptions &
   SchemaOptions &

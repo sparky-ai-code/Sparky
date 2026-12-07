@@ -16,7 +16,6 @@ import {
   useUpdatePrimarySettings,
 } from "~/hooks/useSettings";
 import { toastManager } from "../ui/toast";
-import { buildThreadGroupMenuItems, parseThreadGroupMenuAction } from "./threadGroupViews";
 
 // Thread groups are server settings (shared with Commander tools). Collapse
 // state is per-device, so it lives in client settings.
@@ -46,7 +45,7 @@ export function useThreadGroups() {
     toastManager.add({ type: "error", title });
   }, []);
 
-  // Returns the group id when the group exists afterwards, or null on failure.
+  // Creates an empty folder. Returns the folder id, or null on failure.
   const createGroup = useCallback(
     (name: string): string | null => {
       const result = createThreadGroup(threadGroups, { id: crypto.randomUUID(), name });
@@ -57,12 +56,32 @@ export function useThreadGroups() {
       if (!result.created) {
         toastManager.add({
           type: "info",
-          title: `A group named "${result.group?.name ?? name.trim()}" already exists`,
+          title: `A folder named "${result.group?.name ?? name.trim()}" already exists`,
         });
       } else {
         commitGroups(result.groups);
       }
       return result.group?.id ?? null;
+    },
+    [commitGroups, reportError, threadGroups],
+  );
+
+  // Creates a folder (or reuses one with the same name) and moves the thread
+  // into it in one settings write, so the new folder is never missing.
+  const createGroupAndMoveThread = useCallback(
+    (name: string, threadId: string): boolean => {
+      const created = createThreadGroup(threadGroups, { id: crypto.randomUUID(), name });
+      if (!created.ok || !created.group) {
+        reportError(created.ok ? "Enter a name for the folder." : created.message);
+        return false;
+      }
+      const moved = moveThreadToGroup(created.groups, threadId, created.group.id);
+      if (!moved.ok) {
+        reportError(moved.message);
+        return false;
+      }
+      commitGroups(moved.groups);
+      return true;
     },
     [commitGroups, reportError, threadGroups],
   );
@@ -83,7 +102,7 @@ export function useThreadGroups() {
     [commitGroups, reportError, threadGroups],
   );
 
-  // Deleting a group only unassigns its threads; they return to the main list.
+  // Deleting a folder only unassigns its threads; they return to the main list.
   const deleteGroup = useCallback(
     (groupId: string) => {
       commitGroups(deleteThreadGroup(threadGroups, groupId));
@@ -105,13 +124,13 @@ export function useThreadGroups() {
     [collapsedThreadGroupIds, setCollapsedGroupIds],
   );
 
-  // Moving a thread into a collapsed group expands it, so the drop is visible.
+  // Moving a thread into a collapsed folder expands it, so the move is visible.
   const moveThreadIntoGroup = useCallback(
-    (threadId: string, groupId: string) => {
+    (threadId: string, groupId: string): boolean => {
       const result = moveThreadToGroup(threadGroups, threadId, groupId);
       if (!result.ok) {
         reportError(result.message);
-        return;
+        return false;
       }
       if (findThreadGroupId(threadGroups, threadId) !== groupId) {
         commitGroups(result.groups);
@@ -119,6 +138,7 @@ export function useThreadGroups() {
       if (collapsedThreadGroupIds.includes(groupId)) {
         setCollapsedGroupIds(collapsedThreadGroupIds.filter((id) => id !== groupId));
       }
+      return true;
     },
     [collapsedThreadGroupIds, commitGroups, reportError, setCollapsedGroupIds, threadGroups],
   );
@@ -131,42 +151,23 @@ export function useThreadGroups() {
     [commitGroups, threadGroups],
   );
 
-  const getThreadMenuItems = useCallback(
-    (threadId: string) => buildThreadGroupMenuItems(threadGroups, threadId),
-    [threadGroups],
-  );
-
-  // Returns true when the clicked context-menu id was a group action.
-  const handleThreadMenuAction = useCallback(
-    (clicked: string, threadId: string): boolean => {
-      const action = parseThreadGroupMenuAction(clicked);
-      if (!action) return false;
-      if (action.type === "move") moveThreadIntoGroup(threadId, action.groupId);
-      else removeThreadFromGroup(threadId);
-      return true;
-    },
-    [moveThreadIntoGroup, removeThreadFromGroup],
-  );
-
   return useMemo(
     () => ({
       threadGroups,
       collapsedThreadGroupIds,
       createGroup,
+      createGroupAndMoveThread,
       renameGroup,
       deleteGroup,
       toggleGroupCollapsed,
       moveThreadIntoGroup,
       removeThreadFromGroup,
-      getThreadMenuItems,
-      handleThreadMenuAction,
     }),
     [
       collapsedThreadGroupIds,
       createGroup,
+      createGroupAndMoveThread,
       deleteGroup,
-      getThreadMenuItems,
-      handleThreadMenuAction,
       moveThreadIntoGroup,
       removeThreadFromGroup,
       renameGroup,

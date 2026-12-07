@@ -69,7 +69,6 @@
 
       .groups { display: flex; flex-direction: column; gap: 2px; }
       .group { border-radius: 8px; }
-      .group.drop-target { background: var(--accent); box-shadow: inset 0 0 0 1px var(--ring); }
       .group-toggle {
         width: 100%;
         display: flex;
@@ -157,16 +156,16 @@
     <main class="stage">
       <aside class="sidebar" aria-label="Thread sidebar preview">
         <div class="section-head">
-          <span class="section-label">Groups</span>
-          <button class="icon-btn" type="button" aria-label="Create group" title="New group">
+          <span class="section-label">Folders</span>
+          <button class="icon-btn" type="button" aria-label="Create folder" title="New folder">
             <!-- folder-plus -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6M9 13h6"/></svg>
           </button>
         </div>
 
         <div class="groups">
-          <!-- Group 1: expanded, with threads -->
-          <section class="group" aria-label="Group: Research">
+          <!-- Folder 1: expanded, with threads -->
+          <section class="group" aria-label="Folder: Research">
             <button class="group-toggle" type="button" aria-expanded="true">
               <svg class="chevron open" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>
               <span class="group-name">Research</span>
@@ -192,8 +191,8 @@
             </div>
           </section>
 
-          <!-- Group 2: collapsed, shown as a drop target while a thread is dragged over it -->
-          <section class="group drop-target" aria-label="Group: Release">
+          <!-- Folder 2: collapsed -->
+          <section class="group" aria-label="Folder: Release">
             <button class="group-toggle" type="button" aria-expanded="false">
               <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>
               <span class="group-name">Release 1.1</span>
@@ -204,7 +203,7 @@
 
         <div class="divider" aria-hidden="true"></div>
 
-        <!-- Ungrouped threads stay in the main list below the folders -->
+        <!-- Threads not in a folder stay in the main list below the folders -->
         <div class="threads">
           <div class="thread active">
             <div class="thread-title">Fix flaky terminal reconnect</div>
@@ -225,13 +224,13 @@
         </div>
       </aside>
 
-      <p class="caption">Static preview of the grouped sidebar. Groups are folders above the main thread list.</p>
+      <p class="caption">Static preview of the sidebar with folders. Folders sit above the main thread list.</p>
 
       <ul class="legend">
-        <li><strong>Create:</strong> the folder button in the Groups header.</li>
-        <li><strong>Rename / delete:</strong> double-click a group name, or right-click it.</li>
-        <li><strong>Move:</strong> drag a thread onto a group. Dragging it back to the list ungroups it.</li>
-        <li><strong>Collapse:</strong> click a group name. Collapse state stays on this device.</li>
+        <li><strong>Create:</strong> the + button in the Folders header. A folder can be empty.</li>
+        <li><strong>Rename / delete:</strong> double-click a folder name, or right-click it.</li>
+        <li><strong>Move:</strong> open a thread's three-dot menu and choose Move to folder. Pick a folder, create a new one, or remove the thread from its folder.</li>
+        <li><strong>Collapse:</strong> click a folder name. Collapse state stays on this device. Long folders show a preview count with Show more.</li>
       </ul>
     </main>
   </body>

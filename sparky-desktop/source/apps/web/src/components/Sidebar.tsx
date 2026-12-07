@@ -28,11 +28,11 @@ import {
 import { ProjectFavicon } from "./ProjectFavicon";
 import {
   partitionSidebarThreadsByThreadGroup,
-  SIDEBAR_THREAD_DRAG_MIME,
-  SIDEBAR_UNGROUPED_DROP_TARGET_ID,
   type SidebarThreadGroupView,
 } from "./sidebar/threadGroupViews";
 import { useThreadGroups } from "./sidebar/useThreadGroups";
+import { ThreadMoveToFolderDialog } from "./sidebar/ThreadMoveToFolderDialog";
+import { useThreadMoveDialogStore } from "./sidebar/threadMoveDialogStore";
 import { SparkyLogo } from "./SparkyLogo";
 import { useAtomValue } from "@effect/atom-react";
 import { autoAnimate } from "@formkit/auto-animate";
@@ -756,14 +756,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.stopPropagation();
   }, []);
   const rowButtonRender = useMemo(() => <div role="button" tabIndex={0} />, []);
-  // Dragging a row onto a group folder (or the ungrouped list) moves it there.
-  // The thread id is the drag payload; the drop target reads it back.
-  const handleRowDragStart = useCallback(
-    (event: React.DragEvent<HTMLElement>) => {
-      event.dataTransfer.setData(SIDEBAR_THREAD_DRAG_MIME, thread.id);
-      event.dataTransfer.effectAllowed = "move";
+  const openThreadMoveDialog = useThreadMoveDialogStore((state) => state.openFor);
+  const handleMoveToFolderFromMenu = useCallback(
+    (event: React.MouseEvent) => {
+      // The menu is portaled, but React events still bubble through the row, so keep this from navigating.
+      event.stopPropagation();
+      openThreadMoveDialog(thread.id, thread.title);
     },
-    [thread.id],
+    [openThreadMoveDialog, thread.id, thread.title],
   );
 
   return (
@@ -778,7 +778,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         size="sm"
         isActive={isActive}
         data-testid={`thread-row-${thread.id}`}
-        draggable={renamingThreadKey !== threadKey}
         className={`${resolveThreadRowClassName({
           isActive,
           isSelected,
@@ -787,7 +786,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }`}
         onClick={handleRowClick}
         onDoubleClick={handleRowDoubleClick}
-        onDragStart={handleRowDragStart}
         onKeyDown={handleRowKeyDown}
         onContextMenu={handleRowContextMenu}
       >
@@ -1000,6 +998,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 >
                   <PinIcon className="size-3.5" fill={isPinned ? "currentColor" : "none"} />
                   {isPinned ? "Unpin thread" : "Pin thread"}
+                </MenuItem>
+                <MenuItem
+                  data-testid={`thread-move-to-folder-${thread.id}`}
+                  onClick={handleMoveToFolderFromMenu}
+                >
+                  <FolderPlusIcon className="size-3.5" />
+                  Move to folder
                 </MenuItem>
                 <MenuItem
                   data-testid={`thread-archive-${thread.id}`}
@@ -2310,7 +2315,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     updateSettings,
   ]);
 
-  const threadGroups = useThreadGroups();
+  const openThreadMoveDialog = useThreadMoveDialogStore((state) => state.openFor);
   const handleThreadContextMenu = useCallback(
     async (threadRef: ScopedThreadRef, position: { x: number; y: number }) => {
       const api = readLocalApi();
@@ -2329,13 +2334,14 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
-          ...threadGroups.getThreadMenuItems(thread.id),
+          { id: "move-to-folder", label: "Move to folder…" },
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
         position,
       );
 
-      if (clicked && threadGroups.handleThreadMenuAction(clicked, thread.id)) {
+      if (clicked === "move-to-folder") {
+        openThreadMoveDialog(thread.id, thread.title);
         return;
       }
 
@@ -2399,7 +2405,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       memberProjectByScopedKey,
       project.workspaceRoot,
       startThreadRename,
-      threadGroups,
+      openThreadMoveDialog,
     ],
   );
 
@@ -3082,10 +3088,6 @@ interface SidebarChatsSectionProps {
 const NO_THREAD_GROUP_VIEWS: readonly SidebarThreadGroupView<SidebarThreadSummary>[] = [];
 const NO_SIDEBAR_THREADS: readonly SidebarThreadSummary[] = [];
 
-function isThreadDragEvent(event: React.DragEvent<HTMLElement>): boolean {
-  return event.dataTransfer.types.includes(SIDEBAR_THREAD_DRAG_MIME);
-}
-
 const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChatsSectionProps) {
   const {
     threads,
@@ -3176,11 +3178,24 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
   const renamingInputRef = useRef<HTMLInputElement | null>(null);
   const confirmArchiveButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const threadGroups = useThreadGroups();
+  const openThreadMoveDialog = useThreadMoveDialogStore((state) => state.openFor);
   const [isCreatingThreadGroup, setIsCreatingThreadGroup] = useState(false);
   const [threadGroupDraftName, setThreadGroupDraftName] = useState("");
   const [renamingThreadGroupId, setRenamingThreadGroupId] = useState<string | null>(null);
   const [renamingThreadGroupName, setRenamingThreadGroupName] = useState("");
-  const [threadGroupDropTargetId, setThreadGroupDropTargetId] = useState<string | null>(null);
+  // Folder lists show a preview count like the main list; this tracks which
+  // folders the user expanded with "Show more".
+  const [expandedThreadGroupIds, setExpandedThreadGroupIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const setFolderExpanded = useCallback((groupId: string, expanded: boolean) => {
+    setExpandedThreadGroupIds((current) => {
+      const next = new Set(current);
+      if (expanded) next.add(groupId);
+      else next.delete(groupId);
+      return next;
+    });
+  }, []);
   // A group name edit can end by Enter, Escape or blur. Blur also fires after
   // Enter unmounts the input, so only the first ending applies.
   const threadGroupEditSettledRef = useRef(true);
@@ -3260,9 +3275,9 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
       const isCollapsed = threadGroups.collapsedThreadGroupIds.includes(groupId);
       const clicked = await api.contextMenu.show(
         [
-          { id: "rename", label: "Rename group" },
-          { id: "toggle", label: isCollapsed ? "Expand group" : "Collapse group" },
-          { id: "delete", label: "Delete group", destructive: true, icon: "trash" },
+          { id: "rename", label: "Rename folder" },
+          { id: "toggle", label: isCollapsed ? "Expand folder" : "Collapse folder" },
+          { id: "delete", label: "Delete folder", destructive: true, icon: "trash" },
         ],
         position,
       );
@@ -3272,40 +3287,6 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
     },
     [startRenamingThreadGroup, threadGroups],
   );
-  // `targetId` is a group id, or SIDEBAR_UNGROUPED_DROP_TARGET_ID for the main list.
-  const handleThreadGroupDragOver = useCallback(
-    (event: React.DragEvent<HTMLElement>, targetId: string) => {
-      if (!isThreadDragEvent(event)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      setThreadGroupDropTargetId(targetId);
-    },
-    [],
-  );
-  const handleThreadGroupDragLeave = useCallback(
-    (event: React.DragEvent<HTMLElement>, targetId: string) => {
-      const next = event.relatedTarget;
-      if (next instanceof Node && event.currentTarget.contains(next)) return;
-      setThreadGroupDropTargetId((current) => (current === targetId ? null : current));
-    },
-    [],
-  );
-  const handleThreadGroupDrop = useCallback(
-    (event: React.DragEvent<HTMLElement>, targetId: string) => {
-      if (!isThreadDragEvent(event)) return;
-      event.preventDefault();
-      setThreadGroupDropTargetId(null);
-      const threadId = event.dataTransfer.getData(SIDEBAR_THREAD_DRAG_MIME);
-      if (!threadId) return;
-      if (targetId === SIDEBAR_UNGROUPED_DROP_TARGET_ID) {
-        threadGroups.removeThreadFromGroup(threadId);
-      } else {
-        threadGroups.moveThreadIntoGroup(threadId, targetId);
-      }
-    },
-    [threadGroups],
-  );
-
   const visibleThreads = useMemo(
     () =>
       sortThreadsWithPinned(
@@ -3551,12 +3532,13 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
           { id: "rename", label: "Rename thread" },
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
-          ...threadGroups.getThreadMenuItems(thread.id),
+          { id: "move-to-folder", label: "Move to folder…" },
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
         position,
       );
-      if (clicked && threadGroups.handleThreadMenuAction(clicked, thread.id)) {
+      if (clicked === "move-to-folder") {
+        openThreadMoveDialog(thread.id, thread.title);
         return;
       }
       if (clicked === "rename") {
@@ -3599,7 +3581,7 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
       deleteThread,
       markThreadUnread,
       startThreadRename,
-      threadGroups,
+      openThreadMoveDialog,
     ],
   );
   const attemptArchiveThread = useCallback(
@@ -3652,22 +3634,23 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
   const renderThreadGroupFolder = (view: SidebarThreadGroupView<SidebarThreadSummary>) => {
     const groupId = view.group.id;
     const isCollapsed = threadGroups.collapsedThreadGroupIds.includes(groupId);
-    const isDropTarget = threadGroupDropTargetId === groupId;
     const groupThreads = sortThreadsWithPinned(view.threads, threadSortOrder, pinnedThreadKeys);
-    const groupThreadKeys = groupThreads.map((thread) =>
+    // Folders honor the sidebar preview count like the main list does, so a
+    // long folder shows "Show more" instead of growing without limit.
+    const isFolderExpanded = expandedThreadGroupIds.has(groupId);
+    const hasOverflowingFolderThreads = groupThreads.length > sidebarThreadPreviewCount;
+    const renderedFolderThreads =
+      isFolderExpanded || !hasOverflowingFolderThreads
+        ? groupThreads
+        : groupThreads.slice(0, sidebarThreadPreviewCount);
+    const hiddenFolderThreadStatus = resolveProjectStatusIndicator(
+      groupThreads.slice(renderedFolderThreads.length).map(resolveChatThreadStatus),
+    );
+    const renderedFolderThreadKeys = renderedFolderThreads.map((thread) =>
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
     );
     return (
-      <div
-        key={groupId}
-        data-testid={`thread-group-${groupId}`}
-        className={`rounded-md transition-colors ${
-          isDropTarget ? "bg-accent/50 ring-1 ring-inset ring-ring/40" : ""
-        }`}
-        onDragOver={(event) => handleThreadGroupDragOver(event, groupId)}
-        onDragLeave={(event) => handleThreadGroupDragLeave(event, groupId)}
-        onDrop={(event) => handleThreadGroupDrop(event, groupId)}
-      >
+      <div key={groupId} data-testid={`thread-group-${groupId}`} className="rounded-md">
         {renamingThreadGroupId === groupId ? (
           <div className="flex h-7 items-center gap-1.5 px-2">
             <ChevronRightIcon
@@ -3675,7 +3658,7 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
             />
             <input
               ref={focusOnMount}
-              aria-label="Group name"
+              aria-label="Folder name"
               className="min-w-0 flex-1 rounded border border-ring bg-transparent px-1 text-xs outline-none"
               value={renamingThreadGroupName}
               onChange={(event) => setRenamingThreadGroupName(event.target.value)}
@@ -3700,9 +3683,7 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
             }}
           >
             <ChevronRightIcon
-              className={`size-3 shrink-0 text-muted-foreground/60 transition-transform ${
-                isCollapsed ? "" : "rotate-90"
-              }`}
+              className={`size-3 shrink-0 text-muted-foreground/60 transition-transform ${isCollapsed ? "" : "rotate-90"}`}
             />
             <span className="min-w-0 flex-1 truncate">{view.group.name}</span>
             <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/50">
@@ -3713,21 +3694,21 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
         {isCollapsed ? null : (
           <div className="ms-2.5 border-s border-border/50 ps-0.5">
             {groupThreads.length === 0 ? (
-              <div className="px-2 py-1 text-[10px] text-muted-foreground/50">
-                Drag threads here
-              </div>
+              <div className="px-2 py-1 text-[10px] text-muted-foreground/50">Empty folder</div>
             ) : (
               <SidebarProjectThreadList
                 {...threadListSharedProps}
+                expandThreadListForProject={() => setFolderExpanded(groupId, true)}
+                collapseThreadListForProject={() => setFolderExpanded(groupId, false)}
                 projectKey={`thread-group:${groupId}`}
                 projectExpanded={true}
-                hasOverflowingThreads={false}
-                hiddenThreadStatus={null}
-                orderedProjectThreadKeys={groupThreadKeys}
-                renderedThreads={groupThreads}
+                hasOverflowingThreads={hasOverflowingFolderThreads}
+                hiddenThreadStatus={hiddenFolderThreadStatus}
+                orderedProjectThreadKeys={renderedFolderThreadKeys}
+                renderedThreads={renderedFolderThreads}
                 showEmptyThreadState={false}
                 shouldShowThreadPanel={true}
-                isThreadListExpanded={true}
+                isThreadListExpanded={isFolderExpanded}
                 projectCwd={null}
               />
             )}
@@ -3772,14 +3753,14 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
         <div className="mb-1 flex flex-col gap-0.5" data-testid="sidebar-thread-groups">
           <div className="flex items-center justify-between pl-2 pr-1.5">
             <span className="text-[10px] font-medium tracking-wider text-muted-foreground/60">
-              Groups
+              Folders
             </span>
             <Tooltip>
               <TooltipTrigger
                 render={
                   <button
                     type="button"
-                    aria-label="Create group"
+                    aria-label="Create folder"
                     data-testid="sidebar-create-thread-group-trigger"
                     className={`${SIDEBAR_ICON_ACTION_BUTTON_CLASS} text-muted-foreground/60 hover:bg-white/5 hover:text-foreground`}
                     onClick={startCreatingThreadGroup}
@@ -3788,14 +3769,14 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
               >
                 <FolderPlusIcon className="size-3.5" />
               </TooltipTrigger>
-              <TooltipPopup side="top">New group</TooltipPopup>
+              <TooltipPopup side="top">New folder</TooltipPopup>
             </Tooltip>
           </div>
           {isCreatingThreadGroup ? (
             <input
               ref={focusOnMount}
-              aria-label="New group name"
-              placeholder="Group name"
+              aria-label="New folder name"
+              placeholder="Folder name"
               className="mx-1 h-7 min-w-0 rounded border border-ring bg-transparent px-2 text-xs outline-none placeholder:text-muted-foreground/50"
               value={threadGroupDraftName}
               onChange={(event) => setThreadGroupDraftName(event.target.value)}
@@ -3805,7 +3786,7 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
           ) : null}
           {threadGroupViews.length === 0 && !isCreatingThreadGroup ? (
             <div className="px-2 py-1 text-[10px] text-muted-foreground/50">
-              Create a group, then drag threads into it.
+              Create a folder, then move threads into it from their menu.
             </div>
           ) : null}
           {threadGroupViews.map(renderThreadGroupFolder)}
@@ -3816,18 +3797,7 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
       ) : null}
       {showChatList ? (
       <SidebarMenu>
-        <SidebarMenuItem
-          className={`rounded-md ${
-            threadGroupDropTargetId === SIDEBAR_UNGROUPED_DROP_TARGET_ID
-              ? "bg-accent/50 ring-1 ring-inset ring-ring/40"
-              : ""
-          }`}
-          onDragOver={(event) => handleThreadGroupDragOver(event, SIDEBAR_UNGROUPED_DROP_TARGET_ID)}
-          onDragLeave={(event) =>
-            handleThreadGroupDragLeave(event, SIDEBAR_UNGROUPED_DROP_TARGET_ID)
-          }
-          onDrop={(event) => handleThreadGroupDrop(event, SIDEBAR_UNGROUPED_DROP_TARGET_ID)}
-        >
+        <SidebarMenuItem className="rounded-md">
           <SidebarProjectThreadList
             projectKey={SIDEBAR_CHATS_KEY}
             projectExpanded={true}
@@ -4140,6 +4110,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
         </SidebarGroup>
       ) : null}
       <LocalSecondaryStatus />
+      <ThreadMoveToFolderDialog />
       {sidebarThreadsGroupedByProject ? (
         // Project-grouped layout: groups sit above the Projects list, and the
         // chats list stays below it.

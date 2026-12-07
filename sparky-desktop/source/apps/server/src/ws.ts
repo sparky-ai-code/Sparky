@@ -456,6 +456,19 @@ export const FLASH_DROPPED_WS_METHODS: ReadonlySet<string> = new Set<string>([
   // Cloud relay
   WS_METHODS.cloudGetRelayClientStatus,
   WS_METHODS.cloudInstallRelayClient,
+  // Source-control clone and publish
+  WS_METHODS.sourceControlCloneRepository,
+  WS_METHODS.sourceControlPublishRepository,
+  // Pull-request review and stacked git actions
+  WS_METHODS.gitRunStackedAction,
+  WS_METHODS.gitResolvePullRequest,
+  WS_METHODS.gitReviewPullRequest,
+  WS_METHODS.gitPreparePullRequestThread,
+  WS_METHODS.reviewGetDiffPreview,
+  // Preview automation (the side-panel preview itself stays)
+  WS_METHODS.previewAutomationConnect,
+  WS_METHODS.previewAutomationRespond,
+  WS_METHODS.previewAutomationFocusHost,
 ]);
 
 function toAuthAccessStreamEvent(

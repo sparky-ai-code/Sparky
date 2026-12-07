@@ -6,3 +6,17 @@
  * gated on `isFlash` is removed from the Flash bundle. See FLASH.md.
  */
 export const isFlash: boolean = import.meta.env.VITE_SPARKY_FLASH === "true";
+
+/** Settings sections that Sparky Flash keeps. Every other section is dropped. */
+export const FLASH_SETTINGS_PATHS: ReadonlySet<string> = new Set([
+  "/settings/general",
+  "/settings/appearance",
+  "/settings/models",
+  "/settings/keybindings",
+  "/settings/archived",
+]);
+
+/** True when `pathname` is a settings section that Flash hides and redirects. */
+export function isFlashDroppedSettingsPath(pathname: string): boolean {
+  return isFlash && pathname.startsWith("/settings/") && !FLASH_SETTINGS_PATHS.has(pathname);
+}

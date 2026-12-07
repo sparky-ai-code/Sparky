@@ -363,6 +363,22 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:memory:delete",
       tag: WS_METHODS.memoryDelete,
     }),
+    spreadsheetList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:spreadsheet:list",
+      tag: WS_METHODS.spreadsheetList,
+    }),
+    spreadsheetCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:spreadsheet:create",
+      tag: WS_METHODS.spreadsheetCreate,
+    }),
+    spreadsheetRead: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:spreadsheet:read",
+      tag: WS_METHODS.spreadsheetRead,
+    }),
+    spreadsheetUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:spreadsheet:update",
+      tag: WS_METHODS.spreadsheetUpdate,
+    }),
     docsList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:docs:list",
       tag: WS_METHODS.docsList,

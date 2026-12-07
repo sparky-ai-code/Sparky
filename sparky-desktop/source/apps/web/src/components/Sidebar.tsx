@@ -7,6 +7,7 @@ import {
   Columns2Icon,
   ContainerIcon,
   EllipsisIcon,
+  FolderMoveToIcon,
   FolderPlusIcon,
   Globe2Icon,
   LoaderIcon,
@@ -1003,7 +1004,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   data-testid={`thread-move-to-folder-${thread.id}`}
                   onClick={handleMoveToFolderFromMenu}
                 >
-                  <FolderPlusIcon className="size-3.5" />
+                  <FolderMoveToIcon className="size-3.5" />
                   Move to folder
                 </MenuItem>
                 <MenuItem

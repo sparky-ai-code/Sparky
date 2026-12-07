@@ -10,7 +10,7 @@ same codebase built with one flag.
 - Web: `vite.config.ts` turns the flag into `import.meta.env.VITE_SPARKY_FLASH`,
   read through `apps/web/src/flash.ts`. Dropped features are gated on `isFlash`,
   so the bundler can tree-shake them out of the Flash build.
-- Server: `apps/server/src/flash.ts` reads `SPARKY_FLASH` once at startup and
+- Server: `ServerConfig.flash` in `apps/server/src/config.ts` reads `SPARKY_FLASH=1` (or `--flash`) once at startup and
   skips the dropped services and drivers.
 - Regular Sparky builds never set the flag and behave exactly as before.
 

@@ -1,0 +1,21 @@
+{
+  "name": "chatgpt-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal gateway that serves inference through the owner's ChatGPT subscription, behind a bearer token. Not for public use.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "login": "node bin/gateway.mjs login",
+    "token": "node bin/gateway.mjs token",
+    "status": "node bin/gateway.mjs status",
+    "serve": "node bin/gateway.mjs serve",
+    "keys": "node bin/with-keys.mjs --check",
+    "with-keys": "node bin/with-keys.mjs --"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {},
+  "devDependencies": {}
+}

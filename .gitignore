@@ -2,6 +2,16 @@
 /sparky-local-artifacts/
 /.sparky/
 /.wrangler/
+
+# Local API keys and gateway secrets: never commit these.
+# (Personal keys live in ~/.sparky/keys/api-keys.env, outside the repo; these rules are a backstop.)
+**/api-keys.env
+**/keys/*.env
+**/token.sha256
+tools/chatgpt-gateway/.env
+tools/chatgpt-gateway/.env.*
+!tools/chatgpt-gateway/api-keys.example.env
+tools/chatgpt-gateway/*.local.env
 /sparky-website/.env.local
 /sparky-website/.wrangler/
 /sparky-website/assets/*

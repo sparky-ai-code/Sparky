@@ -2994,7 +2994,7 @@ const SidebarChromeFooter = memo(function SidebarChromeFooter(props: {
 
   return (
     <SidebarFooter className="p-2">
-      <SidebarProviderUpdatePill />
+      {isFlash ? null : <SidebarProviderUpdatePill />}
       <SidebarArm64IntelBuildWarning />
       <SidebarMenu>
         <SidebarMenuItem>

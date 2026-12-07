@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent activity status row</title>
+<style>
+  :root {
+    --background: #ffffff;
+    --card: #ffffff;
+    --foreground: #262626;
+    --muted-foreground: #696969;
+    --accent: rgb(0 0 0 / 4%);
+    --border: rgb(0 0 0 / 8%);
+    --ring: #262626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #080808;
+      --card: #101010;
+      --foreground: #f5f5f5;
+      --muted-foreground: #818181;
+      --accent: rgb(255 255 255 / 4%);
+      --border: rgb(255 255 255 / 6%);
+      --ring: #ffffff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font: 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+  main { max-width: 768px; margin: 0 auto; padding: 48px 24px; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  .note { color: var(--muted-foreground); font-size: 12px; margin: 0 0 32px; }
+  .label {
+    font-size: 11px; color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+    margin: 28px 0 6px; text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .message { margin: 0 0 8px; }
+  .muted { color: color-mix(in srgb, var(--muted-foreground) 55%, transparent); }
+
+  /* One row: same box as the existing tool-call row (px-0.5 py-0.5, 24px icon, 14/20 text). */
+  .row {
+    display: flex; align-items: center; gap: 6px; width: 100%;
+    padding: 2px; border: 0; border-radius: 6px; background: transparent;
+    color: inherit; font: inherit; text-align: left; cursor: pointer;
+    transition: background-color 150ms;
+  }
+  .row:hover { background: color-mix(in srgb, var(--accent) 500%, transparent); }
+  .row:focus-visible { outline: 2px solid color-mix(in srgb, var(--ring) 70%, transparent); outline-offset: -2px; }
+  .icon {
+    display: flex; width: 24px; height: 24px; flex: none; align-items: center; justify-content: center;
+    color: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+  }
+  .icon svg { width: 16px; height: 16px; opacity: 0.8; }
+  .text { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+  .text.settled { color: color-mix(in srgb, var(--muted-foreground) 80%, transparent); }
+  .preview { color: color-mix(in srgb, var(--muted-foreground) 55%, transparent); font-weight: 400; margin-left: 6px; }
+  .chev {
+    display: flex; width: 16px; height: 16px; flex: none; align-items: center; justify-content: center;
+    color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  }
+  .chev svg { width: 12px; height: 12px; opacity: 0.7; transition: transform 200ms; }
+  .row[aria-expanded="true"] .chev svg { transform: rotate(180deg); }
+  .list { margin-top: 2px; display: grid; gap: 1px; }
+  .list[hidden] { display: none; }
+  .list .row { cursor: default; }
+
+  /* Same shimmer the app already uses for live tool rows (.tool-activity-live). */
+  .live {
+    color: transparent;
+    background: linear-gradient(100deg, var(--muted-foreground) 15%, var(--foreground) 45%, var(--muted-foreground) 75%);
+    background-size: 220% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: tool-activity-focus 1.8s ease-in-out infinite;
+  }
+  @keyframes tool-activity-focus {
+    0%, 100% { background-position: 100% 50%; }
+    50% { background-position: 0% 50%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .live { animation: none; color: var(--foreground); background: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent activity status row</h1>
+  <p class="note">The status line replaces the list of tool-call rows. Click a status line to show or hide the tool calls.</p>
+
+  <div class="label">Working, collapsed</div>
+  <p class="message">Fix the sidebar overflow on narrow windows.</p>
+  <section aria-label="Agent activity">
+    <button class="row" type="button" aria-expanded="false" data-toggle="list-a">
+      <span class="icon" id="live-icon"></span>
+      <span class="text live" id="live-text">Reading Sidebar.tsx</span>
+      <span class="chev"></span>
+    </button>
+    <div class="list" id="list-a" hidden></div>
+  </section>
+
+  <div class="label">Working, expanded</div>
+  <section aria-label="Agent activity">
+    <button class="row" type="button" aria-expanded="true" data-toggle="list-b">
+      <span class="icon" data-icon="terminal"></span>
+      <span class="text live">Running the web typecheck</span>
+      <span class="chev"></span>
+    </button>
+    <div class="list" id="list-b"></div>
+  </section>
+
+  <div class="label">Settled</div>
+  <section aria-label="Agent activity">
+    <button class="row" type="button" aria-expanded="false" data-toggle="list-c">
+      <span class="icon" data-icon="pen"></span>
+      <span class="text settled">Read 2 files, changed 1 file, and ran 1 command</span>
+      <span class="chev"></span>
+    </button>
+    <div class="list" id="list-c" hidden></div>
+  </section>
+  <p class="message" style="margin-top:8px">The sidebar now wraps long names instead of overflowing.</p>
+</main>
+<script>
+  const ICONS = {
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    pen: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/>',
+    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  };
+  const svg = (name) =>
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  const chevron =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+
+  const CALLS = [
+    { icon: "search", heading: "Search files", preview: "overflow-hidden" },
+    { icon: "eye", heading: "Read file", preview: "src/components/Sidebar.tsx" },
+    { icon: "eye", heading: "Read file", preview: "src/index.css" },
+    { icon: "pen", heading: "Edit file", preview: "src/components/Sidebar.tsx" },
+    { icon: "terminal", heading: "Run command", preview: "bun run typecheck" },
+  ];
+  const callRow = (call, live) =>
+    `<div class="row"><span class="icon">${svg(call.icon)}</span>` +
+    `<span class="text"><span class="${live ? "live" : ""}">${call.heading}</span>` +
+    `<span class="preview">${call.preview}</span></span><span class="chev"></span></div>`;
+
+  document.querySelectorAll(".chev").forEach((el) => {
+    if (el.closest("button")) el.innerHTML = chevron;
+  });
+  document.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = svg(el.dataset.icon)));
+  document.getElementById("list-a").innerHTML = CALLS.slice(0, 2).map((c, i) => callRow(c, i === 1)).join("");
+  document.getElementById("list-b").innerHTML = CALLS.map((c, i) => callRow(c, i === CALLS.length - 1)).join("");
+  document.getElementById("list-c").innerHTML = CALLS.slice(1).map((c) => callRow(c, false)).join("");
+
+  document.querySelectorAll("[data-toggle]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const list = document.getElementById(button.dataset.toggle);
+      const open = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(open));
+      list.hidden = !open;
+    });
+  });
+
+  // The status line follows the agent's current activity.
+  const STEPS = [
+    { icon: "search", text: "Searching for overflow-hidden" },
+    { icon: "eye", text: "Reading Sidebar.tsx" },
+    { icon: "eye", text: "Reading index.css" },
+    { icon: "pen", text: "Editing Sidebar.tsx" },
+    { icon: "terminal", text: "Running the web typecheck" },
+  ];
+  let step = 1;
+  const liveIcon = document.getElementById("live-icon");
+  const liveText = document.getElementById("live-text");
+  liveIcon.innerHTML = svg(STEPS[step].icon);
+  setInterval(() => {
+    step = (step + 1) % STEPS.length;
+    liveIcon.innerHTML = svg(STEPS[step].icon);
+    liveText.textContent = STEPS[step].text;
+    document.getElementById("list-a").innerHTML = CALLS.slice(0, step + 1)
+      .map((c, i) => callRow(c, i === step))
+      .join("");
+  }, 2400);
+</script>
+</body>
+</html>

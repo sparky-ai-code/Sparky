@@ -47,3 +47,18 @@ settings nav and redirect to `/settings/general`.
 
 Each agent stays in its own area of the shared worktree. Nothing in Flash has
 been tested or built yet.
+
+## PR notes
+
+- Status: not tested, typechecked, or built. Every commit used `--no-verify`
+  (approved by the user) because the pre-commit hook needs `node_modules`,
+  which the shared worktree does not have.
+- Gating: web code checks `isFlash` from `apps/web/src/flash.ts`. Server code
+  checks `ServerConfig.flash`, and `ws.ts` rejects dropped RPCs with a clear
+  "not available in Sparky Flash" error.
+- Review first: the `ws.ts` RPC gate, `builtInDrivers.ts` (Sparky only), and
+  the settings redirect in `routes/settings.tsx`.
+- Known gap: a saved model selection that points at Claude Code shows as
+  unavailable in Flash until the user picks a Sparky model.
+- Known gap: the desktop shell passes `SPARKY_FLASH` to the server only
+  through the inherited environment. There is no separate Flash installer yet.

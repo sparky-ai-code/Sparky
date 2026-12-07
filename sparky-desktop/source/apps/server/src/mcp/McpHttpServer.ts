@@ -10,6 +10,7 @@ import { McpSchema, McpServer, Tool } from "effect/unstable/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as ServerConfig from "../config.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
@@ -249,4 +250,21 @@ const McpTransportLive = McpServer.layerHttp({
   path: "/mcp",
 }).pipe(Layer.provide(McpAuthMiddlewareLive));
 
-export const layer = ToolkitRegistrationLive.pipe(Layer.provideMerge(McpTransportLive));
+/**
+ * Sparky Flash keeps the agent essentials: thread tools, the side-panel
+ * preview, and HTML render. External MCP servers, computer use, plugins, and
+ * pull-request review are not registered.
+ */
+const FlashToolkitRegistrationLive = Layer.mergeAll(
+  ThreadToolkitRegistrationLive,
+  PreviewToolkitRegistrationLive,
+  HtmlRenderToolkitRegistrationLive,
+);
+
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { flash } = yield* ServerConfig.ServerConfig;
+    const toolkits = flash ? FlashToolkitRegistrationLive : ToolkitRegistrationLive;
+    return toolkits.pipe(Layer.provideMerge(McpTransportLive));
+  }),
+);

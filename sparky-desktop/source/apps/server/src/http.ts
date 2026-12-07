@@ -39,7 +39,7 @@ import {
 } from "./auth/http.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import { browserApiCorsAllowedHeaders, browserApiCorsAllowedMethods } from "./httpCors.ts";
-import { ensureTinyVocaModel } from "./readAloud/tinyVocaModelCache.ts";
+import { resolveBundledTinyVocaModel } from "./readAloud/bundledTinyVocaModel.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -267,12 +267,11 @@ export const sparkyReadAloudModelRouteLayer = HttpRouter.add(
   SPARKY_READ_ALOUD_MODEL_ROUTE,
   Effect.gen(function* () {
     yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
-    const config = yield* ServerConfig.ServerConfig;
     const modelPath = yield* Effect.tryPromise({
-      try: () => ensureTinyVocaModel(config.stateDir),
+      try: () => resolveBundledTinyVocaModel(),
       catch: (cause) => cause,
-    }).pipe(Effect.orElseSucceed(() => null));
-    if (modelPath === null) {
+    }).pipe(Effect.orElseSucceed(() => undefined));
+    if (modelPath === undefined) {
       return HttpServerResponse.text("The speech model is unavailable.", { status: 503 });
     }
     return yield* HttpServerResponse.file(modelPath, {

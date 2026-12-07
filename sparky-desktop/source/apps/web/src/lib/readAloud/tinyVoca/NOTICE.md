@@ -9,9 +9,10 @@ tiny-voca speech model and its phonemizer (`tiny-voca.js`, `text.js`,
 - Phonemizer: port of n4ze3m/dizione.
 - License: Apache-2.0 (see `LICENSE` in this folder).
 
-The model file itself is not part of the repository. The server downloads
-`gguf/tiny-voca-js.gguf` once into the Sparky data folder (`read-aloud/`)
-and serves it to the app. See `apps/server/src/readAloud/tinyVocaModelCache.ts`.
+The model file (`gguf/tiny-voca-js.gguf`) is bundled with the desktop app in
+`apps/desktop/resources/read-aloud/`. The server serves it to the app from the
+path in `SPARKY_READ_ALOUD_MODEL_PATH`, which the desktop app sets. See
+`apps/server/src/readAloud/bundledTinyVocaModel.ts`.
 
 Files here are kept as upstream wrote them so they can be re-synced from
 upstream. Do not hand-edit them; change the wrappers in the parent folder.

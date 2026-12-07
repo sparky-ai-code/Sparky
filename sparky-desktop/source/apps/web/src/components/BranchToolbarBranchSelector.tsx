@@ -662,7 +662,7 @@ export function BranchToolbarBranchSelector({
                   aria-label={branchPrTooltip}
                   onClick={(event) => openPrLink(event, branchPrStatus.url)}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-medium tabular-nums transition-colors hover:bg-muted/60",
+                    "inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[11px] font-medium tabular-nums transition-colors",
                     branchPrStatus.colorClass,
                   )}
                 />
@@ -676,7 +676,7 @@ export function BranchToolbarBranchSelector({
         ) : null}
         <ComboboxTrigger
           render={<Button variant="ghost" size="xs" />}
-          className="min-w-0 text-muted-foreground/70 hover:text-foreground/80"
+          className="min-w-0 text-muted-foreground/70"
           disabled={isInitialBranchesLoadPending || isBranchActionPending}
         >
           <GitBranchIcon className="size-3 shrink-0 opacity-70" />

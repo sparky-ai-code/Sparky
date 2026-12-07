@@ -89,7 +89,7 @@ function createProjectRemovalButton(input: {
   button.className = [
     "inline-flex min-h-9 cursor-pointer items-center justify-center rounded-md border border-border bg-transparent px-3 py-1.5 text-sm font-medium",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55",
-    "hover:bg-accent",
+    "",
   ].join(" ");
 
   const title = document.createElement("span");
@@ -122,7 +122,7 @@ async function showProjectRemovalDialog(project: EnvironmentProject): Promise<vo
     const cancelButton = document.createElement("button");
     cancelButton.type = "button";
     cancelButton.className =
-      "inline-flex cursor-pointer items-center gap-2 rounded-md text-sm font-medium text-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55";
+      "inline-flex cursor-pointer items-center gap-2 rounded-md text-sm font-medium text-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-55";
     const cancelIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     cancelIcon.setAttribute("viewBox", "0 0 24 24");
     cancelIcon.setAttribute("fill", "none");

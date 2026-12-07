@@ -272,7 +272,7 @@ const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, string> =
   separate: "Keep separate",
 };
 const SIDEBAR_ICON_ACTION_BUTTON_CLASS =
-  "inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 outline-none hover:text-foreground focus:outline-none focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0";
+  "inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 outline-none focus:outline-none focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0";
 const SIDEBAR_CHATS_KEY = "__sparky_chats__";
 
 function sortThreadsWithPinned(
@@ -959,7 +959,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     data-thread-selection-safe
                     data-testid={`thread-more-${thread.id}`}
                     aria-label={`More actions for ${thread.title}`}
-                    className={`${SIDEBAR_ICON_ACTION_BUTTON_CLASS} size-6 text-muted-foreground/55 hover:bg-accent hover:text-foreground`}
+                    className={`${SIDEBAR_ICON_ACTION_BUTTON_CLASS} size-6 text-muted-foreground/55`}
                     onPointerDown={stopPropagationOnPointerDown}
                     onClick={handleMenuTriggerClick}
                   />
@@ -1000,7 +1000,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 data-thread-selection-safe
                 data-testid={`thread-archive-confirm-${thread.id}`}
                 aria-label={`Confirm archive ${thread.title}`}
-                className="inline-flex h-6 min-w-7 cursor-pointer items-center justify-center rounded-md bg-destructive/12 px-1.5 text-[10px] font-medium text-destructive transition-colors hover:bg-destructive/18 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-destructive/40"
+                className="inline-flex h-6 min-w-7 cursor-pointer items-center justify-center rounded-md bg-destructive/12 px-1.5 text-[10px] font-medium text-destructive transition-colors focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-destructive/40"
                 onPointerDown={stopPropagationOnPointerDown}
                 onClick={handleConfirmArchiveClick}
               >
@@ -2770,7 +2770,7 @@ function ProjectSortMenu({
       <Tooltip>
         <TooltipTrigger
           render={
-            <MenuTrigger className="inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground" />
+            <MenuTrigger className="inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 transition-colors" />
           }
         >
           <ArrowUpDownIcon className="size-3.5" />
@@ -2937,7 +2937,7 @@ const SidebarChromeHeader = memo(function SidebarChromeHeader({
       <SidebarTrigger
         className={cn(
           "relative z-10 md:hidden",
-          backdropVariant && "hover:bg-white/15 [&_svg]:text-white/85! [&_svg]:hover:text-white!",
+          backdropVariant && "[&_svg]:text-white/85!",
         )}
       />
       <SidebarBrand onBackdrop={backdropVariant !== null} />
@@ -3460,7 +3460,7 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
                     type="button"
                     aria-label="Create new chat"
                     data-testid="sidebar-create-chat-trigger"
-                    className={`${SIDEBAR_ICON_ACTION_BUTTON_CLASS} text-muted-foreground/60 hover:bg-white/5 hover:text-foreground`}
+                    className={`${SIDEBAR_ICON_ACTION_BUTTON_CLASS} text-muted-foreground/60`}
                     onClick={handleNewChat}
                   />
                 }
@@ -3709,7 +3709,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
           <SidebarMenuItem>
             <SidebarMenuButton
               size="sm"
-              className="sidebar-row-action gap-2 bg-transparent px-2 py-1.5 font-medium text-muted-foreground/80 outline-none hover:bg-white/5 hover:text-foreground focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              className="sidebar-row-action gap-2 bg-transparent px-2 py-1.5 font-medium text-muted-foreground/80 outline-none focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               data-testid="sidebar-new-chat-trigger"
               aria-label="Create new chat"
               onClick={handleNewChat}
@@ -3729,7 +3729,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
                 <SidebarMenuButton
                   size="sm"
                   isActive={pathname === "/schedules"}
-                  className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 hover:bg-accent hover:text-foreground focus-visible:ring-0"
+                  className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 focus-visible:ring-0"
                   data-testid="sidebar-schedules-trigger"
                   aria-label="Open scheduled tasks"
                   onClick={handleSchedulesClick}
@@ -3743,7 +3743,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
                   render={
                     <SidebarMenuButton
                       size="sm"
-                      className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 hover:bg-accent hover:text-foreground focus-visible:ring-0"
+                      className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 focus-visible:ring-0"
                       data-testid="command-palette-trigger"
                     />
                   }
@@ -3809,7 +3809,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
                       type="button"
                       aria-label="Create new chat"
                       data-testid="sidebar-create-chat-trigger"
-                      className="inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground"
+                      className="inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 transition-colors"
                       onClick={handleNewChat}
                     />
                   }
@@ -3826,7 +3826,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
                     type="button"
                     aria-label="Add project"
                     data-testid="sidebar-add-project-trigger"
-                    className="inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground"
+                    className="inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 transition-colors"
                     onClick={openAddProject}
                   />
                 }

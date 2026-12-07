@@ -217,7 +217,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       data-chat-provider-model-picker="true"
       data-model-selector-style={isSliderStyle ? "slider" : "menu"}
       className={cn(
-        "min-w-0 justify-between whitespace-nowrap px-2 text-muted-foreground/70 hover:text-foreground/80",
+        "min-w-0 justify-between whitespace-nowrap px-2 text-muted-foreground/70",
         props.compact ? "max-w-42 shrink-0" : "max-w-48 shrink sm:max-w-56 sm:px-3",
         props.triggerClassName,
       )}
@@ -401,7 +401,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="group -ms-2 h-8 gap-1 px-2 text-muted-foreground transition-[color,background-color,transform] duration-200 hover:translate-x-0.5"
+                      className="group -ms-2 h-8 gap-1 px-2 text-muted-foreground transition-[color,background-color,transform] duration-200"
                     />
                   }
                 >

@@ -74,7 +74,7 @@ export function AppearanceSettingsPanel() {
               const selected = appearance.theme === item.id;
               return (
                 <button key={item.id} type="button" aria-pressed={selected} onClick={() => update({ theme: item.id, customColor: null })}
-                  className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs transition-colors hover:bg-muted/60 ${selected ? "bg-accent/30 text-foreground" : "text-muted-foreground"}`}>
+                  className={`flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs transition-colors ${selected ? "bg-accent/30 text-foreground" : "text-muted-foreground"}`}>
                   <span className={`grid size-6 place-items-center rounded-full ring-1 ring-border/60 ${selected ? "ring-2 ring-primary/70 ring-offset-2 ring-offset-card" : ""}`} style={{ backgroundColor: item.accent }}>
                     {selected ? <CheckIcon className="size-3" style={{ color: "#111" }} /> : null}
                   </span>
@@ -92,14 +92,14 @@ export function AppearanceSettingsPanel() {
                 return (
                   <div key={item.id} className="group relative">
                     <button type="button" aria-pressed={selected} onClick={() => update({ theme: item.id, customColor: null })}
-                      className={`flex min-h-16 w-full flex-col items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs transition-colors hover:bg-muted/60 ${selected ? "bg-accent/30 text-foreground" : "text-muted-foreground"}`}>
+                      className={`flex min-h-16 w-full flex-col items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs transition-colors ${selected ? "bg-accent/30 text-foreground" : "text-muted-foreground"}`}>
                       <span className={`grid size-6 place-items-center rounded-full ring-1 ring-border/60 ${selected ? "ring-2 ring-primary/70 ring-offset-2 ring-offset-card" : ""}`} style={{ backgroundColor: item.accent }}>
                         {selected ? <CheckIcon className="size-3" style={{ color: "#111" }} /> : null}
                       </span>
                       <span className="max-w-full truncate font-medium">{item.name}</span>
                     </button>
                     <button type="button" aria-label={`Delete ${item.name} theme`} onClick={() => removeTheme(item.id)}
-                      className="absolute end-0.5 top-0.5 grid size-6 place-items-center rounded text-muted-foreground opacity-70 hover:bg-destructive/10 hover:text-destructive">
+                      className="absolute end-0.5 top-0.5 grid size-6 place-items-center rounded text-muted-foreground opacity-70">
                       <Trash2Icon className="size-3" />
                     </button>
                   </div>

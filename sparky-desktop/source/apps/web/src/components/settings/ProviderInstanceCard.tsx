@@ -297,7 +297,7 @@ function ProviderEnvironmentSection(props: {
                         type="button"
                         size="icon-sm"
                         variant="ghost"
-                        className="size-8 text-muted-foreground hover:text-destructive"
+                        className="size-8 text-muted-foreground"
                         onClick={() => removeVariable(variable.id)}
                         aria-label={`Remove environment variable ${variable.name || index + 1}`}
                       >
@@ -562,7 +562,7 @@ export function ProviderInstanceCard({
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  className="size-5 rounded-sm p-0 text-muted-foreground hover:text-destructive"
+                  className="size-5 rounded-sm p-0 text-muted-foreground"
                   onClick={onDelete}
                   aria-label={`Delete provider instance ${instanceId}`}
                 >
@@ -618,8 +618,8 @@ export function ProviderInstanceCard({
                         className={cn(
                           "size-5 rounded-sm p-0",
                           versionAdvisory.emphasis === "strong"
-                            ? "text-warning hover:text-warning"
-                            : "text-primary hover:text-primary",
+                            ? "text-warning"
+                            : "text-primary",
                         )}
                         aria-label="Update available — view details"
                       >
@@ -682,7 +682,7 @@ export function ProviderInstanceCard({
                                   type="button"
                                   size="icon-xs"
                                   variant="ghost"
-                                  className="size-6 shrink-0 rounded-sm p-0 text-muted-foreground hover:text-foreground"
+                                  className="size-6 shrink-0 rounded-sm p-0 text-muted-foreground"
                                   onClick={() =>
                                     copyToClipboard(updateCommand, {
                                       providerName: displayName,
@@ -710,7 +710,7 @@ export function ProviderInstanceCard({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+              className="h-7 px-2 text-xs text-muted-foreground"
               onClick={() => onExpandedChange(!isExpanded)}
               aria-label={`Toggle ${displayName} details`}
             >

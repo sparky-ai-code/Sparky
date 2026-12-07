@@ -139,7 +139,7 @@ export function HtmlRenderCard(props: { toolData: unknown; appearance: "light" |
         type="button"
         onClick={() => setExpanded(true)}
         aria-label="Open visual reply full screen"
-        className="absolute right-2 top-2 z-10 rounded-md bg-background/80 p-1.5 text-muted-foreground shadow backdrop-blur-sm transition-opacity hover:bg-accent/80 focus-visible:opacity-100 group-hover:opacity-100"
+        className="absolute right-2 top-2 z-10 rounded-md bg-background/80 p-1.5 text-muted-foreground shadow backdrop-blur-sm transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
       >
         <Maximize2Icon className="size-3.5" />
       </button>
@@ -157,7 +157,7 @@ export function HtmlRenderCard(props: { toolData: unknown; appearance: "light" |
               type="button"
               onClick={() => setExpanded(false)}
               aria-label="Close full screen visual reply"
-              className="rounded p-2 text-muted-foreground hover:bg-accent/30"
+              className="rounded p-2 text-muted-foreground"
             >
               <XIcon className="size-4" />
             </button>

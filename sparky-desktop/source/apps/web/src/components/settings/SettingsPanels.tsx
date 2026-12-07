@@ -921,7 +921,7 @@ export function GeneralSettingsPanel() {
                 instanceEntries={gitModelInstanceEntries}
                 modelOptionsByInstance={gitModelOptionsByInstance}
                 triggerVariant="outline"
-                triggerClassName="min-w-0 max-w-none shrink-0 text-foreground/90 hover:text-foreground"
+                triggerClassName="min-w-0 max-w-none shrink-0 text-foreground/90"
                 onInstanceModelChange={(instanceId, model) => {
                   updateSettings({
                     textGenerationModelSelection: resolveAppModelSelectionState(
@@ -949,7 +949,7 @@ export function GeneralSettingsPanel() {
                 modelOptions={textGenModelOptions}
                 allowPromptInjectedEffort={false}
                 triggerVariant="outline"
-                triggerClassName="min-w-0 max-w-none shrink-0 text-foreground/90 hover:text-foreground"
+                triggerClassName="min-w-0 max-w-none shrink-0 text-foreground/90"
                 onModelOptionsChange={(nextOptions) => {
                   updateSettings({
                     textGenerationModelSelection: resolveAppModelSelectionState(
@@ -991,7 +991,7 @@ export function GeneralSettingsPanel() {
               instanceEntries={gitModelInstanceEntries}
               modelOptionsByInstance={pullRequestReviewModelOptions}
               triggerVariant="outline"
-              triggerClassName="min-w-0 max-w-none shrink-0 text-foreground/90 hover:text-foreground"
+              triggerClassName="min-w-0 max-w-none shrink-0 text-foreground/90"
               onInstanceModelChange={(instanceId, model) => {
                 updateSettings({
                   pullRequestReviewModelSelection: resolveAppModelSelectionState(
@@ -1434,7 +1434,7 @@ export function ProviderSettingsPanel() {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
+                    className="size-5 rounded-sm p-0 text-muted-foreground"
                     onClick={() => setIsAddInstanceDialogOpen(true)}
                     aria-label="Add provider instance"
                   >
@@ -1450,7 +1450,7 @@ export function ProviderSettingsPanel() {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
+                    className="size-5 rounded-sm p-0 text-muted-foreground"
                     disabled={isRefreshingProviders}
                     onClick={() => void refreshProviders()}
                     aria-label="Refresh provider status"

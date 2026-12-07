@@ -1,5 +1,5 @@
 import { COMMANDER_LUCIDE_ICON_NAMES, type CommanderIcon as CommanderIconValue, type CommanderLucideIconName } from "@sparky/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useCommanderActions } from "../hooks/useCommanderActions";
 import { COMMANDER_ICON_COMPONENTS, resizeImageToIconDataUrl } from "../lib/commanderSidebar";
@@ -10,6 +10,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
   DialogPopup,
   DialogTitle,
 } from "./ui/dialog";
@@ -31,6 +32,7 @@ export function CommanderIconPicker(props: {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Start each open with the current icon (change) or the default (promote).
   useEffect(() => {
@@ -87,17 +89,22 @@ export function CommanderIconPicker(props: {
   const isSelected = (name: CommanderLucideIconName) =>
     selected.kind === "lucide" && selected.name === name;
 
+  const tileClass = (active: boolean) =>
+    `flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+      active
+        ? "bg-accent text-foreground ring-1 ring-border"
+        : "text-muted-foreground hover:bg-accent hover:text-foreground"
+    }`;
+
   return (
     <Dialog open={threadId !== null} onOpenChange={(open) => (open ? undefined : close())}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>{mode === "promote" ? "Make a Commander" : "Change icon"}</DialogTitle>
-          <DialogDescription>
-            Pick a built-in icon, or upload an image. Uploads are resized to a small square.
-          </DialogDescription>
+          <DialogTitle>{mode === "promote" ? "Make Commander" : "Change icon"}</DialogTitle>
+          <DialogDescription>Choose an icon, or upload your own.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4 px-6 pb-2">
-          <div role="group" aria-label="Built-in icons" className="grid grid-cols-6 gap-2">
+        <DialogPanel scrollFade={false} className="flex flex-col gap-3">
+          <div role="group" aria-label="Icons" className="grid grid-cols-6 gap-1">
             {COMMANDER_LUCIDE_ICON_NAMES.map((name) => {
               const Glyph = COMMANDER_ICON_COMPONENTS[name];
               return (
@@ -107,41 +114,48 @@ export function CommanderIconPicker(props: {
                   aria-label={name}
                   aria-pressed={isSelected(name)}
                   onClick={() => setSelected({ kind: "lucide", name })}
-                  className={`flex items-center justify-center rounded-md border p-2 ${
-                    isSelected(name) ? "border-primary bg-accent" : "border-border"
-                  }`}
+                  className={tileClass(isSelected(name))}
                 >
                   <Glyph className="size-4" aria-hidden="true" />
                 </button>
               );
             })}
           </div>
-          <div className="flex items-center gap-3 text-sm">
-            <label className="inline-flex cursor-pointer items-center gap-2">
-              <span className="rounded-md border border-border px-3 py-1.5 hover:bg-accent">
-                Upload image
-              </span>
-              <input
-                type="file"
-                accept={ACCEPTED_IMAGE_TYPES.join(",")}
-                className="sr-only"
-                onChange={(event) => void uploadImage(event.target.files?.[0])}
-              />
-            </label>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Upload image
+            </Button>
             {selected.kind === "image" ? (
               <img
                 src={selected.dataUrl}
-                alt="Uploaded icon preview"
-                className="size-8 rounded-sm object-cover"
+                alt="Uploaded icon"
+                className="size-8 rounded-md object-cover ring-1 ring-border"
               />
             ) : null}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPTED_IMAGE_TYPES.join(",")}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => {
+                void uploadImage(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
           </div>
           {error ? (
             <p role="alert" className="text-destructive text-sm">
               {error}
             </p>
           ) : null}
-        </div>
+        </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={close} disabled={busy}>
             Cancel

@@ -1,6 +1,7 @@
 import {
   ArchiveIcon,
   ArrowUpDownIcon,
+  BotIcon,
   CheckmarkCircleIcon,
   ChevronRightIcon,
   CloudIcon,
@@ -1018,6 +1019,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       });
                     }}
                   >
+                    {item.id === "commander-promote" ? <BotIcon className="size-3.5" /> : null}
                     {item.label}
                   </MenuItem>
                 ))}

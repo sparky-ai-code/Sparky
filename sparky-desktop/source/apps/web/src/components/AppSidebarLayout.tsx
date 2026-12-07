@@ -14,6 +14,7 @@ import ThreadSidebar from "./Sidebar";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import { PluginsSidebarEntry } from "./plugins/PluginsSidebarEntry";
 import { PullRequestsSidebarEntry } from "./pullRequests/PullRequestsSidebarEntry";
+import { WhiteboardSidebarEntry } from "./whiteboard/WhiteboardSidebarEntry";
 import {
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
@@ -174,6 +175,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
       >
         <ThreadSidebar />
         <PullRequestsSidebarEntry />
+        <WhiteboardSidebarEntry />
         <PluginsSidebarEntry />
         <SidebarRail />
       </Sidebar>

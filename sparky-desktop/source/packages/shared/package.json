@@ -27,6 +27,10 @@
       "types": "./src/sourceControl.ts",
       "import": "./src/sourceControl.ts"
     },
+    "./threadGroups": {
+      "types": "./src/threadGroups.ts",
+      "import": "./src/threadGroups.ts"
+    },
     "./logging": {
       "types": "./src/logging.ts",
       "import": "./src/logging.ts"

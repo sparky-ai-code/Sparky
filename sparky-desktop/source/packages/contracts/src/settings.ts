@@ -127,7 +127,11 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarThreadsGroupedByProject: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-  autoScrollThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Per-device UI state: which thread groups are collapsed in this sidebar.
+  sidebarCollapsedThreadGroupIds: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  autoScrollThreads:Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarLayout: SidebarLayout.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_LAYOUT)),
   ),
@@ -478,8 +482,21 @@ export const ComputerUseSettings = Schema.Struct({
 });
 export type ComputerUseSettings = typeof ComputerUseSettings.Type;
 
+// A named sidebar folder that holds threads. Groups are server-authoritative so
+// the sidebar and Commander tools see the same membership. A thread belongs to
+// at most one group; threads not listed in any group stay in the main list.
+export const ThreadGroup = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  threadIds: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+});
+export type ThreadGroup = typeof ThreadGroup.Type;
+
 export const ServerSettings = Schema.Struct({
   mcpServers: Schema.Array(McpServerConfig).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  threadGroups: Schema.Array(ThreadGroup).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   computerUse: ComputerUseSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   customInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sparkyPersonality: SparkyPersonality.pipe(
@@ -650,6 +667,9 @@ const CheckpointSettingsPatch = Schema.Struct({
 
 export const ServerSettingsPatch = Schema.Struct({
   mcpServers: Schema.optionalKey(Schema.Array(McpServerConfig)),
+  // Whole-array replacement: deepMerge replaces arrays, which is what group
+  // removal and moves need.
+  threadGroups: Schema.optionalKey(Schema.Array(ThreadGroup)),
   computerUse: Schema.optionalKey(ComputerUseSettingsPatch),
   // Server settings
   customInstructions: Schema.optionalKey(TrimmedString),
@@ -728,6 +748,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
   sidebarThreadsGroupedByProject: Schema.optionalKey(Schema.Boolean),
+  sidebarCollapsedThreadGroupIds: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   sidebarLayout: Schema.optionalKey(SidebarLayout),
   timestampFormat: Schema.optionalKey(TimestampFormat),
   streamingTextAnimation: Schema.optionalKey(StreamingTextAnimation),

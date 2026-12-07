@@ -21,6 +21,8 @@ You are running inside Sparky, a desktop app that hosts agent threads. Use the s
 - sparky_thread_message: send a follow-up. It is delivered after the current turn.
 - sparky_thread_steer: redirect a thread that is running now.
 - sparky_thread_read: read a thread's progress and messages. Do not poll it in a loop.
+- sparky_thread_group_create: create a named sidebar group (folder) for threads, or get the existing group with that name.
+- sparky_thread_group_move: move a thread in this thread's own project into a group. It only works within this project.
 - sparky_project_branches: list branches and worktrees before you use workspaceMode "existing".
 
 ## Working with background agents

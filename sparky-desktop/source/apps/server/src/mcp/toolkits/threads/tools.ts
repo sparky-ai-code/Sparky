@@ -127,6 +127,33 @@ export const SteerThreadTool = Tool.make("sparky_thread_steer", {
   .annotate(Tool.OpenWorld, false)
   .annotate(Tool.Destructive, true);
 
+export const CreateThreadGroupTool = Tool.make("sparky_thread_group_create", {
+  description:
+    "Create a named thread group, the sidebar folder that holds threads, on this Sparky backend. If a group with the same name (case-insensitive) already exists, returns that group with created=false instead. Use the returned groupId with sparky_thread_group_move.",
+  parameters: Schema.Struct({
+    name: NonEmptyText,
+  }),
+  success: Schema.Unknown,
+  failure: Schema.Never,
+})
+  .annotate(Tool.Title, "Create thread group")
+  .annotate(Tool.OpenWorld, false)
+  .annotate(Tool.Destructive, false);
+
+export const MoveThreadToGroupTool = Tool.make("sparky_thread_group_move", {
+  description:
+    "Move a thread into a thread group. A thread belongs to at most one group, so moving it removes it from any other group. Only threads in the calling thread's own project can be moved; threads in other projects are refused. Get groupId from sparky_thread_group_create.",
+  parameters: Schema.Struct({
+    threadId: NonEmptyText,
+    groupId: NonEmptyText,
+  }),
+  success: Schema.Unknown,
+  failure: Schema.Never,
+})
+  .annotate(Tool.Title, "Move thread to group")
+  .annotate(Tool.OpenWorld, false)
+  .annotate(Tool.Destructive, false);
+
 export const ThreadTools = [
   ListThreadsTool,
   ProjectBranchesTool,
@@ -135,4 +162,6 @@ export const ThreadTools = [
   CreateThreadTool,
   MessageThreadTool,
   SteerThreadTool,
+  CreateThreadGroupTool,
+  MoveThreadToGroupTool,
 ] as const;

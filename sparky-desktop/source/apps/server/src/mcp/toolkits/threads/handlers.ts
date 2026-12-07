@@ -19,15 +19,20 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer, Tool } from "effect/unstable/ai";
 
+import { createThreadGroup, moveThreadToGroup } from "@sparky/shared/threadGroups";
+
 import { GitWorkflowService } from "../../../git/GitWorkflowService.ts";
 import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import {
+  CreateThreadGroupTool,
   CreateThreadTool,
   ListThreadsTool,
+  MoveThreadToGroupTool,
   ProjectBranchesTool,
   ThreadModelsTool,
   MessageThreadTool,
@@ -640,6 +645,63 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       return yield* dispatchAgentMessage(scope, target, source, input.message);
     });
 
+  // Thread groups live in server settings, the same store the sidebar reads, so
+  // a group created here appears in the sidebar. These tools never relay to
+  // other backends, and they only move threads from the caller's own project.
+  const createGroup = (payload: unknown, scope: Invocation): ThreadToolEffect =>
+    Effect.gen(function* () {
+      const input = yield* Schema.decodeUnknownEffect(
+        CreateThreadGroupTool.parametersSchema,
+      )(payload);
+      yield* requireMutableSource(scope);
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const current = yield* settings.getSettings;
+      const result = createThreadGroup(current.threadGroups, {
+        id: randomUUID(),
+        name: input.name,
+      });
+      if (!result.ok) {
+        return yield* Effect.fail(invalid(result.message));
+      }
+      if (result.created) {
+        yield* settings.updateSettings({ threadGroups: result.groups });
+      }
+      return {
+        environmentId: scope.environmentId,
+        groupId: result.group?.id ?? null,
+        name: result.group?.name ?? null,
+        created: result.created,
+        threadCount: result.group?.threadIds.length ?? 0,
+      };
+    });
+
+  const moveToGroup = (payload: unknown, scope: Invocation): ThreadToolEffect =>
+    Effect.gen(function* () {
+      const input = yield* Schema.decodeUnknownEffect(
+        MoveThreadToGroupTool.parametersSchema,
+      )(payload);
+      const source = yield* requireMutableSource(scope);
+      const target = yield* loadTarget(input.threadId);
+      if (target.projectId !== source.projectId) {
+        return yield* Effect.fail(
+          invalid("sparky_thread_group_move only moves threads in the calling thread's own project."),
+        );
+      }
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const current = yield* settings.getSettings;
+      const result = moveThreadToGroup(current.threadGroups, input.threadId, input.groupId);
+      if (!result.ok) {
+        return yield* Effect.fail(invalid(result.message));
+      }
+      yield* settings.updateSettings({ threadGroups: result.groups });
+      return {
+        environmentId: scope.environmentId,
+        threadId: target.id,
+        groupId: input.groupId,
+        groupName: result.group?.name ?? null,
+      };
+    });
+
   const register = (
     tool: Tool.Any,
     invoke: (payload: unknown, scope: Invocation) => ThreadToolEffect,
@@ -684,4 +746,6 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
   yield* register(CreateThreadTool, create);
   yield* register(MessageThreadTool, message);
   yield* register(SteerThreadTool, steer);
+  yield* register(CreateThreadGroupTool, createGroup);
+  yield* register(MoveThreadToGroupTool, moveToGroup);
 });

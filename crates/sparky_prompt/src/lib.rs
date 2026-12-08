@@ -1,3 +1,3 @@
 pub mod builder;
 
-pub use builder::{ContextFile, PromptBuilder, Skill};
+pub use builder::{provider_display_name, ContextFile, PromptBuilder, RuntimeIdentity, Skill};

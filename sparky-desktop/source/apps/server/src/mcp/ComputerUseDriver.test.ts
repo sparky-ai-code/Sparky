@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 
 import { makeComputerUseDriver } from "./ComputerUseDriver.ts";
 
@@ -25,33 +26,30 @@ rl.on("line", (line) => {
 });
 `;
 
-it("lists and calls tools over one long-lived stdio process", async () => {
+it.effect("lists and calls tools over one long-lived stdio process", () => {
   const driver = makeComputerUseDriver({
     command: process.execPath,
     args: ["-e", fakeServer],
   });
-  try {
-    expect(await driver.listTools()).toEqual([{ name: "screenshot" }]);
-    expect(await driver.callTool("click", { x: 1 })).toEqual({
+  return Effect.gen(function* () {
+    expect(yield* driver.listTools()).toEqual([{ name: "screenshot" }]);
+    expect(yield* driver.callTool("click", { x: 1 })).toEqual({
       echoed: { name: "click", arguments: { x: 1 } },
     });
-  } finally {
-    driver.close();
-  }
+  }).pipe(Effect.ensuring(driver.close()));
 });
 
-it("reports a clear error when the driver binary is missing", async () => {
+it.effect("reports a clear error when the driver binary is missing", () => {
   const driver = makeComputerUseDriver({ command: "definitely-not-a-real-cua-driver" });
-  try {
-    await expect(driver.listTools()).rejects.toThrow(
+  return Effect.gen(function* () {
+    const error = yield* driver.listTools().pipe(Effect.flip);
+    expect(error.message).toMatch(
       /Could not start computer-use driver: Cua Driver is missing \('definitely-not-a-real-cua-driver' was not found\)/,
     );
-  } finally {
-    driver.close();
-  }
+  }).pipe(Effect.ensuring(driver.close()));
 });
 
-it("times each call from when the driver starts it, not when it was queued", async () => {
+it.effect("times each call from when the driver starts it, not when it was queued", () => {
   // Each call takes 200ms of driver time and the limit is 300ms. The second call
   // waits 200ms in the driver's queue, so it only passes if its clock starts late.
   const driver = makeComputerUseDriver({
@@ -59,35 +57,35 @@ it("times each call from when the driver starts it, not when it was queued", asy
     args: ["-e", fakeServer],
     requestTimeoutMs: 300,
   });
-  try {
-    await driver.listTools();
-    const results = await Promise.all([
-      driver.callTool("click", { ms: 200 }),
-      driver.callTool("click", { ms: 200 }),
-    ]);
+  return Effect.gen(function* () {
+    yield* driver.listTools();
+    const results = yield* Effect.all(
+      [driver.callTool("click", { ms: 200 }), driver.callTool("click", { ms: 200 })],
+      { concurrency: 2 },
+    );
     expect(results).toHaveLength(2);
-  } finally {
-    driver.close();
-  }
+  }).pipe(Effect.ensuring(driver.close()));
 });
 
-it("restarts a wedged driver so later calls recover", async () => {
+it.effect("restarts a wedged driver so later calls recover", () => {
   const driver = makeComputerUseDriver({
     command: process.execPath,
     args: ["-e", fakeServer],
     requestTimeoutMs: 200,
   });
-  try {
-    await expect(driver.callTool("hang", {})).rejects.toThrow(/timed out.*restarted/);
-    expect(await driver.callTool("click", { x: 2 })).toEqual({
+  return Effect.gen(function* () {
+    const message = yield* driver.callTool("hang", {}).pipe(
+      Effect.map(() => "succeeded"),
+      Effect.catch((error) => Effect.succeed(error.message)),
+    );
+    expect(message).toMatch(/timed out.*restarted/);
+    expect(yield* driver.callTool("click", { x: 2 })).toEqual({
       echoed: { name: "click", arguments: { x: 2 } },
     });
-  } finally {
-    driver.close();
-  }
+  }).pipe(Effect.ensuring(driver.close()));
 });
 
-it("gives slow discovery tools a longer budget than the default", async () => {
+it.effect("gives slow discovery tools a longer budget than the default", () => {
   // The default limit also covers the initialize handshake, which includes a cold
   // Node start, so it is kept well above that to avoid flaking on slow machines.
   // The list_apps call takes longer than the default but fits in its own budget.
@@ -97,11 +95,9 @@ it("gives slow discovery tools a longer budget than the default", async () => {
     requestTimeoutMs: 1_000,
     toolTimeoutsMs: { list_apps: 5_000 },
   });
-  try {
-    expect(await driver.callTool("list_apps", { ms: 1_500 })).toEqual({
+  return Effect.gen(function* () {
+    expect(yield* driver.callTool("list_apps", { ms: 1_500 })).toEqual({
       echoed: { name: "list_apps", arguments: { ms: 1_500 } },
     });
-  } finally {
-    driver.close();
-  }
+  }).pipe(Effect.ensuring(driver.close()));
 });

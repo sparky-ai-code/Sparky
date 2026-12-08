@@ -31,6 +31,10 @@ function showThreadNotification(input: {
 }): void {
   const showNotification = window.desktopBridge?.showNotification;
   if (typeof showNotification !== "function") return;
+  console.info("[done-notify] showNotification", {
+    threadId: input.threadRef.threadId,
+    at: Date.now(),
+  });
   void showNotification({
     title: input.title.slice(0, NOTIFICATION_TITLE_MAX_CHARS),
     body: input.body,
@@ -38,6 +42,23 @@ function showThreadNotification(input: {
   }).catch((error: unknown) => {
     console.error("Failed to show agent completion notification.", error);
   });
+}
+
+/**
+ * Keeps one thread's detail subscribed while its turn is in progress. The
+ * detail stream is lazy, so without this the completion notification would wait
+ * for a fresh subscription and snapshot after the turn had already finished.
+ */
+function ThreadDetailWarmer(props: { readonly threadRef: ScopedThreadRef }) {
+  useThreadDetail(props.threadRef);
+  return null;
+}
+
+function isTurnInProgress(shell: EnvironmentThreadShell): boolean {
+  return (
+    shell.latestTurn?.state === "running" ||
+    (shell.session?.status === "running" && shell.session.activeTurnId != null)
+  );
 }
 
 /**
@@ -94,6 +115,11 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
     });
     turnTrackingByThreadKey.set(threadKey, state);
     if (outcome === null) return;
+    console.info("[done-notify] completion observed", {
+      threadId: shell.id,
+      kind: outcome.kind,
+      at: Date.now(),
+    });
 
     // Count the thread as unread as soon as its turn finishes, so the badge
     // does not depend on the reply text loading.
@@ -114,6 +140,7 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
 
   return (
     <>
+      {isTurnInProgress(shell) ? <ThreadDetailWarmer threadRef={threadRef} /> : null}
       {awaitingTurnIds.map((turnId) => (
         <CompletedReplyNotifier
           key={turnId}

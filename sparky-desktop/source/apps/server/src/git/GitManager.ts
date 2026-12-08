@@ -1468,6 +1468,7 @@ export const make = Effect.gen(function* () {
     "reviewPullRequest",
   )(function* (input) {
     return yield* runPullRequestReview(input, textGeneration.generatePullRequestReview).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.mapError(
         (cause) =>
           new GitManagerError({

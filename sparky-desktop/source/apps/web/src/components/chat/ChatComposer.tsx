@@ -2048,8 +2048,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ref={composerSurfaceRef}
           data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
           className={cn(
-            "chat-composer-glass rounded-[20px] border border-border transition-[background-color] duration-200 outline-none focus-within:outline-none focus-within:ring-0",
-            isDragOverComposer ? "border-primary/70 bg-accent/45" : "border-border",
+            "chat-composer-glass rounded-[20px] border border-border transition-[background-color,border-color,box-shadow] duration-200 ease-(--app-motion-ease-smooth-out) outline-none focus-within:outline-none motion-reduce:transition-none",
+            isDragOverComposer
+              ? "border-primary/70 bg-accent/45"
+              : "border-border focus-within:border-foreground/15",
             projectSelectionRequired ? "opacity-75" : null,
             composerProviderState.composerSurfaceClassName,
           )}

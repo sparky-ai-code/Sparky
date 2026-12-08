@@ -24,6 +24,7 @@
  * @module provider/builtInDrivers
  */
 import { ClaudeCodeDriver } from "./Drivers/ClaudeCodeDriver.ts";
+import { OpenCodeDriver } from "./Drivers/OpenCodeDriver.ts";
 import { SparkyDriver } from "./Drivers/SparkyDriver.ts";
 import type { AnyProviderDriver } from "./ProviderDriver.ts";
 import type { ServerSettingsService } from "../serverSettings.ts";
@@ -43,4 +44,5 @@ export type BuiltInDriversEnv =
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
   SparkyDriver,
   ClaudeCodeDriver,
+  OpenCodeDriver,
 ];

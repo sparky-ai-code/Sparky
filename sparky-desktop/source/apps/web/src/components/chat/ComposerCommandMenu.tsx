@@ -134,7 +134,13 @@ function groupCommandItems(
     groups.push({ id: "built-in", label: "Built-in", items: builtInItems });
   }
   if (providerItems.length > 0) {
-    groups.push({ id: "provider", label: "Provider", items: providerItems });
+    // OpenCode's commands get their own group so they are not mixed with other providers'.
+    const isOpenCode = providerItems[0]?.provider === "opencode";
+    groups.push({
+      id: isOpenCode ? "opencode" : "provider",
+      label: isOpenCode ? "OpenCode" : "Provider",
+      items: providerItems,
+    });
   }
   if (claudeSkillItems.length > 0) {
     groups.push({ id: "claude-skills", label: "Skills", items: claudeSkillItems });

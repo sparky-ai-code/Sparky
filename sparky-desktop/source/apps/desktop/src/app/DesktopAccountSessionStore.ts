@@ -8,6 +8,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as OptionModule from "effect/Option";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -28,7 +30,7 @@ export class DesktopAccountSessionStore extends Context.Service<
   DesktopAccountSessionStore,
   {
     readonly get: Effect.Effect<OptionModule.Option<string>>;
-    readonly set: (token: string | null) => Effect.Effect<boolean>;
+    readonly set: (token: string | null) => Effect.Effect<boolean, PlatformError.PlatformError>;
     readonly getOrCreateInstallationId: (candidate: string | null) => Effect.Effect<string>;
   }
 >()("@sparky/desktop/app/DesktopAccountSessionStore") {}
@@ -62,8 +64,9 @@ const make = Effect.gen(function* () {
     }
     const document = yield* readDocument.pipe(Effect.orElseSucceed(() => OptionModule.none()));
     if (OptionModule.isNone(document)) return OptionModule.none<string>();
-    const encrypted = yield* Encoding.decodeBase64(document.value.encryptedToken).pipe(
-      Effect.orElseSucceed(() => new Uint8Array()),
+    const encrypted = Result.getOrElse(
+      Encoding.decodeBase64(document.value.encryptedToken),
+      () => new Uint8Array(),
     );
     if (encrypted.byteLength === 0) return OptionModule.none<string>();
     return yield* safeStorage.decryptString(encrypted).pipe(
@@ -76,9 +79,9 @@ const make = Effect.gen(function* () {
     "desktop.accountSessionStore.set",
   )(function* (token) {
     if (token === null) {
-      yield* fileSystem.remove(accountSessionPath, { force: true }).pipe(
-        Effect.orElseSucceed(() => undefined),
-      );
+      yield* fileSystem
+        .remove(accountSessionPath, { force: true })
+        .pipe(Effect.orElseSucceed(() => undefined));
       return true;
     }
     if (!(yield* safeStorage.isEncryptionAvailable.pipe(Effect.orElseSucceed(() => false)))) {
@@ -92,9 +95,9 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => ""),
     );
     if (!encoded) return false;
-    yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true }).pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
+    yield* fileSystem
+      .makeDirectory(environment.stateDir, { recursive: true })
+      .pipe(Effect.orElseSucceed(() => undefined));
     const temporaryPath = `${accountSessionPath}.${process.pid}.tmp`;
     yield* fileSystem.writeFileString(temporaryPath, `${encoded}\n`).pipe(
       Effect.flatMap(() => fileSystem.chmod(temporaryPath, 0o600)),
@@ -105,9 +108,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => undefined)),
       ),
     );
-    yield* fileSystem.chmod(accountSessionPath, 0o600).pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
+    yield* fileSystem.chmod(accountSessionPath, 0o600).pipe(Effect.orElseSucceed(() => undefined));
     return true;
   });
 

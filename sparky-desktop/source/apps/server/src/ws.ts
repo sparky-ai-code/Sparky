@@ -1,5 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Crypto from "effect/Crypto";
+import * as Clock from "effect/Clock";
+import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -86,6 +88,10 @@ import * as ServerSettings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import { listExternalMcpTools } from "./mcp/ExternalMcp.ts";
+
+class McpServerUnavailableError extends Data.TaggedError("McpServerUnavailableError")<{
+  readonly message: string;
+}> {}
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
@@ -1661,24 +1667,29 @@ const makeWsRpcLayer = (
                 configs,
                 (config) =>
                   Effect.tryPromise({
-                    try: async () => {
-                      const tools = await listExternalMcpTools(config);
-                      return {
-                        id: config.id,
-                        status: "online" as const,
-                        checkedAt: Date.now(),
-                        toolCount: Array.isArray(tools) ? tools.length : 0,
-                      };
-                    },
-                    catch: () => new Error("MCP server is unavailable."),
+                    try: () => listExternalMcpTools(config),
+                    catch: () =>
+                      new McpServerUnavailableError({ message: "MCP server is unavailable." }),
                   }).pipe(
+                    Effect.flatMap((tools) =>
+                      Clock.currentTimeMillis.pipe(
+                        Effect.map((checkedAt) => ({
+                          id: config.id,
+                          status: "online" as const,
+                          checkedAt,
+                          toolCount: Array.isArray(tools) ? tools.length : 0,
+                        })),
+                      ),
+                    ),
                     Effect.catch(() =>
-                      Effect.succeed({
-                        id: config.id,
-                        status: "offline" as const,
-                        checkedAt: Date.now(),
-                        toolCount: 0,
-                      }),
+                      Clock.currentTimeMillis.pipe(
+                        Effect.map((checkedAt) => ({
+                          id: config.id,
+                          status: "offline" as const,
+                          checkedAt,
+                          toolCount: 0,
+                        })),
+                      ),
                     ),
                   ),
                 { concurrency: 4 },

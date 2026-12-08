@@ -225,7 +225,8 @@ interface SessionState {
   nextTurn: number;
 }
 
-type SparkyChildProcess = ReturnType<typeof NodeChildProcess.spawn>;
+// Every spawn in this file requests piped stdio, so the streams are never null.
+type SparkyChildProcess = NodeChildProcess.ChildProcessWithoutNullStreams;
 
 interface PendingPersistentTurn {
   readonly decoder: ReturnType<typeof makeSparkyStreamDecoder>;
@@ -240,7 +241,7 @@ interface PersistentSparkyProcess {
   signature: string;
   prewarmed?: boolean | undefined;
   stderr: string;
-  pending?: PendingPersistentTurn;
+  pending?: PendingPersistentTurn | undefined;
 }
 
 export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
@@ -2149,7 +2150,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           yield* Effect.try({
             try: () => {
               child.stdin.write(
-                `${JSON.stringify({ type: "approval.respond", requestId: String(requestId), decision })}\n`,
+                `${Schema.encodeUnknownSync(Schema.UnknownFromJsonString)({ type: "approval.respond", requestId: String(requestId), decision })}\n`,
                 "utf8",
               );
             },

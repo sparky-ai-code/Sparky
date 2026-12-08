@@ -46,6 +46,7 @@ import { previewBridge } from "./previewBridge";
 import {
   threadRelayCreateWorktree,
   threadRelayDispatch,
+  threadRelayEnqueueAgentMessage,
   threadRelayRead,
   threadRelayRefs,
   threadRelayRemoveWorktree,
@@ -322,6 +323,9 @@ function PreviewAutomationHost(props: { readonly environmentId: EnvironmentId })
   const createRelayWorktree = useAtomCommand(threadRelayCreateWorktree, { reportFailure: false });
   const removeRelayWorktree = useAtomCommand(threadRelayRemoveWorktree, { reportFailure: false });
   const dispatchRelayCommand = useAtomCommand(threadRelayDispatch, { reportFailure: false });
+  const enqueueRelayAgentMessage = useAtomCommand(threadRelayEnqueueAgentMessage, {
+    reportFailure: false,
+  });
   const [automationConnectionAtom] = useState(() => Atom.make<string | null>(null));
   // Keep deduplication across consumer atom rebuilds during React rerenders.
   const [processedAutomationRequestIds] = useState(() => new Set<string>());
@@ -358,6 +362,8 @@ function PreviewAutomationHost(props: { readonly environmentId: EnvironmentId })
             unwrap(removeRelayWorktree({ environmentId: target, input: { cwd, path } })),
           dispatch: (target, command) =>
             unwrap(dispatchRelayCommand({ environmentId: target, input: command })),
+          enqueueAgentMessage: (target, input) =>
+            unwrap(enqueueRelayAgentMessage({ environmentId: target, input })),
         });
       }
       if (request.operation === "githubPullRequestComments") {
@@ -638,6 +644,7 @@ function PreviewAutomationHost(props: { readonly environmentId: EnvironmentId })
       createRelayWorktree,
       removeRelayWorktree,
       dispatchRelayCommand,
+      enqueueRelayAgentMessage,
       listPreviews,
       open,
       registry,

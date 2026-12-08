@@ -28,6 +28,7 @@ export const UNSCOPED_CHAT_PROJECT_ID = ProjectId.make("__sparky_unscoped_chat__
 
 export const ORCHESTRATION_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  enqueueAgentMessage: "orchestration.enqueueAgentMessage",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   replayEvents: "orchestration.replayEvents",
@@ -1286,6 +1287,24 @@ export type OrchestrationReplayEventsInput = typeof OrchestrationReplayEventsInp
 
 const OrchestrationReplayEventsResult = Schema.Array(OrchestrationEvent);
 export type OrchestrationReplayEventsResult = typeof OrchestrationReplayEventsResult.Type;
+
+// Agent-to-agent messages are queued in the recipient's hidden inbox. They are never
+// dispatched as user turns, so they cannot appear in the recipient's chat.
+export const OrchestrationEnqueueAgentMessageInput = Schema.Struct({
+  threadId: ThreadId,
+  inboxId: TrimmedNonEmptyString,
+  sourceThreadId: TrimmedNonEmptyString,
+  sourceEnvironmentId: TrimmedNonEmptyString,
+  message: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+export type OrchestrationEnqueueAgentMessageInput = typeof OrchestrationEnqueueAgentMessageInput.Type;
+
+export const OrchestrationEnqueueAgentMessageResult = Schema.Struct({
+  inboxId: TrimmedNonEmptyString,
+  status: Schema.Literal("queued"),
+});
+export type OrchestrationEnqueueAgentMessageResult = typeof OrchestrationEnqueueAgentMessageResult.Type;
 
 export const OrchestrationRpcSchemas = {
   dispatchCommand: {

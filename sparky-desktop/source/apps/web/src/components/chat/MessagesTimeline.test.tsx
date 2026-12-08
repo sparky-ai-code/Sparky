@@ -273,7 +273,6 @@ describe("MessagesTimeline", () => {
       { name: "find", iconClass: "lucide-folder-search" },
       { name: "write", iconClass: "lucide-file-plus-corner" },
       { name: "edit", iconClass: "lucide-file-pen-line" },
-      { name: "review_pull_request", iconClass: "lucide-git-pull-request" },
     ] as const;
 
     const iconNames = tools.map(({ name }) => resolveWorkEntryToolIconName(name));
@@ -285,9 +284,8 @@ describe("MessagesTimeline", () => {
       "folder-search",
       "file-plus-2",
       "file-pen-line",
-      "git-pull-request",
     ]);
-    expect(new Set(iconNames).size).toBe(7);
+    expect(new Set(iconNames).size).toBe(6);
 
     for (const { name, iconClass } of tools) {
       const markup = renderToStaticMarkup(
@@ -443,6 +441,36 @@ describe("MessagesTimeline", () => {
     expect(markup).not.toContain("sparky_mcp_call_tool");
     expect(markup).not.toContain("lucide-hammer");
     expect(resolveWorkEntryToolIconName("sparky_mcp_setup_server")).toBe("plug-zap");
+  });
+
+  it("maps Claude Code tool names to specific icons and keeps the hammer for unknown tools", () => {
+    const names = [
+      "Bash",
+      "Read",
+      "Edit",
+      "Write",
+      "Grep",
+      "Glob",
+      "Task",
+      "TodoWrite",
+      "WebFetch",
+      "WebSearch",
+      "NotebookEdit",
+    ];
+    expect(names.map((name) => resolveWorkEntryToolIconName(name))).toEqual([
+      "terminal",
+      "file",
+      "file-pen-line",
+      "file-plus-2",
+      "search",
+      "folder-search",
+      "bot",
+      "list-checks",
+      "globe",
+      "search-web",
+      "file-pen-line",
+    ]);
+    expect(resolveWorkEntryToolIconName("SomeUnknownTool")).toBeUndefined();
   });
 
   it("renders live file-change stats while the tool is running", () => {
@@ -691,6 +719,18 @@ describe("MessagesTimeline", () => {
     expect(markup).toContain('data-user-message-collapsed="true"');
     expect(markup).toContain('data-user-message-fade="true"');
     expect(markup).toContain('data-user-message-footer="true"');
+  });
+
+  it("disables automatic end-follow when thread auto-scroll is turned off", () => {
+    const markup = renderToStaticMarkup(
+      <MessagesTimeline
+        {...buildProps()}
+        autoScrollThreads={false}
+        timelineEntries={[buildUserTimelineEntry("A message.")]}
+      />,
+    );
+
+    expect(markup).not.toContain('data-maintain-scroll-at-end="enabled"');
   });
 
   it("does not render collapse controls for short user messages", async () => {

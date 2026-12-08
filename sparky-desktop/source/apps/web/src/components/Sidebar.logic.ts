@@ -108,7 +108,7 @@ export interface ThreadStatusPill {
     | "Working"
     | "Connecting"
     | "Error"
-    | "Completed"
+    | "Done"
     | "Pending Approval"
     | "Awaiting Input"
     | "Plan Ready";
@@ -144,7 +144,7 @@ const THREAD_STATUS_PRIORITY: Record<ThreadStatusPill["label"], number> = {
   Working: 3,
   Connecting: 3,
   "Plan Ready": 2,
-  Completed: 1,
+  Done: 1,
 };
 
 type ThreadStatusInput = Pick<
@@ -553,7 +553,7 @@ export function resolveThreadStatusPill(input: {
 
   if (hasUnseenCompletion(thread)) {
     return {
-      label: "Completed",
+      label: "Done",
       colorClass: "text-emerald-600 dark:text-emerald-300/90",
       dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
       pulse: false,

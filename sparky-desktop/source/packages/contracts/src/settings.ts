@@ -9,6 +9,10 @@ import { ProviderInstanceConfig, ProviderInstanceId } from "./providerInstance.t
 
 // ── Client Settings (local-only) ───────────────────────────────
 
+export const AppLanguage = Schema.Literals(["en", "ar", "es"]);
+export type AppLanguage = typeof AppLanguage.Type;
+export const DEFAULT_APP_LANGUAGE: AppLanguage = "en";
+
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 export const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
@@ -62,13 +66,13 @@ export type PullRequestReviewEffort = typeof PullRequestReviewEffort.Type;
 export const DEFAULT_PULL_REQUEST_REVIEW_EFFORT: PullRequestReviewEffort = "thorough";
 
 export const ClientSettingsSchema = Schema.Struct({
+  language: AppLanguage.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_APP_LANGUAGE))),
   onboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   onboardingUseCase: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   cloudDataSharingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   profileName: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("Your profile"))),
   profileImage: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   autoOpenPlanSidebar: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  focusMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   persistentBrowserProfileEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -122,6 +126,7 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarThreadsGroupedByProject: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  autoScrollThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarLayout: SidebarLayout.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_LAYOUT)),
   ),
@@ -460,7 +465,9 @@ export const McpServerConfig = Schema.Struct({
   name: TrimmedNonEmptyString,
   url: Schema.String.check(Schema.isPattern(/^https?:\/\//u)),
   authorizationToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  authorizationTokenRedacted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  authorizationTokenRedacted: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
@@ -682,6 +689,7 @@ export const ServerSettingsPatch = Schema.Struct({
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
 export const ClientSettingsPatch = Schema.Struct({
+  language: Schema.optionalKey(AppLanguage),
   onboardingCompleted: Schema.optionalKey(Schema.Boolean),
   onboardingUseCase: Schema.optionalKey(TrimmedString),
   cloudDataSharingEnabled: Schema.optionalKey(Schema.Boolean),
@@ -712,7 +720,6 @@ export const ClientSettingsPatch = Schema.Struct({
       }),
     ),
   ),
-  focusMode: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
@@ -728,5 +735,7 @@ export const ClientSettingsPatch = Schema.Struct({
   pullRequestReviewFocus: Schema.optionalKey(PullRequestReviewFocus),
   pullRequestReviewEffort: Schema.optionalKey(PullRequestReviewEffort),
   wordWrap: Schema.optionalKey(Schema.Boolean),
+  autoScrollThreads: Schema.optionalKey(Schema.Boolean),
+  persistentBrowserProfileEnabled: Schema.optionalKey(Schema.Boolean),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

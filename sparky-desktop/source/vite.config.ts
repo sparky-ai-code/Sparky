@@ -68,7 +68,7 @@ export default defineConfig({
       "apps/mobile/uniwind-types.d.ts",
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
-    jsPlugins: ["./oxlint-plugin-t3code/index.ts"],
+    jsPlugins: ["./oxlint-plugin-sparky/index.ts"],
     categories: {
       correctness: "warn",
       suspicious: "warn",
@@ -112,10 +112,10 @@ export default defineConfig({
           ],
         },
       ],
-      "t3code/no-global-process-runtime": "error",
-      "t3code/no-inline-schema-compile": "warn",
-      "t3code/no-manual-effect-runtime-in-tests": "error",
-      "t3code/namespace-node-imports": "error",
+      "sparky/no-global-process-runtime": "error",
+      "sparky/no-inline-schema-compile": "warn",
+      "sparky/no-manual-effect-runtime-in-tests": "error",
+      "sparky/namespace-node-imports": "error",
     },
     options: {
       // Revisit once Oxlint's tsgolint path can integrate with @effect/tsgo diagnostics.

@@ -75,6 +75,9 @@ struct Cli {
     )]
     text_only: bool,
 
+    #[arg(long, help = "Disable provider-supported prompt caching (may increase latency and token costs)")]
+    no_prompt_cache: bool,
+
     #[arg(long, help = "Reasoning effort for models that support it")]
     effort: Option<String>,
 
@@ -287,6 +290,7 @@ async fn run_text_only(provider: Arc<dyn LlmProvider>, cli: &Cli) -> anyhow::Res
         max_tokens: Some(64),
         reasoning_effort: cli.effort.clone(),
         tools: Vec::new(),
+        prompt_cache: !cli.no_prompt_cache,
         ..Default::default()
     };
     let mut stream = provider.stream(&messages, &options).await?;
@@ -664,6 +668,9 @@ async fn main() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
 
     let mut cli = Cli::parse();
+    if cli.no_prompt_cache {
+        eprintln!("Warning: prompt caching is disabled. Supported providers/models may have higher latency and input-token costs.");
+    }
 
     if cli.codex_login {
         println!("{}", serde_json::to_string(&login_codex().await?)?);
@@ -1047,6 +1054,7 @@ async fn main() -> anyhow::Result<()> {
         context_window_tokens,
         memory_context,
         interaction_mode,
+        prompt_cache: !cli.no_prompt_cache,
     };
 
     let mut agent_loop = AgentLoop::new(provider, tool_registry, event_bus, loop_options);

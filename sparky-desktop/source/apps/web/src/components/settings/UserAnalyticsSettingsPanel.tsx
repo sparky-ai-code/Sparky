@@ -60,8 +60,8 @@ function parseCodexRateLimits(value: unknown): CodexRateLimitData | undefined {
       if (typeof usedPercent !== "number" || !Number.isFinite(usedPercent)) return [];
       const data: CodexRateWindow = {
         usedPercent: Math.min(100, Math.max(0, usedPercent)),
-        ...(typeof window.reset_at === "number" ? { resetAt: window.reset_at } : {}),
-        ...(typeof window.limit_window_seconds === "number"
+        ...(typeof window?.reset_at === "number" ? { resetAt: window.reset_at } : {}),
+        ...(typeof window?.limit_window_seconds === "number"
           ? { durationSeconds: window.limit_window_seconds }
           : {}),
       };
@@ -394,7 +394,7 @@ export function UserAnalyticsSettingsPanel() {
           <div className="ms-auto flex shrink-0 items-center justify-end gap-2">
             <ToggleGroup
               aria-label="Usage period"
-              variant="segmented"
+              variant="outline"
               value={[String(days)]}
               onValueChange={(next) => {
                 const value = next[0];
@@ -411,7 +411,7 @@ export function UserAnalyticsSettingsPanel() {
             </ToggleGroup>
             <ToggleGroup
               aria-label="Usage metric"
-              variant="segmented"
+              variant="outline"
               value={[metric]}
               onValueChange={(next) => {
                 const value = next[0];
@@ -472,7 +472,9 @@ export function UserAnalyticsSettingsPanel() {
                       <div className="flex items-baseline justify-between gap-4">
                         <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
                           {ModelIcon ? <ModelIcon className="size-4 shrink-0" aria-hidden /> : null}
-                          <span className="truncate">{getDisplayModelName({ slug: row.model, name: row.model })}</span>
+                          <span className="truncate">
+                            {getDisplayModelName({ slug: row.model, name: row.model })}
+                          </span>
                           <span className="shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums">
                             {formatCount(row.turns)} turns
                           </span>
@@ -541,7 +543,7 @@ export function UserAnalyticsSettingsPanel() {
               <h2 className="text-sm font-medium text-foreground">Breakdown</h2>
               <ToggleGroup
                 aria-label="Usage breakdown"
-                variant="segmented"
+                variant="outline"
                 value={[breakdown]}
                 onValueChange={(next) => {
                   const value = next[0];
@@ -556,12 +558,12 @@ export function UserAnalyticsSettingsPanel() {
             {breakdown === "model" ? (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-right text-xs text-muted-foreground">
-                    <th className="py-2 pr-3 text-left font-normal">#</th>
-                    <th className="w-full py-2 text-left font-normal">Model</th>
-                    <th className="py-2 pl-6 font-normal">Turns</th>
-                    <th className="py-2 pl-6 font-normal">Cost</th>
-                    <th className="py-2 pl-6 font-normal">Tokens</th>
+                  <tr className="border-b border-border text-end text-xs text-muted-foreground">
+                    <th className="py-2 pe-3 text-start font-normal">#</th>
+                    <th className="w-full py-2 text-start font-normal">Model</th>
+                    <th className="py-2 ps-6 font-normal">Turns</th>
+                    <th className="py-2 ps-6 font-normal">Cost</th>
+                    <th className="py-2 ps-6 font-normal">Tokens</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -575,23 +577,27 @@ export function UserAnalyticsSettingsPanel() {
                     modelRows.map((row, index) => (
                       <tr
                         key={`${row.provider}:${row.model}`}
-                        className="border-b border-border/50 text-right whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50"
+                        className="border-b border-border/50 text-end whitespace-nowrap text-muted-foreground tabular-nums transition-colors hover:bg-muted/50"
                       >
-                        <td className="py-2.5 pr-3 text-left text-xs">{index + 1}</td>
-                        <td className="py-2.5 text-left whitespace-normal text-foreground">
+                        <td className="py-2.5 pe-3 text-start text-xs">{index + 1}</td>
+                        <td className="py-2.5 text-start whitespace-normal text-foreground">
                           <span className="inline-flex min-w-0 items-center gap-2">
                             {(() => {
-                              const ModelIcon = getModelProviderPresentation({ slug: row.model })?.Icon;
-                              return ModelIcon ? <ModelIcon className="size-4 shrink-0" aria-hidden /> : null;
+                              const ModelIcon = getModelProviderPresentation({
+                                slug: row.model,
+                              })?.Icon;
+                              return ModelIcon ? (
+                                <ModelIcon className="size-4 shrink-0" aria-hidden />
+                              ) : null;
                             })()}
                             <span>{getDisplayModelName({ slug: row.model, name: row.model })}</span>
                           </span>
                         </td>
-                        <td className="py-2.5 pl-6">{formatCount(row.turns)}</td>
-                        <td className="py-2.5 pl-6 text-foreground">
+                        <td className="py-2.5 ps-6">{formatCount(row.turns)}</td>
+                        <td className="py-2.5 ps-6 text-foreground">
                           {row.costEvents > 0 ? formatUsd(row.costUsd) : "—"}
                         </td>
-                        <td className="py-2.5 pl-6">{formatCount(row.tokens)}</td>
+                        <td className="py-2.5 ps-6">{formatCount(row.tokens)}</td>
                       </tr>
                     ))
                   )}
@@ -606,11 +612,11 @@ export function UserAnalyticsSettingsPanel() {
               >
                 <table className="w-full text-sm whitespace-nowrap">
                   <thead>
-                    <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <tr className="border-b border-border text-start text-xs text-muted-foreground">
                       <th className="py-2 font-normal">Day</th>
-                      <th className="py-2 pl-4 text-right font-normal">Turns</th>
-                      <th className="py-2 pl-4 text-right font-normal">Cost</th>
-                      <th className="py-2 pl-4 text-right font-normal">Tokens</th>
+                      <th className="py-2 ps-4 text-end font-normal">Turns</th>
+                      <th className="py-2 ps-4 text-end font-normal">Cost</th>
+                      <th className="py-2 ps-4 text-end font-normal">Tokens</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -627,13 +633,13 @@ export function UserAnalyticsSettingsPanel() {
                           className="border-b border-border/50 transition-colors hover:bg-muted/50"
                         >
                           <td className="py-2 text-foreground">{formatDate(row.date)}</td>
-                          <td className="py-2 pl-4 text-right text-muted-foreground tabular-nums">
+                          <td className="py-2 ps-4 text-end text-muted-foreground tabular-nums">
                             {formatCount(row.turns)}
                           </td>
-                          <td className="py-2 pl-4 text-right text-muted-foreground tabular-nums">
+                          <td className="py-2 ps-4 text-end text-muted-foreground tabular-nums">
                             {row.costEvents > 0 ? formatUsd(row.costUsd) : "—"}
                           </td>
-                          <td className="py-2 pl-4 text-right text-muted-foreground tabular-nums">
+                          <td className="py-2 ps-4 text-end text-muted-foreground tabular-nums">
                             {formatCount(row.tokens)}
                           </td>
                         </tr>

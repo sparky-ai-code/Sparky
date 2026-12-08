@@ -16,6 +16,15 @@ const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 
+describe("ClientSettings interface language", () => {
+  it("defaults existing settings to English and accepts only the supported languages", () => {
+    expect(decodeClientSettings({}).language).toBe("en");
+    expect(decodeClientSettingsPatch({ language: "ar" }).language).toBe("ar");
+    expect(decodeClientSettingsPatch({ language: "es" }).language).toBe("es");
+    expect(() => decodeClientSettingsPatch({ language: "fr" })).toThrow();
+  });
+});
+
 describe("ClientSettings word wrap", () => {
   it("defaults word wrap on", () => {
     expect(decodeClientSettings({}).wordWrap).toBe(true);
@@ -41,16 +50,6 @@ describe("ClientSettings browser profile persistence", () => {
   it("decodes temporary browser preference and persists updates", () => {
     expect(decodeClientSettings({ persistentBrowserProfileEnabled: false }).persistentBrowserProfileEnabled).toBe(false);
     expect(decodeClientSettingsPatch({ persistentBrowserProfileEnabled: false }).persistentBrowserProfileEnabled).toBe(false);
-  });
-});
-
-describe("ClientSettings focus mode", () => {
-  it("defaults focus mode off for existing settings", () => {
-    expect(decodeClientSettings({}).focusMode).toBe(false);
-  });
-
-  it("accepts focus mode patches", () => {
-    expect(decodeClientSettings({ focusMode: true }).focusMode).toBe(true);
   });
 });
 

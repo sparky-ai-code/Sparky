@@ -138,7 +138,7 @@ export function ThreadStatusLabel({
   compact?: boolean;
 }) {
   const showSpinner = status.label === "Working" || status.label === "Connecting";
-  const showText = !showSpinner && status.label !== "Error" && status.label !== "Completed";
+  const showText = !showSpinner && status.label !== "Error" && status.label !== "Done";
 
   if (compact) {
     return (

@@ -65,6 +65,8 @@ import {
   removeInlineTerminalContextPlaceholder,
 } from "../../lib/terminalContext";
 import { useComposerPathSearch } from "../../lib/composerPathSearchState";
+import { useComposerClaudeSkills } from "../../state/queries";
+import { buildClaudeSkillComposerItems } from "./composerClaudeSkillItems";
 import { type ElementContextDraft } from "../../lib/elementContext";
 import { ComposerPendingElementContexts } from "./ComposerPendingElementContexts";
 import { ComposerPendingReviewComments } from "./ComposerPendingReviewComments";
@@ -84,6 +86,7 @@ import {
 } from "../plugins/pluginCatalog";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { getRuntimeModePresentation } from "./runtimeModePresentation";
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerPendingApprovalPanel } from "./ComposerPendingApprovalPanel";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -122,6 +125,8 @@ import { getProviderDisplayName, getProviderInteractionModeToggle } from "../../
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
+  pickDefaultComposerInstance,
+  resolveInheritedComposerInstanceId,
   resolveProviderDriverKindForInstanceSelection,
   sortProviderInstanceEntries,
   type ProviderInstanceEntry,
@@ -142,25 +147,10 @@ import type { ReviewCommentContext } from "../../reviewCommentContext";
 
 const IMAGE_SIZE_LIMIT_LABEL = `${Math.round(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES / (1024 * 1024))}MB`;
 
-const runtimeModeConfig: Record<
-  RuntimeMode,
-  { label: string; description: string; icon: ComponentType<IconProps> }
-> = {
-  "approval-required": {
-    label: "Supervised",
-    description: "Ask before commands and file changes.",
-    icon: LockIcon,
-  },
-  "auto-accept-edits": {
-    label: "Auto-accept edits",
-    description: "Auto-approve edits, ask before other actions.",
-    icon: PenLineIcon,
-  },
-  "full-access": {
-    label: "Full access",
-    description: "Allow commands and edits without prompts.",
-    icon: LockOpenIcon,
-  },
+const runtimeModeConfig: Record<RuntimeMode, { icon: ComponentType<IconProps> }> = {
+  "approval-required": { icon: LockIcon },
+  "auto-accept-edits": { icon: PenLineIcon },
+  "full-access": { icon: LockOpenIcon },
 };
 
 const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[];
@@ -208,6 +198,7 @@ function isInsideComposerFloatingLayer(element: Element): boolean {
 }
 
 const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
+  provider: ProviderDriverKind;
   showInteractionModeToggle: boolean;
   interactionMode: ProviderInteractionMode;
   runtimeMode: RuntimeMode;
@@ -218,8 +209,8 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   onTogglePlanSidebar: () => void;
 }) {
-  const runtimeModeOption = runtimeModeConfig[props.runtimeMode];
-  const RuntimeModeIcon = runtimeModeOption.icon;
+  const runtimeModeOption = getRuntimeModePresentation(props.runtimeMode, props.provider);
+  const RuntimeModeIcon = runtimeModeConfig[props.runtimeMode].icon;
   const interactionModeTooltip =
     props.interactionMode === "plan"
       ? "Plan mode — click to return to normal build mode"
@@ -276,9 +267,7 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
             if (
               nextMode === "full-access" &&
               props.runtimeMode !== "full-access" &&
-              !window.confirm(
-                "Enable Full access? This lets the model run commands and make file changes without asking first. Destructive actions, including deleting or overwriting files, could happen.",
-              )
+              !window.confirm(runtimeModeOption.confirmation)
             ) {
               return;
             }
@@ -300,8 +289,8 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
           </TooltipTrigger>
           <SelectPopup alignItemWithTrigger={false}>
             {runtimeModeOptions.map((mode) => {
-              const option = runtimeModeConfig[mode];
-              const OptionIcon = option.icon;
+              const option = getRuntimeModePresentation(mode, props.provider);
+              const OptionIcon = runtimeModeConfig[mode].icon;
               const isSelected = props.runtimeMode === mode;
               return (
                 <SelectItem key={mode} value={mode} hideIndicator className="min-w-64 py-2">
@@ -667,19 +656,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [providerStatuses, settings],
   );
   const selectedProviderByThreadId = composerDraft.activeProvider ?? null;
-  const threadProvider =
+  const inheritedThreadProvider =
     activeThread?.session?.providerInstanceId ??
     activeThreadModelSelection?.instanceId ??
     activeProjectDefaultModelSelection?.instanceId ??
     null;
+  // An unstarted thread only inherits its instance (seeded draft selection or
+  // project default), so an inherited instance with no models, such as an
+  // unconnected Sparky, yields to one that has models. Started threads keep
+  // theirs.
+  const threadProvider = lockedProvider
+    ? inheritedThreadProvider
+    : resolveInheritedComposerInstanceId(providerInstanceEntries, inheritedThreadProvider);
   const explicitSelectedInstanceId = selectedProviderByThreadId ?? threadProvider;
 
+  // With no explicit selection, default to an instance that has models: Sparky
+  // when connected, otherwise e.g. a configured Claude Code instance.
   const unlockedSelectedProvider =
     resolveProviderDriverKindForInstanceSelection(
       providerInstanceEntries,
       providerStatuses,
       explicitSelectedInstanceId,
-    ) ?? ProviderDriverKind.make("sparky");
+    ) ??
+    pickDefaultComposerInstance(providerInstanceEntries)?.driverKind ??
+    ProviderDriverKind.make("sparky");
   const selectedProvider: ProviderDriverKind = lockedProvider ?? unlockedSelectedProvider;
   const lockedContinuationGroupKey = useMemo((): string | null => {
     if (!lockedProvider || !activeThread) return null;
@@ -700,6 +700,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedInstanceId = useMemo<ProviderInstanceId>(() => {
     const candidates: Array<string | null | undefined> = [
       composerDraft.activeProvider,
+      threadProvider,
       activeThread?.session?.providerInstanceId,
       activeThreadModelSelection?.instanceId,
       activeProjectDefaultModelSelection?.instanceId,
@@ -752,6 +753,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     lockedProvider,
     providerInstanceEntries,
     selectedProvider,
+    threadProvider,
   ]);
 
   const { modelOptions: composerModelOptions, selectedModel } = useEffectiveComposerModelState({
@@ -911,6 +913,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     cwd: isPathTrigger && showWorkspaceFiles ? gitCwd : null,
     query: isPathTrigger && showWorkspaceFiles ? pathTriggerQuery : null,
   });
+  // Claude Code skills are only fetched while the `/` menu is open.
+  const claudeSkills = useComposerClaudeSkills({
+    environmentId,
+    cwd: gitCwd,
+    enabled: composerTriggerKind === "slash-command",
+  });
 
   const composerMenuItems = useMemo<ComposerCommandItem[]>(() => {
     if (!activeComposerTrigger) return [];
@@ -958,8 +966,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           description: command.description ?? command.input?.hint ?? "Run provider command",
         }),
       );
+      // Built-in and provider commands win name clashes, so their skill entries are dropped.
+      const claudeSkillItems = buildClaudeSkillComposerItems({
+        skills: claudeSkills,
+        reservedCommandNames: [
+          ...builtInSlashCommandItems.map((item) => item.command),
+          ...providerSlashCommandItems.map((item) => item.command.name),
+        ],
+      });
       const query = activeComposerTrigger.query.trim().toLowerCase();
-      const slashCommandItems = [...builtInSlashCommandItems, ...providerSlashCommandItems];
+      const slashCommandItems = [
+        ...builtInSlashCommandItems,
+        ...providerSlashCommandItems,
+        ...claudeSkillItems,
+      ];
       if (!query) return slashCommandItems;
       return searchSlashCommandItems(slashCommandItems, query);
     }
@@ -980,7 +1000,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }));
     }
     return [];
-  }, [activeComposerTrigger, selectedProvider, selectedProviderStatus, workspaceEntries.entries]);
+  }, [
+    activeComposerTrigger,
+    claudeSkills,
+    selectedProvider,
+    selectedProviderStatus,
+    workspaceEntries.entries,
+  ]);
 
   const liveComposerTrigger = detectComposerTrigger(
     prompt,
@@ -1524,8 +1550,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-      if (item.type === "provider-slash-command") {
-        const replacement = `/${item.command.name} `;
+      if (item.type === "provider-slash-command" || item.type === "claude-skill") {
+        // Inserted like a typed command; the user sends it with the normal send action.
+        const replacement = `/${item.type === "claude-skill" ? item.skill.name : item.command.name} `;
         const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
           snapshot.value,
           trigger.rangeEnd,
@@ -2455,6 +2482,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     planSidebarLabel={planSidebarLabel}
                     planSidebarOpen={planSidebarOpen}
                     runtimeMode={runtimeMode}
+                    provider={selectedProvider}
                     showInteractionModeToggle={false}
                     onToggleInteractionMode={toggleInteractionMode}
                     onTogglePlanSidebar={togglePlanSidebar}
@@ -2463,6 +2491,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 ) : (
                   <>
                     <ComposerFooterModeControls
+                      provider={selectedProvider}
                       showInteractionModeToggle={false}
                       interactionMode={interactionMode}
                       runtimeMode={runtimeMode}

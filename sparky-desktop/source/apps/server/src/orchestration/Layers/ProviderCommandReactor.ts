@@ -33,6 +33,7 @@ import * as Stream from "effect/Stream";
 import { makePartitionedDrainableWorker } from "@sparky/shared/DrainableWorker";
 
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
+import { commanderTurnText } from "../../commander/commanderTurnMemory.ts";
 import { ServerConfig } from "../../config.ts";
 import { increment, orchestrationEventsProcessedTotal } from "../../observability/Metrics.ts";
 import { ProviderAdapterRequestError } from "../../provider/Errors.ts";
@@ -1142,9 +1143,14 @@ const make = Effect.gen(function* () {
         ),
       );
 
+    // Commander threads get their memory file prepended at the start of each turn.
+    // For every other thread the text is returned unchanged.
+    const turnText = yield* Effect.promise(() =>
+      commanderTurnText(event.payload.threadId, message.text),
+    );
     const sendTurnRequest = yield* buildSendTurnRequestForThread({
       threadId: event.payload.threadId,
-      messageText: message.text,
+      messageText: turnText,
       ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
       ...(event.payload.modelSelection !== undefined
         ? { modelSelection: event.payload.modelSelection }

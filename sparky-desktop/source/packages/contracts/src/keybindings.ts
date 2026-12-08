@@ -57,6 +57,7 @@ const STATIC_KEYBINDING_COMMANDS = [
   "rightPanel.toggle",
   "diff.toggle",
   "preview.toggle",
+  "preview.openBrowser",
   "preview.refresh",
   "preview.focusUrl",
   "preview.zoomIn",

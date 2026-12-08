@@ -1,3 +1,4 @@
+// @effect-diagnostics globalFetch:off - The streamable HTTP MCP client is a Promise boundary wrapped by Effect.tryPromise at each call site.
 import type { McpServerConfig } from "@sparky/contracts";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";

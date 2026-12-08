@@ -6,6 +6,7 @@ import type {
 } from "@sparky/contracts";
 import type { AtomCommandResult } from "@sparky/client-runtime/state/runtime";
 
+import { recordRecentSite } from "~/browser/browserRecents";
 import { applyPreviewServerSnapshot, rememberPreviewUrl } from "~/previewStateStore";
 
 interface OpenPreviewSessionInput<E> {
@@ -33,9 +34,11 @@ export async function openPreviewSession<E>(
   const snapshot = result.value;
   applyPreviewServerSnapshot(input.threadRef, snapshot);
   if (input.url !== undefined) {
-    rememberPreviewUrl(
-      input.threadRef,
-      snapshot.navStatus._tag === "Idle" ? input.url : snapshot.navStatus.url,
+    const openedUrl = snapshot.navStatus._tag === "Idle" ? input.url : snapshot.navStatus.url;
+    rememberPreviewUrl(input.threadRef, openedUrl);
+    recordRecentSite(
+      openedUrl,
+      snapshot.navStatus._tag === "Idle" ? "" : snapshot.navStatus.title,
     );
   }
   return result;

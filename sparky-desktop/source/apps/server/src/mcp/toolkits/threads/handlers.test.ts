@@ -9,6 +9,7 @@ import {
   resolveAgentThreadModelSelection,
   resolveCurrentWorkspaceBranch,
   resolveExistingWorktreeRef,
+  threadCreateHiddenField,
 } from "./handlers.ts";
 import { CreateThreadTool, ProjectBranchesTool, ReadThreadTool, ThreadTools } from "./tools.ts";
 
@@ -22,6 +23,7 @@ describe("agent-managed thread collaboration tools", () => {
       "sparky_thread_create",
       "sparky_thread_message",
       "sparky_thread_steer",
+      "sparky_inbox_check",
     ]);
   });
 
@@ -149,6 +151,24 @@ describe("agent-managed thread collaboration tools", () => {
         initialMessage: " \n\t ",
       }),
     ).toThrow();
+  });
+
+  it("passes hidden through to thread creation only when it is true", () => {
+    const withHidden = Schema.decodeUnknownSync(CreateThreadTool.parametersSchema)({
+      title: "Background sweep",
+      hidden: true,
+    });
+    expect(withHidden.hidden).toBe(true);
+    expect(threadCreateHiddenField(withHidden.hidden)).toEqual({ hidden: true });
+
+    // Omitted (or false) leaves the create command exactly as it was before the flag existed.
+    const withoutHidden = Schema.decodeUnknownSync(CreateThreadTool.parametersSchema)({
+      title: "Visible thread",
+    });
+    expect(withoutHidden.hidden).toBeUndefined();
+    expect(threadCreateHiddenField(withoutHidden.hidden)).toEqual({});
+    expect(threadCreateHiddenField(false)).toEqual({});
+    expect(Object.keys(threadCreateHiddenField(undefined))).toEqual([]);
   });
 
   it("accepts branch pagination cursors and rejects negative ones", () => {

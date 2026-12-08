@@ -20,23 +20,11 @@ export function ComputerUseSettingsPanel() {
   useEffect(() => setThemeId(computerUse.cursorThemeId), [computerUse.cursorThemeId]);
 
   const saveInstructions = () =>
-    updateSettings({
-      computerUse: {
-        enabled: computerUse.enabled,
-        customInstructions: instructions.trim(),
-        cursorThemeId: computerUse.cursorThemeId,
-      },
-    });
+    updateSettings({ computerUse: { ...computerUse, customInstructions: instructions.trim() } });
   const saveThemeId = () => {
     const nextThemeId = themeId.trim() || "cua.default";
     setThemeId(nextThemeId);
-    updateSettings({
-      computerUse: {
-        enabled: computerUse.enabled,
-        customInstructions: computerUse.customInstructions,
-        cursorThemeId: nextThemeId,
-      },
-    });
+    updateSettings({ computerUse: { ...computerUse, cursorThemeId: nextThemeId } });
   };
 
   return (
@@ -49,13 +37,7 @@ export function ComputerUseSettingsPanel() {
             <Switch
               checked={computerUse.enabled}
               onCheckedChange={(checked) =>
-                updateSettings({
-                  computerUse: {
-                    enabled: Boolean(checked),
-                    customInstructions: computerUse.customInstructions,
-                    cursorThemeId: computerUse.cursorThemeId,
-                  },
-                })
+                updateSettings({ computerUse: { ...computerUse, enabled: Boolean(checked) } })
               }
               aria-label="Allow computer use on this computer"
             />

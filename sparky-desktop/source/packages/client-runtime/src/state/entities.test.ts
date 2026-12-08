@@ -26,12 +26,14 @@ import { createEnvironmentSnapshotAtom } from "./snapshots.ts";
 import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
 import { mergeEnvironmentThread } from "./threadDetail.ts";
 import { createEnvironmentThreadShellAtoms } from "./threadShell.ts";
+import { applyShellStreamEvent } from "./shellReducer.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const PROJECT_ID = ProjectId.make("project-1");
 const OTHER_PROJECT_ID = ProjectId.make("project-2");
 const THREAD_ID = ThreadId.make("thread-1");
 const OTHER_THREAD_ID = ThreadId.make("thread-2");
+const HIDDEN_THREAD_ID = ThreadId.make("thread-hidden");
 
 describe("scoped entity keys", () => {
   it("preserves an invalid project key as structured error data", () => {
@@ -266,6 +268,50 @@ describe("environment entity projections", () => {
     expect(harness.registry.get(projectsAtom)).toBe(projects);
     expect(harness.registry.get(projectAtom)).toBe(project);
     expect(harness.registry.get(threadAtom)).toBe(thread);
+  });
+
+  it("keeps a hidden thread out of sidebar lists on live, refetch and stale-cache paths", () => {
+    const harness = makeHarness();
+    const hiddenShell = { ...THREAD_SHELL, id: HIDDEN_THREAD_ID, hidden: true, title: "Hidden" };
+    const projectRef = { environmentId: ENVIRONMENT_ID, projectId: PROJECT_ID };
+    const hiddenRef = { environmentId: ENVIRONMENT_ID, threadId: HIDDEN_THREAD_ID };
+    const sidebarIds = () => [
+      ...harness.registry.get(harness.threadShells.threadShellsAtom).map((thread) => thread.id),
+      ...harness.registry
+        .get(harness.threadShells.threadShellsForProjectRefsAtom([projectRef]))
+        .map((thread) => thread.id),
+    ];
+
+    // Live stream: the server publishes an upsert for the hidden thread.
+    const live = applyShellStreamEvent(SNAPSHOT, {
+      kind: "thread-upserted",
+      sequence: 2,
+      thread: hiddenShell,
+    });
+    harness.registry.set(harness.shellStateAtom, AsyncResult.success(shellState(live)));
+    expect(sidebarIds()).not.toContain(HIDDEN_THREAD_ID);
+
+    // Stale persisted cache or a snapshot that still carries the row: filtered at the source.
+    harness.registry.set(
+      harness.shellStateAtom,
+      AsyncResult.success(
+        shellState({
+          ...SNAPSHOT,
+          snapshotSequence: 3,
+          threads: [...SNAPSHOT.threads, hiddenShell],
+        }),
+      ),
+    );
+    expect(sidebarIds()).not.toContain(HIDDEN_THREAD_ID);
+    expect(harness.registry.get(harness.threadShells.threadShellsAtom).map((t) => t.id)).toEqual([
+      THREAD_ID,
+      OTHER_THREAD_ID,
+    ]);
+
+    // The hidden shell stays addressable by ref (the Commander thread still runs).
+    expect(
+      harness.registry.get(harness.threadShells.threadShellAtom(hiddenRef))?.id,
+    ).toBe(HIDDEN_THREAD_ID);
   });
 
   it("preserves project-scoped thread collections across unrelated project updates", () => {

@@ -96,7 +96,8 @@ export function readLocalModelAnalyticsEvents(): ReadonlyArray<LocalModelUsageEv
 function storeLocalModelAnalyticsEvent(event: ModelAnalyticsEvent): void {
   if (typeof window === "undefined" || recentEventIds.has(event.eventId)) return;
   try {
-    const costUsd = estimateModelApiCostUsd(event.model, event);
+    // A cost the provider reported is authoritative; estimate only when it did not.
+    const costUsd = event.costUsd ?? estimateModelApiCostUsd(event.model, event);
     const savedEvent: LocalModelUsageEvent = {
       provider: event.provider,
       model: event.model,

@@ -75,6 +75,7 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import { enqueueAgentInboxMessage } from "./persistence/AgentInbox.ts";
 import { normalizeDispatchCommand } from "./orchestration/Normalizer.ts";
 import { threadDetailReplayLimit } from "./orchestration/threadResumeStrategy.ts";
 import * as OrchestrationEngine from "./orchestration/Services/OrchestrationEngine.ts";
@@ -91,6 +92,7 @@ import * as WhiteboardStore from "./whiteboardStore.ts";
 import * as DocsStore from "./docsStore.ts";
 import * as SpreadsheetStore from "./spreadsheet/spreadsheetStore.ts";
 import { toSpreadsheetSnapshot } from "./spreadsheet/formula.ts";
+import * as CommanderService from "./commander/commanderService.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -134,6 +136,7 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as RelayClient from "@sparky/shared/relayClient";
+
 const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -369,6 +372,7 @@ const SHELL_RESUME_MAX_GAP = 1_000;
 
 const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [ORCHESTRATION_WS_METHODS.dispatchCommand, AuthOrchestrationOperateScope],
+  [ORCHESTRATION_WS_METHODS.enqueueAgentMessage, AuthOrchestrationOperateScope],
   [ORCHESTRATION_WS_METHODS.getTurnDiff, AuthOrchestrationReadScope],
   [ORCHESTRATION_WS_METHODS.getFullThreadDiff, AuthOrchestrationReadScope],
   [ORCHESTRATION_WS_METHODS.replayEvents, AuthOrchestrationReadScope],
@@ -405,6 +409,14 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.docsCreate, AuthOrchestrationOperateScope],
   [WS_METHODS.docsRead, AuthOrchestrationReadScope],
   [WS_METHODS.docsUpdate, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderList, AuthOrchestrationReadScope],
+  [WS_METHODS.commanderPromote, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderSetIcon, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderUncommand, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderDelete, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderMemoryRead, AuthOrchestrationReadScope],
+  [WS_METHODS.commanderMemoryWrite, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderActivityList, AuthOrchestrationReadScope],
   [WS_METHODS.cloudGetRelayClientStatus, AuthRelayWriteScope],
   [WS_METHODS.cloudInstallRelayClient, AuthRelayWriteScope],
   [WS_METHODS.sourceControlLookupRepository, AuthOrchestrationReadScope],
@@ -456,6 +468,36 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.subscribeServerConfig, AuthOrchestrationReadScope],
   [WS_METHODS.subscribeServerLifecycle, AuthOrchestrationReadScope],
   [WS_METHODS.subscribeAuthAccess, AuthAccessReadScope],
+]);
+
+/**
+ * RPCs that Sparky Flash does not serve. In Flash they fail fast with an
+ * authorization error instead of reaching the services behind them.
+ */
+export const FLASH_DROPPED_WS_METHODS: ReadonlySet<string> = new Set<string>([
+  // MCP server checks
+  WS_METHODS.serverCheckMcpServers,
+  // Process and trace diagnostics
+  WS_METHODS.serverGetTraceDiagnostics,
+  WS_METHODS.serverGetProcessDiagnostics,
+  WS_METHODS.serverGetProcessResourceHistory,
+  WS_METHODS.serverSignalProcess,
+  // Cloud relay
+  WS_METHODS.cloudGetRelayClientStatus,
+  WS_METHODS.cloudInstallRelayClient,
+  // Source-control clone and publish
+  WS_METHODS.sourceControlCloneRepository,
+  WS_METHODS.sourceControlPublishRepository,
+  // Pull-request review and stacked git actions
+  WS_METHODS.gitRunStackedAction,
+  WS_METHODS.gitResolvePullRequest,
+  WS_METHODS.gitReviewPullRequest,
+  WS_METHODS.gitPreparePullRequestThread,
+  WS_METHODS.reviewGetDiffPreview,
+  // Preview automation (the side-panel preview itself stays)
+  WS_METHODS.previewAutomationConnect,
+  WS_METHODS.previewAutomationRespond,
+  WS_METHODS.previewAutomationFocusHost,
 ]);
 
 function toAuthAccessStreamEvent(
@@ -537,6 +579,7 @@ const makeWsRpcLayer = (
       const whiteboardStore = yield* WhiteboardStore.WhiteboardStoreService;
       const docsStore = yield* DocsStore.DocsStoreService;
       const spreadsheetStore = yield* SpreadsheetStore.SpreadsheetStoreService;
+      const commanders = yield* CommanderService.CommanderStoreService;
       const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
       const automaticGitFetchInterval = serverSettings.getSettings.pipe(
         Effect.map((settings) => settings.automaticGitFetchInterval),
@@ -572,6 +615,23 @@ const makeWsRpcLayer = (
         currentSession.scopes.includes(requiredScope)
           ? stream
           : Stream.fail(authorizationError(requiredScope));
+      const isFlashDroppedMethod = (method: string) =>
+        config.flash && FLASH_DROPPED_WS_METHODS.has(method);
+      const flashUnavailableError = (method: string) =>
+        new EnvironmentAuthorizationError({
+          message: `${method} is not available in Sparky Flash.`,
+          requiredScope: requiredScopeForMethod(method),
+        });
+      const flashGateEffect = <A, E, R>(
+        method: string,
+        effect: Effect.Effect<A, E, R>,
+      ): Effect.Effect<A, E | EnvironmentAuthorizationError, R> =>
+        isFlashDroppedMethod(method) ? Effect.fail(flashUnavailableError(method)) : effect;
+      const flashGateStream = <A, E, R>(
+        method: string,
+        stream: Stream.Stream<A, E, R>,
+      ): Stream.Stream<A, E | EnvironmentAuthorizationError, R> =>
+        isFlashDroppedMethod(method) ? Stream.fail(flashUnavailableError(method)) : stream;
       const requiredScopeForMethod = (method: string): AuthEnvironmentScope => {
         const requiredScope = RPC_REQUIRED_SCOPE.get(method);
         if (requiredScope === undefined) {
@@ -586,7 +646,7 @@ const makeWsRpcLayer = (
       ) =>
         instrumentRpcEffect(
           method,
-          authorizeEffect(requiredScopeForMethod(method), effect),
+          authorizeEffect(requiredScopeForMethod(method), flashGateEffect(method, effect)),
           traceAttributes,
         );
       const observeRpcStream = <A, E, R>(
@@ -596,7 +656,7 @@ const makeWsRpcLayer = (
       ) =>
         instrumentRpcStream(
           method,
-          authorizeStream(requiredScopeForMethod(method), stream),
+          authorizeStream(requiredScopeForMethod(method), flashGateStream(method, stream)),
           traceAttributes,
         );
       const observeRpcStreamEffect = <A, StreamError, StreamContext, EffectError, EffectContext>(
@@ -610,7 +670,7 @@ const makeWsRpcLayer = (
       ) =>
         instrumentRpcStreamEffect(
           method,
-          authorizeEffect(requiredScopeForMethod(method), effect),
+          authorizeEffect(requiredScopeForMethod(method), flashGateEffect(method, effect)),
           traceAttributes,
         );
       const toDispatchCommandError = (cause: unknown, fallbackMessage: string) =>
@@ -855,12 +915,20 @@ const makeWsRpcLayer = (
                     sequence,
                     threadId,
                   }),
+                // Hidden (Commander background) threads never appear in the shell
+                // list, so every later update for them is a removal, not an upsert.
                 onSome: (nextThread) =>
-                  Option.some<OrchestrationShellStreamEvent>({
-                    kind: "thread-upserted" as const,
-                    sequence,
-                    thread: nextThread,
-                  }),
+                  nextThread.hidden === true
+                    ? Option.some<OrchestrationShellStreamEvent>({
+                        kind: "thread-removed" as const,
+                        sequence,
+                        threadId,
+                      })
+                    : Option.some<OrchestrationShellStreamEvent>({
+                        kind: "thread-upserted" as const,
+                        sequence,
+                        thread: nextThread,
+                      }),
               }),
             ),
           ),
@@ -1334,6 +1402,41 @@ const makeWsRpcLayer = (
             ),
             { "rpc.aggregate": "orchestration" },
           ),
+        [ORCHESTRATION_WS_METHODS.enqueueAgentMessage]: (input) =>
+          observeRpcEffect(
+            ORCHESTRATION_WS_METHODS.enqueueAgentMessage,
+            Effect.gen(function* () {
+              // Cross-environment agent messages land in the recipient's hidden
+              // inbox, never in its chat as a user turn.
+              const thread = yield* projectionSnapshotQuery
+                .getThreadShellById(input.threadId)
+                .pipe(
+                  Effect.mapError((cause) =>
+                    toDispatchCommandError(cause, "Could not read the target thread."),
+                  ),
+                );
+              if (
+                Option.isNone(thread) ||
+                thread.value.archivedAt !== null
+              ) {
+                return yield* Effect.fail(
+                  new OrchestrationDispatchCommandError({
+                    message: "The target thread was not found or is archived.",
+                  }),
+                );
+              }
+              yield* enqueueAgentInboxMessage({
+                recipientThreadId: input.threadId,
+                inboxId: input.inboxId,
+                sourceThreadId: input.sourceThreadId,
+                sourceEnvironmentId: input.sourceEnvironmentId,
+                message: input.message,
+                createdAt: input.createdAt,
+              });
+              return { inboxId: input.inboxId, status: "queued" as const };
+            }),
+            { "rpc.aggregate": "orchestration" },
+          ),
         [ORCHESTRATION_WS_METHODS.getTurnDiff]: (input) =>
           observeRpcEffect(
             ORCHESTRATION_WS_METHODS.getTurnDiff,
@@ -1797,6 +1900,58 @@ const makeWsRpcLayer = (
           observeRpcEffect(WS_METHODS.docsUpdate, docsStore.update(input), {
             "rpc.aggregate": "docs",
           }),
+        [WS_METHODS.commanderList]: () =>
+          observeRpcEffect(
+            WS_METHODS.commanderList,
+            CommanderService.commanderCall("list", () => commanders.list().then((commanderList) => ({ commanders: commanderList }))),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderPromote]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderPromote,
+            CommanderService.commanderCall("promote", () => commanders.promote(input)),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderSetIcon]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderSetIcon,
+            CommanderService.commanderCall("setIcon", () => commanders.setIcon(input.threadId, input.icon)),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderUncommand]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderUncommand,
+            CommanderService.commanderCall("uncommand", () => commanders.uncommand(input.threadId)),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderDelete]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderDelete,
+            CommanderService.commanderCall("delete", () => commanders.remove(input)),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderMemoryRead]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderMemoryRead,
+            CommanderService.commanderCall("memory.read", () => commanders.readMemory(input.threadId)),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderMemoryWrite]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderMemoryWrite,
+            CommanderService.commanderCall("memory.write", () =>
+              commanders.writeMemory(input.threadId, input.content),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderActivityList]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderActivityList,
+            CommanderService.commanderCall("activity.list", () =>
+              commanders.listActivity(input.threadId, input.limit).then((entries) => ({ entries })),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
@@ -2402,6 +2557,7 @@ export const websocketRpcRouteLayer = Layer.unwrap(
               Layer.provideMerge(WhiteboardStore.layer),
               Layer.provideMerge(DocsStore.layer),
               Layer.provideMerge(SpreadsheetStore.layer),
+              Layer.provideMerge(CommanderService.layer),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

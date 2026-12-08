@@ -108,6 +108,9 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
   );
 
   useEffect(() => {
+    // Hidden Commander background threads have no sidebar entry and no
+    // notifications: skip tracking, the unread badge and the reply watcher.
+    if (shell.hidden === true) return;
     const previous = turnTrackingByThreadKey.get(threadKey) ?? null;
     const { state, outcome } = advanceTurnTracking(previous, {
       latestTurn: shell.latestTurn,

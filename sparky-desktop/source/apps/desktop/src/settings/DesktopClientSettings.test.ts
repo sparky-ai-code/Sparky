@@ -13,13 +13,14 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopClientSettings from "./DesktopClientSettings.ts";
 
 const clientSettings: ClientSettings = {
+  language: "en",
+  autoScrollThreads: true,
   onboardingCompleted: true,
   onboardingUseCase: "Improve an existing codebase",
   cloudDataSharingEnabled: false,
   profileName: "Your profile",
   profileImage: "",
   autoOpenPlanSidebar: false,
-  focusMode: false,
   persistentBrowserProfileEnabled: true,
   confirmThreadArchive: true,
   confirmThreadDelete: false,

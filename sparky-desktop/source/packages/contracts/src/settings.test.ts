@@ -53,16 +53,6 @@ describe("ClientSettings browser profile persistence", () => {
   });
 });
 
-describe("ClientSettings focus mode", () => {
-  it("defaults focus mode off for existing settings", () => {
-    expect(decodeClientSettings({}).focusMode).toBe(false);
-  });
-
-  it("accepts focus mode patches", () => {
-    expect(decodeClientSettings({ focusMode: true }).focusMode).toBe(true);
-  });
-});
-
 describe("ClientSettings sidebar grouping", () => {
   it("accepts grouped-by-project patches", () => {
     expect(

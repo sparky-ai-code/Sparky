@@ -136,9 +136,12 @@ describe("createManagedRelayQueryManager", () => {
         readAccountToken,
       });
 
-      const readsFiber = yield* Effect.all([session.readAccountToken(), session.readAccountToken()], {
-        concurrency: "unbounded",
-      }).pipe(Effect.forkChild);
+      const readsFiber = yield* Effect.all(
+        [session.readAccountToken(), session.readAccountToken()],
+        {
+          concurrency: "unbounded",
+        },
+      ).pipe(Effect.forkChild);
       yield* Effect.yieldNow;
       expect(readAccountToken).toHaveBeenCalledTimes(1);
 

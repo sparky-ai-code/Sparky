@@ -1,7 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - The review cwd probe is a synchronous directory check inside a pure helper.
-import * as NodeFS from "node:fs";
-
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import {
   GIT_PULL_REQUEST_REVIEW_MAX_PROMPT_CHARS,
@@ -151,48 +150,40 @@ const decodeResult = Schema.decodeUnknownSync(GitPullRequestReviewResult);
 
 type ReviewValidationFailureKind = "format" | "anchors";
 
-/** Why a pull request review could not be produced. The message is safe to show. */
-export class PullRequestReviewError extends Schema.TaggedErrorClass<PullRequestReviewError>()(
-  "PullRequestReviewError",
-  {
-    reason: Schema.Literals([
-      "no-reviewable-lines",
-      "diff-segment-failed",
-      "prompt-encoding-failed",
-      "invalid-output",
-      "report-too-large",
-    ]),
-    message: Schema.String,
-  },
-) {}
+const reviewValidationMessage = (kind: ReviewValidationFailureKind): string =>
+  kind === "format"
+    ? "response must be JSON matching the required review schema"
+    : "findings must use exact paths and added-line anchors from the supplied diff, without duplicates";
 
-const reviewError = (reason: PullRequestReviewError["reason"], message: string) =>
-  new PullRequestReviewError({ reason, message });
-
-const messageOf = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause));
-
-class ReviewOutputValidationError extends Error {
+class ReviewOutputValidationError extends Data.TaggedError("ReviewOutputValidationError")<{
   readonly kind: ReviewValidationFailureKind;
+  readonly message: string;
+}> {}
 
-  constructor(kind: ReviewValidationFailureKind) {
-    super(
-      kind === "format"
-        ? "response must be JSON matching the required review schema"
-        : "findings must use exact paths and added-line anchors from the supplied diff, without duplicates",
+class PullRequestReviewError extends Data.TaggedError("PullRequestReviewError")<{
+  readonly message: string;
+}> {}
+
+/** Keeps validation failures typed so retry guidance can inspect their kind. */
+const toPullRequestReviewError = (
+  cause: unknown,
+): ReviewOutputValidationError | PullRequestReviewError =>
+  cause instanceof ReviewOutputValidationError
+    ? cause
+    : new PullRequestReviewError({
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
+
+/** A review uses only the supplied diff, so it can safely run from the server's cwd. */
+const resolveReviewCwd = (cwd: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const isDirectory = yield* fileSystem.stat(cwd).pipe(
+      Effect.map((info) => info.type === "Directory"),
+      Effect.orElseSucceed(() => false),
     );
-    this.kind = kind;
-    this.name = "ReviewOutputValidationError";
-  }
-}
-
-function resolveReviewCwd(cwd: string): string {
-  try {
-    if (NodeFS.statSync(cwd).isDirectory()) return cwd;
-  } catch {
-    // A review uses only the supplied diff, so it can safely run from the server's cwd.
-  }
-  return process.cwd();
-}
+    return isDirectory ? cwd : process.cwd();
+  });
 
 function parseOutput(raw: string) {
   const text = raw.trim().replace(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/iu, "$1");
@@ -206,7 +197,10 @@ function parseOutput(raw: string) {
       if (recovered.findings.length === 0) throw new Error("No findings to recover");
       return decodeOutput(recovered);
     } catch {
-      throw new ReviewOutputValidationError("format");
+      throw new ReviewOutputValidationError({
+        kind: "format",
+        message: reviewValidationMessage("format"),
+      });
     }
   }
 }
@@ -215,7 +209,10 @@ function validateOutput(raw: string, diff: string) {
   const review = parseOutput(raw);
   const validated = validatePullRequestReviewFindings(review.findings, diff);
   if (review.findings.length > 0 && validated.findings.length === 0) {
-    throw new ReviewOutputValidationError("anchors");
+    throw new ReviewOutputValidationError({
+      kind: "anchors",
+      message: reviewValidationMessage("anchors"),
+    });
   }
   return { ...review, findings: validated.findings, skippedCount: validated.skippedCount };
 }
@@ -232,10 +229,9 @@ function invalidReviewAfterRetry(error: unknown): PullRequestReviewError {
     error instanceof ReviewOutputValidationError
       ? error.message
       : "response could not be validated against the required review schema";
-  return reviewError(
-    "invalid-output",
-    `The model returned an invalid review after a retry: ${detail}. No review was posted; try another review model.`,
-  );
+  return new PullRequestReviewError({
+    message: `The model returned an invalid review after a retry: ${detail}. No review was posted; try another review model.`,
+  });
 }
 
 /** Server-owned review pipeline. No threads, tool access, posting, or second AI summary call. */
@@ -246,16 +242,17 @@ export const runPullRequestReview = (
   Effect.gen(function* () {
     const segments = yield* Effect.try({
       try: () => splitPullRequestDiffForReview(input.context.diff),
-      catch: (cause) => reviewError("diff-segment-failed", messageOf(cause)),
+      catch: toPullRequestReviewError,
     });
     if (segments.length === 0 || getPullRequestAddedLineMap(input.context.diff).size === 0) {
       return yield* Effect.fail(
-        reviewError(
-          "no-reviewable-lines",
-          "No reviewable added lines were found. Binary, deleted-only, and metadata-only changes cannot receive this review.",
-        ),
+        new PullRequestReviewError({
+          message:
+            "No reviewable added lines were found. Binary, deleted-only, and metadata-only changes cannot receive this review.",
+        }),
       );
     }
+    const cwd = yield* resolveReviewCwd(input.cwd);
     const systemPrompt = buildPullRequestReviewSystemPrompt(input);
     const findings: PullRequestReviewFinding[] = [];
     const seen = new Set<string>();
@@ -265,7 +262,9 @@ export const runPullRequestReview = (
       const prompt = yield* Effect.try({
         try: () => buildPullRequestReviewPrompt({ ...input.context, diff: segment }),
         catch: () =>
-          reviewError("prompt-encoding-failed", "The diff segment could not be encoded safely. No review was posted."),
+          new PullRequestReviewError({
+            message: "The diff segment could not be encoded safely. No review was posted.",
+          }),
       });
       for (let pass = 0; pass < passes; pass += 1) {
         const request =
@@ -274,7 +273,7 @@ export const runPullRequestReview = (
             : `${prompt}\n\nPerform an independent second pass concentrating on edge cases and failure paths. Report only bugs you can substantiate.`;
         const call = (text: string) =>
           generate({
-            cwd: resolveReviewCwd(input.cwd),
+            cwd,
             modelSelection: input.modelSelection,
             systemPrompt,
             prompt: text,
@@ -282,10 +281,7 @@ export const runPullRequestReview = (
         const response = yield* call(request);
         const review = yield* Effect.try({
           try: () => validateOutput(response.response, segment),
-          catch: (cause) =>
-            cause instanceof ReviewOutputValidationError
-              ? cause
-              : reviewError("invalid-output", messageOf(cause)),
+          catch: toPullRequestReviewError,
         }).pipe(
           Effect.catch((validationError) =>
             call(
@@ -294,10 +290,7 @@ export const runPullRequestReview = (
               Effect.flatMap((retry) =>
                 Effect.try({
                   try: () => validateOutput(retry.response, segment),
-                  catch: (cause) =>
-                    cause instanceof ReviewOutputValidationError
-                      ? cause
-                      : reviewError("invalid-output", messageOf(cause)),
+                  catch: toPullRequestReviewError,
                 }).pipe(
                   Effect.catch((retryError) => Effect.fail(invalidReviewAfterRetry(retryError))),
                 ),
@@ -378,9 +371,9 @@ export const runPullRequestReview = (
           skippedFindings,
         }),
       catch: () =>
-        reviewError(
-          "report-too-large",
-          "The combined review exceeds the report limit. No review was posted; review a smaller PR.",
-        ),
+        new PullRequestReviewError({
+          message:
+            "The combined review exceeds the report limit. No review was posted; review a smaller PR.",
+        }),
     });
   });

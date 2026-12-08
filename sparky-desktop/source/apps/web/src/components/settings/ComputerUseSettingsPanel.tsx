@@ -13,7 +13,10 @@ export function ComputerUseSettingsPanel() {
   const [instructions, setInstructions] = useState(computerUse.customInstructions);
   const [themeId, setThemeId] = useState(computerUse.cursorThemeId);
 
-  useEffect(() => setInstructions(computerUse.customInstructions), [computerUse.customInstructions]);
+  useEffect(
+    () => setInstructions(computerUse.customInstructions),
+    [computerUse.customInstructions],
+  );
   useEffect(() => setThemeId(computerUse.cursorThemeId), [computerUse.cursorThemeId]);
 
   const saveInstructions = () =>

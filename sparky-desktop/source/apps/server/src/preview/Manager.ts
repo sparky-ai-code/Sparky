@@ -219,7 +219,12 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       // Manual opens have no requestId and intentionally remain independent.
       const opened = yield* SynchronizedRef.modify(
         stateRef,
-        (state): readonly [OpenOutcome, ManagerState] => {
+        (
+          state,
+        ): readonly [
+          { readonly snapshot: PreviewSessionSnapshot; readonly created: boolean },
+          ManagerState,
+        ] => {
           const existing =
             input.requestId === undefined
               ? undefined
@@ -227,7 +232,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
                   (session) => session.requestId === input.requestId,
                 );
           if (existing) {
-            return [{ snapshot: existing.snapshot, created: false }, state];
+            return [{ snapshot: existing.snapshot, created: false }, state] as const;
           }
           const sessions = new Map(state.sessions);
           sessions.set(compositeKey(input.threadId, tabId), {
@@ -236,7 +241,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
             snapshot,
             ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
           });
-          return [{ snapshot, created: true }, { ...state, sessions }];
+          return [{ snapshot, created: true }, { sessions }] as const;
         },
       );
       if (opened.created) {

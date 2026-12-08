@@ -1,5 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Crypto from "effect/Crypto";
+import * as Clock from "effect/Clock";
+import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Clock from "effect/Clock";
@@ -62,7 +64,12 @@ import {
   WsRpcGroup,
 } from "@sparky/contracts";
 import { clamp } from "effect/Number";
-import { HttpRouter, HttpServerRequest, HttpServerRespondable } from "effect/unstable/http";
+import {
+  HttpClient,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerRespondable,
+} from "effect/unstable/http";
 import { RpcSerialization, RpcServer } from "effect/unstable/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
@@ -88,10 +95,15 @@ import * as ServerSettings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import { listExternalMcpTools } from "./mcp/ExternalMcp.ts";
+
+class McpServerUnavailableError extends Data.TaggedError("McpServerUnavailableError")<{
+  readonly message: string;
+}> {}
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
+import { listWorkspaceClaudeSkills } from "./workspace/ClaudeSkills.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -120,11 +132,6 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import * as RelayClient from "@sparky/shared/relayClient";
-/** A configured MCP server could not be reached during the health check. */
-export class McpServerUnavailableError extends Schema.TaggedErrorClass<McpServerUnavailableError>()(
-  "McpServerUnavailableError",
-  { serverId: Schema.String },
-) {}
 
 const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);
 
@@ -400,6 +407,7 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.projectsListEntries, AuthOrchestrationReadScope],
   [WS_METHODS.projectsReadFile, AuthOrchestrationReadScope],
   [WS_METHODS.projectsSearchEntries, AuthOrchestrationReadScope],
+  [WS_METHODS.projectsListSkills, AuthOrchestrationReadScope],
   [WS_METHODS.projectsWriteFile, AuthOrchestrationOperateScope],
   [WS_METHODS.shellOpenInEditor, AuthOrchestrationOperateScope],
   [WS_METHODS.filesystemBrowse, AuthOrchestrationReadScope],
@@ -509,8 +517,10 @@ const makeWsRpcLayer = (
       const config = yield* ServerConfig.ServerConfig;
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const httpClient = yield* HttpClient.HttpClient;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+      const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const projectSetupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
       const repositoryIdentityResolver =
@@ -933,11 +943,15 @@ const makeWsRpcLayer = (
           return output;
         });
 
-      const coalesceShellLiveStream = <E, R>(
-        stream: Stream.Stream<ShellLiveInput, E, R>,
-      ): Stream.Stream<OrchestrationShellStreamItem, E, R> =>
-        stream.pipe(
-          Stream.groupedWithin(SHELL_COALESCE_MAX_CHUNK, SHELL_COALESCE_WINDOW),
+      // Live shell input is drained with Queue.takeAll: it blocks only until one
+      // input is queued, then takes everything already queued. There is no timer,
+      // so a turn-completion event is never held back waiting for a coalescing
+      // window to fill. Bursts still collapse when they pile up faster than they
+      // are processed.
+      const coalesceShellLiveQueue = (
+        queue: Queue.Dequeue<ShellLiveInput>,
+      ): Stream.Stream<OrchestrationShellStreamItem> =>
+        Stream.fromEffectRepeat(Queue.takeAll(queue)).pipe(
           Stream.mapEffect(coalesceShellLiveInputs),
           Stream.flatMap((items) => Stream.fromIterable(items)),
         );
@@ -1395,7 +1409,7 @@ const makeWsRpcLayer = (
                 ),
                 { startImmediately: true },
               );
-              const bufferedLiveStream = coalesceShellLiveStream(Stream.fromQueue(liveBuffer));
+              const bufferedLiveStream = coalesceShellLiveQueue(liveBuffer);
 
               const loadSnapshot = projectionSnapshotQuery.getShellSnapshot().pipe(
                 Effect.tapError((cause) =>
@@ -1504,20 +1518,29 @@ const makeWsRpcLayer = (
                 event.aggregateId === input.threadId &&
                 isThreadDetailEvent(event);
 
-              const liveStream = coalesceThreadDetailStream(
-                orchestrationEngine.streamDomainEvents.pipe(Stream.filter(isThisThreadDetailEvent)),
-              ).pipe(
-                Stream.map((event) => ({
-                  kind: "event" as const,
-                  event,
-                })),
-              );
-
               // Attach live delivery before reading either replay or snapshot state.
               // Otherwise an event published while the snapshot is loading is lost.
+              // Live events are drained with Queue.takeAll (no timer), so a
+              // turn-completion event is never held back by a coalescing window.
+              // Adjacent assistant deltas that are already queued still merge.
               const liveBuffer = yield* Queue.unbounded<OrchestrationThreadStreamItem>();
+              const rawLiveEvents = yield* Queue.unbounded<OrchestrationEvent>();
               yield* Effect.forkScoped(
-                liveStream.pipe(Stream.runForEach((item) => Queue.offer(liveBuffer, item))),
+                orchestrationEngine.streamDomainEvents.pipe(
+                  Stream.filter(isThisThreadDetailEvent),
+                  Stream.runForEach((event) => Queue.offer(rawLiveEvents, event)),
+                ),
+              );
+              yield* Effect.forkScoped(
+                Stream.fromEffectRepeat(Queue.takeAll(rawLiveEvents)).pipe(
+                  Stream.map(coalesceThreadDetailEvents),
+                  Stream.runForEach((events) =>
+                    Queue.offerAll(
+                      liveBuffer,
+                      events.map((event) => ({ kind: "event" as const, event })),
+                    ),
+                  ),
+                ),
               );
               const bufferedLiveStream = Stream.fromQueue(liveBuffer);
 
@@ -1669,10 +1692,11 @@ const makeWsRpcLayer = (
               return yield* Effect.forEach(
                 configs,
                 (config) =>
-                  Effect.tryPromise({
-                    try: () => listExternalMcpTools(config),
-                    catch: () => new McpServerUnavailableError({ serverId: config.id }),
-                  }).pipe(
+                  listExternalMcpTools(config).pipe(
+                    Effect.mapError(
+                      () =>
+                        new McpServerUnavailableError({ message: "MCP server is unavailable." }),
+                    ),
                     Effect.flatMap((tools) =>
                       Clock.currentTimeMillis.pipe(
                         Effect.map((checkedAt) => ({
@@ -1695,7 +1719,7 @@ const makeWsRpcLayer = (
                     ),
                   ),
                 { concurrency: 4 },
-              );
+              ).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
             }),
             { "rpc.aggregate": "server" },
           ),
@@ -1875,6 +1899,14 @@ const makeWsRpcLayer = (
                     cause,
                   }),
               ),
+            ),
+            { "rpc.aggregate": "workspace" },
+          ),
+        [WS_METHODS.projectsListSkills]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.projectsListSkills,
+            listWorkspaceClaudeSkills(workspacePaths, input.cwd).pipe(
+              Effect.map((skills) => ({ skills })),
             ),
             { "rpc.aggregate": "workspace" },
           ),

@@ -239,10 +239,47 @@ Sparky service integrations may also be available through MCP. `sparky_plugin_ca
 6. Give a concise final report of what changed, important files, verification and results, and genuine limitations. Do not narrate routine tool calls.
 "#;
 
+/// The model backend that serves this run, so the agent can state it when asked.
+///
+/// `provider_id` is the live provider's id (for example `anthropic` or
+/// `openai-codex`) and `model` is the exact slug sent to that provider. Callers
+/// should pass the values the agent loop actually uses, which are derived from
+/// the thread's model selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeIdentity {
+    pub provider_id: String,
+    pub model: String,
+}
+
+/// Human-readable name for a provider id. Unknown ids are returned unchanged.
+pub fn provider_display_name(provider_id: &str) -> String {
+    match provider_id.trim().to_ascii_lowercase().as_str() {
+        "anthropic" => "Anthropic".to_string(),
+        "openai" => "OpenAI".to_string(),
+        "openai-codex" | "codex" | "chatgpt" => "OpenAI Codex".to_string(),
+        "gemini" | "google" => "Google Gemini".to_string(),
+        "fireworks" => "Fireworks AI".to_string(),
+        "groq" => "Groq".to_string(),
+        "cerebras" => "Cerebras".to_string(),
+        "ollama" => "Ollama".to_string(),
+        "ollama-cloud" | "ollama_cloud" => "Ollama Cloud".to_string(),
+        _ => provider_id.trim().to_string(),
+    }
+}
+
+fn runtime_identity_section(identity: &RuntimeIdentity) -> String {
+    format!(
+        "\n\n<runtime_identity>\nProvider: Sparky. Model backend: {}. Model: {}.\nWhen asked which provider or model you are running on, state these values exactly. Do not guess or substitute other names.\n</runtime_identity>",
+        provider_display_name(&identity.provider_id),
+        identity.model.trim()
+    )
+}
+
 pub struct PromptBuilder {
     cwd: String,
     custom_prompt: Option<String>,
     append_prompt: Option<String>,
+    runtime_identity: Option<RuntimeIdentity>,
     plan_mode: bool,
     workspace_context: bool,
     #[cfg(test)]
@@ -255,6 +292,7 @@ impl PromptBuilder {
             cwd: cwd.into(),
             custom_prompt: None,
             append_prompt: None,
+            runtime_identity: None,
             plan_mode: false,
             workspace_context: true,
             #[cfg(test)]
@@ -269,6 +307,11 @@ impl PromptBuilder {
 
     pub fn with_append_prompt(mut self, prompt: Option<String>) -> Self {
         self.append_prompt = prompt;
+        self
+    }
+
+    pub fn with_runtime_identity(mut self, identity: Option<RuntimeIdentity>) -> Self {
+        self.runtime_identity = identity;
         self
     }
 
@@ -781,6 +824,10 @@ Do not provide a long play-by-play of tool calls.\n\
                 prompt.push_str(custom);
                 prompt.push_str("\n</task_specific_instructions>");
             }
+        }
+
+        if let Some(identity) = &self.runtime_identity {
+            prompt.push_str(&runtime_identity_section(identity));
         }
 
         if let Some(app) = &self.append_prompt {

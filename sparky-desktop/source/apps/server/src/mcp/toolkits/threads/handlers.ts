@@ -106,6 +106,29 @@ export function resolveExistingWorktreeRef(
   return ref?.worktreePath === path && path !== projectRoot ? ref : null;
 }
 
+// Remote environments are discovered through the Desktop host, which does not
+// apply query filters, so titles are filtered here. Shapes it does not recognize
+// pass through unchanged.
+export function withTitleFilter(value: unknown, matches: (title: string) => boolean): unknown {
+  if (!value || typeof value !== "object") return value;
+  const record = value as { threads?: unknown; environments?: unknown };
+  if (Array.isArray(record.threads)) {
+    return {
+      ...record,
+      threads: record.threads.filter(
+        (thread: unknown) => matches(String((thread as { title?: unknown } | null)?.title ?? "")),
+      ),
+    };
+  }
+  if (Array.isArray(record.environments)) {
+    return {
+      ...record,
+      environments: record.environments.map((environment: unknown) => withTitleFilter(environment, matches)),
+    };
+  }
+  return value;
+}
+
 const failureMessage = (cause: Cause.Cause<unknown>): string => {
   const error = Cause.squash(cause);
   return error instanceof Error ? error.message : String(error);
@@ -174,12 +197,17 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       return source;
     });
 
-  const loadTarget = (threadId: string) =>
+  // Hidden (archived) threads are readable only from the same project. Messaging
+  // and steering never reach them, so they pass no project id.
+  const loadTarget = (threadId: string, hiddenReadableProjectId?: string) =>
     Effect.gen(function* () {
       const thread = Option.getOrNull(
         yield* projection.getThreadDetailById(ThreadId.make(threadId)),
       );
-      if (!thread || thread.deletedAt !== null || thread.archivedAt !== null) {
+      if (!thread || thread.deletedAt !== null) {
+        return yield* Effect.fail(invalid("The target thread was not found or is archived."));
+      }
+      if (thread.archivedAt !== null && String(thread.projectId) !== hiddenReadableProjectId) {
         return yield* Effect.fail(invalid("The target thread was not found or is archived."));
       }
       return thread;
@@ -228,14 +256,47 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
   const list = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
       const input = yield* Schema.decodeUnknownEffect(ListThreadsTool.parametersSchema)(payload);
-      yield* sourceThread(scope);
+      const source = yield* sourceThread(scope);
+      const query = (input.query ?? "").trim().toLowerCase();
+      const matchesQuery = (title: string) => query === "" || title.toLowerCase().includes(query);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
-        return yield* relay("discover", input, scope);
+        if (input.includeHidden) {
+          return yield* Effect.fail(
+            invalid("Hidden threads can only be listed for the calling thread's own environment."),
+          );
+        }
+        const remote = yield* relay("discover", input, scope);
+        return withTitleFilter(remote, matchesQuery);
       }
       const snapshot = yield* projection.getShellSnapshot();
       const projects = snapshot.projects.filter(
         (project) => !input.projectId || project.id === input.projectId,
       );
+      // Hidden threads are archived threads. Only the calling thread's own project is
+      // exposed, so one agent cannot enumerate other projects' hidden threads.
+      const hiddenThreads = input.includeHidden
+        ? (yield* projection.getArchivedShellSnapshot()).threads.filter(
+            (thread) => thread.projectId === source.projectId,
+          )
+        : [];
+      const toEntry = (thread: OrchestrationThreadShell, hidden: boolean) => ({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        title: thread.title,
+        branch: thread.branch,
+        worktreePath: thread.worktreePath,
+        modelSelection: thread.modelSelection,
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        latestTurnState: thread.latestTurn?.state ?? "idle",
+        hidden,
+      });
+      const threads = [
+        ...snapshot.threads.map((thread) => toEntry(thread, false)),
+        ...hiddenThreads.map((thread) => toEntry(thread, true)),
+      ]
+        .filter((entry) => !input.projectId || entry.projectId === input.projectId)
+        .filter((entry) => matchesQuery(entry.title));
       const local = {
         environmentId: scope.environmentId,
         projects: projects.map((project) => ({
@@ -244,27 +305,18 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
           workspaceRoot: project.workspaceRoot,
           defaultModelSelection: project.defaultModelSelection,
         })),
-        threads: snapshot.threads
-          .filter((thread) => !input.projectId || thread.projectId === input.projectId)
-          .map((thread) => ({
-            threadId: thread.id,
-            projectId: thread.projectId,
-            title: thread.title,
-            branch: thread.branch,
-            worktreePath: thread.worktreePath,
-            modelSelection: thread.modelSelection,
-            runtimeMode: thread.runtimeMode,
-            interactionMode: thread.interactionMode,
-            latestTurnState: thread.latestTurn?.state ?? "idle",
-          })),
-        note: "This backend environment is reachable directly.",
+        threads,
+        note: "This backend environment is reachable directly." +
+          (input.includeHidden
+            ? " Hidden threads are limited to the calling thread's project."
+            : ""),
       };
       if (input.environmentId) return local;
       // No filter means discover all connected environments, not just this server.
       const remote = yield* relay("discover", { excludeEnvironmentId: scope.environmentId, projectId: input.projectId }, scope).pipe(
         Effect.catch(() => Effect.succeed({ environments: [], warning: "Other environments are unreachable without a connected Desktop host." })),
       );
-      const parsed = remote as { environments?: unknown[]; errors?: unknown[]; warning?: string };
+      const parsed = withTitleFilter(remote, matchesQuery) as { environments?: unknown[]; errors?: unknown[]; warning?: string };
       return {
         environments: [local, ...(parsed.environments ?? [])],
         unreachableEnvironments: parsed.errors ?? [],
@@ -341,11 +393,11 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
   const read = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
       const input = yield* Schema.decodeUnknownEffect(ReadThreadTool.parametersSchema)(payload);
-      yield* sourceThread(scope);
+      const source = yield* sourceThread(scope);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         return yield* relay("read", input, scope);
       }
-      const thread = yield* loadTarget(input.threadId);
+      const thread = yield* loadTarget(input.threadId, String(source.projectId));
       const limit = input.limit ?? 20;
       const offset = input.offsetFromLatest ?? 0;
       const end = Math.max(0, thread.messages.length - offset);

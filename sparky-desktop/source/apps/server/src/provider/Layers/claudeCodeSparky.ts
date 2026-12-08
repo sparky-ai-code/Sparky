@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Sparky skill install and Commander memory files are Node filesystem boundaries.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

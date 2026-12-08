@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Test reads Node path helpers for the installed skill.
 import { describe, expect, it } from "vite-plus/test";
 
 import { ThreadTools } from "../../mcp/toolkits/threads/tools.ts";
@@ -25,7 +26,7 @@ const MCP = {
 
 describe("Claude Code Sparky skill and message marker", () => {
   it("installs a user-invocable skill with an explicit /Sparky-only activation rule", () => {
-    const manifest = JSON.parse(CLAUDE_SPARKY_PLUGIN_FILES[".claude-plugin/plugin.json"]);
+    const manifest = JSON.parse(CLAUDE_SPARKY_PLUGIN_FILES[".claude-plugin/plugin.json"] as string);
     const skill = CLAUDE_SPARKY_PLUGIN_FILES["skills/Sparky/SKILL.md"];
     expect(manifest.name).toBe("sparky");
     expect(skill).toContain("name: Sparky");

@@ -1206,15 +1206,27 @@ function usePacedStreamingText(text: string, isStreaming: boolean): string {
 function useStreamingTailStart(text: string, isStreaming: boolean): number {
   const previousTextRef = useRef(isStreaming ? "" : text);
   const wasStreamingRef = useRef(isStreaming);
+  const lastTailRef = useRef<{ text: string; tailStart: number } | null>(null);
   const previousText = previousTextRef.current;
   const shouldAnimate = isStreaming || wasStreamingRef.current;
-  const tailStart =
-    shouldAnimate && text.startsWith(previousText) ? previousText.length : text.length;
+  // Re-renders that do not change the text (timeline updates from unrelated live
+  // events) must keep the current animated tail. Recomputing it would strip the
+  // animated spans back to plain text mid-fade and remount them.
+  const lastTail = lastTailRef.current;
+  let tailStart: number;
+  if (!shouldAnimate) {
+    tailStart = text.length;
+  } else if (text === previousText && lastTail?.text === text) {
+    tailStart = lastTail.tailStart;
+  } else {
+    tailStart = text.startsWith(previousText) ? previousText.length : text.length;
+  }
 
   useEffect(() => {
     previousTextRef.current = text;
     wasStreamingRef.current = isStreaming;
-  }, [isStreaming, text]);
+    lastTailRef.current = { text, tailStart };
+  }, [isStreaming, tailStart, text]);
 
   return tailStart;
 }

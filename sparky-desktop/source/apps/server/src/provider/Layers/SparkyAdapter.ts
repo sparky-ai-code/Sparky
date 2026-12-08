@@ -225,7 +225,8 @@ interface SessionState {
   nextTurn: number;
 }
 
-type SparkyChildProcess = ReturnType<typeof NodeChildProcess.spawn>;
+// Every spawn in this file requests piped stdio, so the streams are never null.
+type SparkyChildProcess = NodeChildProcess.ChildProcessWithoutNullStreams;
 
 interface PendingPersistentTurn {
   readonly decoder: ReturnType<typeof makeSparkyStreamDecoder>;
@@ -240,7 +241,7 @@ interface PersistentSparkyProcess {
   signature: string;
   prewarmed?: boolean | undefined;
   stderr: string;
-  pending?: PendingPersistentTurn;
+  pending?: PendingPersistentTurn | undefined;
 }
 
 export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
@@ -2146,12 +2147,23 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               detail: "Sparky approval process is no longer available.",
             });
           }
+          const approvalLine = yield* Schema.encodeUnknownEffect(Schema.UnknownFromJsonString)({
+            type: "approval.respond",
+            requestId: String(requestId),
+            decision,
+          }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "respondToRequest",
+                  detail: `Unable to deliver Sparky approval response: ${String(cause)}`,
+                }),
+            ),
+          );
           yield* Effect.try({
             try: () => {
-              child.stdin.write(
-                `${JSON.stringify({ type: "approval.respond", requestId: String(requestId), decision })}\n`,
-                "utf8",
-              );
+              child.stdin.write(`${approvalLine}\n`, "utf8");
             },
             catch: (cause) =>
               new ProviderAdapterRequestError({

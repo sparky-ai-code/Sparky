@@ -127,8 +127,9 @@ const makeProviderSessionReaper = (options?: ProviderSessionReaperLiveOptions) =
         // A server restart cannot resume an in-flight turn safely. Reconcile
         // persisted provider sessions before accepting new work, and stop live
         // sessions again during graceful shutdown.
-        yield* stopAllSessions;
-        yield* Effect.addFinalizer(() => stopAllSessions);
+        // Persistence failures here are fatal to startup, so they are defects, not recoverable errors.
+        yield* stopAllSessions.pipe(Effect.orDie);
+        yield* Effect.addFinalizer(() => stopAllSessions.pipe(Effect.orDie));
 
         yield* Effect.forkScoped(
           sweep.pipe(

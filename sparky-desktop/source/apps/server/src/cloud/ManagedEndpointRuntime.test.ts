@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { vi } from "vite-plus/test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -39,7 +40,9 @@ const runtimeDependencies = (
     Layer.mock(ServerSecretStore.ServerSecretStore)({
       get: () => Effect.succeed(Option.none()),
     }),
-    ServerConfig.layerTest(process.cwd(), { prefix: "t3-managed-endpoint-test-" }),
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-managed-endpoint-test-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
   );
 
 const buildCloudManagedEndpointRuntime = (

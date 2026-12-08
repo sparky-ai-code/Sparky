@@ -18,15 +18,16 @@ import type {
   WhiteboardElement,
   WhiteboardTone,
 } from "@sparky/contracts";
-import type {
-  MouseEvent as ReactMouseEvent,
-  PointerEvent as ReactPointerEvent,
-} from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isAtomCommandInterrupted, squashAtomCommandFailure } from "@sparky/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@sparky/client-runtime/state/runtime";
 
 import { toastManager } from "~/components/ui/toast";
 import { serverEnvironment } from "~/state/server";
+import { usePrimaryEnvironment } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 
@@ -82,13 +83,22 @@ const TONES: ReadonlyArray<{ readonly tone: WhiteboardTone; readonly swatch: str
 type ShapeTool = "rectangle" | "ellipse" | "line" | "arrow";
 
 type Interaction =
-  | { readonly kind: "pan"; readonly origin: { x: number; y: number }; readonly camera: WhiteboardCamera }
+  | {
+      readonly kind: "pan";
+      readonly origin: { x: number; y: number };
+      readonly camera: WhiteboardCamera;
+    }
   | {
       readonly kind: "move";
       readonly origin: { x: number; y: number };
       readonly originals: ReadonlyArray<WhiteboardElement>;
     }
-  | { readonly kind: "shape"; readonly tool: ShapeTool; readonly start: { x: number; y: number }; readonly id: string }
+  | {
+      readonly kind: "shape";
+      readonly tool: ShapeTool;
+      readonly start: { x: number; y: number };
+      readonly id: string;
+    }
   | { readonly kind: "pen"; readonly id: string };
 
 interface Editing {
@@ -100,7 +110,7 @@ interface Editing {
 }
 
 interface WhiteboardCanvasProps {
-  readonly environmentId: string;
+  readonly environmentId: NonNullable<ReturnType<typeof usePrimaryEnvironment>>["environmentId"];
   readonly board: Whiteboard;
   readonly onSaved: () => void;
 }
@@ -425,7 +435,9 @@ export function WhiteboardCanvas({ environmentId, board, onSaved }: WhiteboardCa
     if (!finished) return;
     const bounds = boundsOfElements([finished]);
     const isSignificant =
-      finished.type === "stroke" ? finished.points.length >= 2 : bounds !== null && bounds.width + bounds.height >= 2;
+      finished.type === "stroke"
+        ? finished.points.length >= 2
+        : bounds !== null && bounds.width + bounds.height >= 2;
     if (!isSignificant) return;
     setElements((previous) => [...previous, finished]);
     setSelectedIds(new Set([finished.id]));
@@ -449,7 +461,9 @@ export function WhiteboardCanvas({ environmentId, board, onSaved }: WhiteboardCa
     setTone(nextTone);
     if (selectedIds.size === 0) return;
     setElements((previous) =>
-      previous.map((element) => (selectedIds.has(element.id) ? { ...element, tone: nextTone } : element)),
+      previous.map((element) =>
+        selectedIds.has(element.id) ? { ...element, tone: nextTone } : element,
+      ),
     );
   };
 
@@ -531,7 +545,13 @@ export function WhiteboardCanvas({ environmentId, board, onSaved }: WhiteboardCa
             width={gridStep}
             height={gridStep}
           >
-            <circle cx={0} cy={0} r={0.9} fill="currentColor" className="text-muted-foreground/35" />
+            <circle
+              cx={0}
+              cy={0}
+              r={0.9}
+              fill="currentColor"
+              className="text-muted-foreground/35"
+            />
           </pattern>
           {TONES.map(({ tone: markerTone }) => (
             <marker
@@ -551,9 +571,7 @@ export function WhiteboardCanvas({ environmentId, board, onSaved }: WhiteboardCa
         <rect width="100%" height="100%" fill={`url(#${gridId})`} />
         <g transform={`scale(${zoom}) translate(${-camera.x} ${-camera.y})`}>
           {elements.map((element) =>
-            element.id === editingId ? null : (
-              <ElementView key={element.id} element={element} />
-            ),
+            element.id === editingId ? null : <ElementView key={element.id} element={element} />,
           )}
           {draft ? <ElementView element={draft} /> : null}
           {selectionBounds ? (

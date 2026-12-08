@@ -194,6 +194,10 @@
     "./pullRequestReview": {
       "types": "./src/pullRequestReview.ts",
       "import": "./src/pullRequestReview.ts"
+    },
+    "./commanderActivityView": {
+      "types": "./src/commanderActivityView.ts",
+      "import": "./src/commanderActivityView.ts"
     }
   },
   "scripts": {

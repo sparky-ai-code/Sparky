@@ -29,11 +29,15 @@ export function parseAgentThreadAttribution(text: string): AgentThreadAttributio
       text,
     );
   if (!match) return null;
+  const [, , , threadLiteral, environmentLiteral, message] = match;
+  if (threadLiteral === undefined || environmentLiteral === undefined || message === undefined) {
+    return null;
+  }
   try {
-    const threadId = JSON.parse(match[3] ?? "") as unknown;
-    const environmentId = JSON.parse(match[4] ?? "") as unknown;
+    const threadId = JSON.parse(threadLiteral) as unknown;
+    const environmentId = JSON.parse(environmentLiteral) as unknown;
     if (typeof threadId !== "string" || typeof environmentId !== "string") return null;
-    return { threadId, environmentId, message: match[5] ?? "" };
+    return { threadId, environmentId, message };
   } catch {
     return null;
   }

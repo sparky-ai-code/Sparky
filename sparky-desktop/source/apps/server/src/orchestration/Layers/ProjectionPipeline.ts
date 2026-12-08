@@ -4,6 +4,7 @@ import {
   type OrchestrationEvent,
   type OrchestrationSessionStatus,
   ThreadId,
+  type TurnId,
 } from "@sparky/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -612,6 +613,7 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
             pendingUserInputCount: 0,
             hasActionableProposedPlan: 0,
             deletedAt: null,
+            ...(event.payload.hidden === true ? { hidden: true } : {}),
           });
           return;
 
@@ -807,18 +809,42 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
       }
     });
 
+    // A message is hidden when its event says so, or when it is an assistant
+    // reply to a turn that a hidden message started (Commander-internal turns).
+    const resolveMessageHidden = (payload: {
+      readonly threadId: ThreadId;
+      readonly role: string;
+      readonly turnId: TurnId | null;
+      readonly hidden?: boolean | undefined;
+    }) =>
+      Effect.gen(function* () {
+        if (payload.hidden === true) return true;
+        if (payload.role !== "assistant" || payload.turnId === null) return false;
+        const turn = yield* projectionTurnRepository.getByTurnId({
+          threadId: payload.threadId,
+          turnId: payload.turnId,
+        });
+        if (Option.isNone(turn) || turn.value.pendingMessageId === null) return false;
+        const startedBy = yield* projectionThreadMessageRepository.getByMessageId({
+          messageId: turn.value.pendingMessageId,
+        });
+        return Option.isSome(startedBy) && startedBy.value.hidden === true;
+      });
+
     const applyThreadMessagesProjection: ProjectorDefinition["apply"] = Effect.fn(
       "applyThreadMessagesProjection",
     )(function* (event, attachmentSideEffects) {
       switch (event.type) {
         case "thread.message-sent": {
           if (event.payload.streaming) {
+            const streamingHidden = yield* resolveMessageHidden(event.payload);
             yield* projectionThreadMessageRepository.appendStreamingDelta({
               messageId: event.payload.messageId,
               threadId: event.payload.threadId,
               turnId: event.payload.turnId,
               role: event.payload.role,
               text: event.payload.text,
+              ...(streamingHidden ? { hidden: true } : {}),
               isStreaming: true,
               createdAt: event.payload.createdAt,
               updatedAt: event.payload.updatedAt,
@@ -848,12 +874,14 @@ const makeOrchestrationProjectionPipeline = Effect.fn("makeOrchestrationProjecti
                   attachments: event.payload.attachments,
                 })
               : previousMessage?.attachments;
+          const messageHidden = yield* resolveMessageHidden(event.payload);
           yield* projectionThreadMessageRepository.upsert({
             messageId: event.payload.messageId,
             threadId: event.payload.threadId,
             turnId: event.payload.turnId,
             role: event.payload.role,
             text: nextText,
+            ...(messageHidden ? { hidden: true } : {}),
             ...(nextAttachments !== undefined ? { attachments: [...nextAttachments] } : {}),
             isStreaming: event.payload.streaming,
             createdAt: previousMessage?.createdAt ?? event.payload.createdAt,

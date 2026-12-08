@@ -91,6 +91,9 @@ export const CreateThreadTool = Tool.make("sparky_thread_create", {
     worktreePath: Schema.optional(NonEmptyText),
     modelSelection: Schema.optional(ModelSelection),
     initialMessage: Schema.optional(NonWhitespaceText),
+    hidden: Schema.optional(Schema.Boolean).annotate({
+      description: "Run as a hidden background thread: no sidebar entry and no notifications.",
+    }),
   }),
   success: Schema.Unknown,
   failure: Schema.Never,

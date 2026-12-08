@@ -363,5 +363,37 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:memory:delete",
       tag: WS_METHODS.memoryDelete,
     }),
+    commanderList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:commander:list",
+      tag: WS_METHODS.commanderList,
+    }),
+    commanderPromote: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander:promote",
+      tag: WS_METHODS.commanderPromote,
+    }),
+    commanderSetIcon: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander:set-icon",
+      tag: WS_METHODS.commanderSetIcon,
+    }),
+    commanderUncommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander:uncommand",
+      tag: WS_METHODS.commanderUncommand,
+    }),
+    commanderDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander:delete",
+      tag: WS_METHODS.commanderDelete,
+    }),
+    commanderMemoryRead: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:commander:memory-read",
+      tag: WS_METHODS.commanderMemoryRead,
+    }),
+    commanderMemoryWrite: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander:memory-write",
+      tag: WS_METHODS.commanderMemoryWrite,
+    }),
+    commanderActivityList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:commander:activity-list",
+      tag: WS_METHODS.commanderActivityList,
+    }),
   };
 }

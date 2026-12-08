@@ -147,3 +147,31 @@ async fn built_in_authoring_skill_works_without_a_workspace_skill_installation()
         .await;
     assert!(!unscoped.contains("<built_in_skill name=\"document-presentation-authoring\">"));
 }
+
+#[tokio::test]
+async fn prompt_states_runtime_provider_and_exact_model_slug() {
+    let dir = tempfile::tempdir().unwrap();
+    let prompt = PromptBuilder::new(dir.path().to_string_lossy())
+        .with_runtime_identity(Some(sparky_prompt::RuntimeIdentity {
+            provider_id: "openai-codex".to_string(),
+            model: "gpt-5.6-sol".to_string(),
+        }))
+        .build()
+        .await;
+
+    assert!(prompt.contains("<runtime_identity>"));
+    assert!(prompt.contains("Provider: Sparky. Model backend: OpenAI Codex. Model: gpt-5.6-sol."));
+
+    let plan = PromptBuilder::new(dir.path().to_string_lossy())
+        .with_plan_mode(true)
+        .with_runtime_identity(Some(sparky_prompt::RuntimeIdentity {
+            provider_id: "anthropic".to_string(),
+            model: "claude-sonnet-5-5".to_string(),
+        }))
+        .build()
+        .await;
+    assert!(plan.contains("Model backend: Anthropic. Model: claude-sonnet-5-5."));
+
+    let without = PromptBuilder::new(dir.path().to_string_lossy()).build().await;
+    assert!(!without.contains("<runtime_identity>"));
+}

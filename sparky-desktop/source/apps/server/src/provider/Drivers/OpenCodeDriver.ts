@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDateInEffect:off
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -337,7 +337,7 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
       });
       const customModels = input.config.customModels.flatMap((model) => {
         const slug = model.trim();
-        return slug ? [{ slug, name: slug, isCustom: true, capabilities: createModelCapabilities({}) }] : [];
+        return slug ? [{ slug, name: slug, isCustom: true, capabilities: createModelCapabilities({ optionDescriptors: [] }) }] : [];
       });
 
       const buildSnapshot = (slashCommands: ReadonlyArray<ServerProviderSlashCommand>) =>
@@ -353,7 +353,7 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
               name: model.name,
               isCustom: false,
               subProvider: "OpenCode",
-              capabilities: createModelCapabilities({}),
+              capabilities: createModelCapabilities({ optionDescriptors: [] }),
             })),
             ...customModels.map((model) => ({ ...model, subProvider: "OpenCode" })),
           ];
@@ -422,17 +422,7 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
             ),
           );
         },
-      }).pipe(
-        Effect.mapError(
-          (error) =>
-            new ProviderDriverError({
-              driver: OPENCODE_DRIVER,
-              instanceId: input.instanceId,
-              detail: error.detail,
-              cause: error,
-            }),
-        ),
-      );
+      });
 
       return {
         instanceId: input.instanceId,

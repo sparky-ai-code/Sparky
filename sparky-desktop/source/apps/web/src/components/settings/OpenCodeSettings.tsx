@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useCallback, useState } from "react";
-import { OpenCodeSettings, ProviderInstanceId } from "@sparky/contracts";
+import { OpenCodeSettings, ProviderDriverKind, ProviderInstanceId } from "@sparky/contracts";
 import { LoaderIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 
@@ -93,7 +93,7 @@ export function OpenCodeProviderSettings() {
     try {
       const result = await updateProvider({
         environmentId: environment.environmentId,
-        input: { provider: "opencode", instanceId },
+        input: { provider: ProviderDriverKind.make("opencode"), instanceId },
       });
       setInstallFailed(result._tag === "Failure");
       await refresh();

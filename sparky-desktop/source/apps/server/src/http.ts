@@ -262,6 +262,10 @@ export const sparkyCodexAuthRouteLayer = Layer.mergeAll(
   ),
 );
 
+class ReadAloudModelResolveError extends Data.TaggedError("ReadAloudModelResolveError")<{
+  readonly cause: unknown;
+}> {}
+
 export const sparkyReadAloudModelRouteLayer = HttpRouter.add(
   "GET",
   SPARKY_READ_ALOUD_MODEL_ROUTE,
@@ -269,7 +273,7 @@ export const sparkyReadAloudModelRouteLayer = HttpRouter.add(
     yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
     const modelPath = yield* Effect.tryPromise({
       try: () => resolveBundledTinyVocaModel(),
-      catch: (cause) => cause,
+      catch: (cause) => new ReadAloudModelResolveError({ cause }),
     }).pipe(Effect.orElseSucceed(() => undefined));
     if (modelPath === undefined) {
       return HttpServerResponse.text("The speech model is unavailable.", { status: 503 });

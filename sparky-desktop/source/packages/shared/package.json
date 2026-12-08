@@ -198,6 +198,10 @@
     "./uiCustomization": {
       "types": "./src/uiCustomization.ts",
       "import": "./src/uiCustomization.ts"
+    },
+    "./commanderActivityView": {
+      "types": "./src/commanderActivityView.ts",
+      "import": "./src/commanderActivityView.ts"
     }
   },
   "scripts": {

@@ -39,12 +39,13 @@ import {
   clampCollapsedComposerCursor,
   type ComposerTrigger,
   collapseExpandedComposerCursor,
-  detectComposerTrigger,
+  detectComposerTrigger as detectComposerTriggerBase,
   expandCollapsedComposerCursor,
   replaceTextRange,
   shouldOpenComposerMenu,
   shouldSubmitComposerOnEnter,
 } from "../../composer-logic";
+import { isFlash } from "../../flash";
 import { deriveComposerSendState, readFileAsDataUrl } from "../ChatView.logic";
 import {
   dataTransferHasComposerMention,
@@ -145,6 +146,13 @@ import { searchProviderSkills } from "../../providerSkillSearch";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 
+// Flash has no skills menu, so a "$" token never opens the composer menu there.
+function detectComposerTrigger(text: string, cursor: number): ComposerTrigger | null {
+  const trigger = detectComposerTriggerBase(text, cursor);
+  if (isFlash && trigger?.kind === "skill") return null;
+  return trigger;
+}
+
 const IMAGE_SIZE_LIMIT_LABEL = `${Math.round(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES / (1024 * 1024))}MB`;
 
 const runtimeModeConfig: Record<RuntimeMode, { icon: ComponentType<IconProps> }> = {
@@ -231,8 +239,8 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
                 className={cn(
                   "shrink-0 whitespace-nowrap px-2 sm:px-3",
                   props.interactionMode === "plan"
-                    ? "bg-foreground/10 text-foreground hover:bg-foreground/15 hover:text-foreground"
-                    : "text-muted-foreground/70 hover:text-foreground/80",
+                    ? "bg-foreground/10 text-foreground"
+                    : "text-muted-foreground/70",
                 )}
                 size="sm"
                 type="button"
@@ -332,8 +340,8 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
                   className={cn(
                     "shrink-0 whitespace-nowrap px-2 sm:px-3",
                     props.planSidebarOpen
-                      ? "bg-foreground/10 text-foreground hover:bg-foreground/15 hover:text-foreground"
-                      : "text-muted-foreground/70 hover:text-foreground/80",
+                      ? "bg-foreground/10 text-foreground"
+                      : "text-muted-foreground/70",
                   )}
                   size="sm"
                   type="button"
@@ -2048,8 +2056,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ref={composerSurfaceRef}
           data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
           className={cn(
-            "chat-composer-glass rounded-[20px] border border-border transition-[background-color] duration-200 outline-none focus-within:outline-none focus-within:ring-0",
-            isDragOverComposer ? "border-primary/70 bg-accent/45" : "border-border",
+            "chat-composer-glass rounded-[20px] border border-border transition-[background-color,border-color,box-shadow] duration-200 ease-(--app-motion-ease-smooth-out) outline-none focus-within:outline-none motion-reduce:transition-none",
+            isDragOverComposer
+              ? "border-primary/70 bg-accent/45"
+              : "border-border focus-within:border-foreground/15",
             projectSelectionRequired ? "opacity-75" : null,
             composerProviderState.composerSurfaceClassName,
           )}
@@ -2359,7 +2369,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          className="absolute right-1 top-1 bg-background/80 hover:bg-background/90"
+                          className="absolute right-1 top-1 bg-background/80"
                           onClick={() => removeComposerImage(image.id)}
                           aria-label={`Remove ${image.name}`}
                         >

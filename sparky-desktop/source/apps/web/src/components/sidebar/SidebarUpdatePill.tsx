@@ -133,7 +133,7 @@ export function SidebarUpdatePill() {
             aria-label={tooltip}
             aria-disabled={disabled || undefined}
             disabled={disabled}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-primary disabled:cursor-not-allowed disabled:opacity-50"
             onClick={handleAction}
           />
         }

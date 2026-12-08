@@ -70,6 +70,12 @@ interface ManagerState {
   readonly sessions: ReadonlyMap<string, PreviewSessionState>;
 }
 
+/** Result of claiming a tab open; `created` is false when a replayed request matched an existing tab. */
+interface OpenOutcome {
+  readonly snapshot: PreviewSessionSnapshot;
+  readonly created: boolean;
+}
+
 const initialState: ManagerState = { sessions: new Map() };
 
 const compositeKey = (threadId: string, tabId: string): string => `${threadId}\u0000${tabId}`;

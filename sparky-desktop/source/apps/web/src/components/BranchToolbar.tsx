@@ -12,6 +12,7 @@ import {
 import { memo, useMemo } from "react";
 
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+import { isFlash } from "../flash";
 import { useProject, useThread } from "../state/entities";
 import { useIsMobile } from "../hooks/useMediaQuery";
 import {
@@ -130,7 +131,7 @@ const MobileRunContextSelector = memo(function MobileRunContextSelector({
     <Menu>
       <MenuTrigger
         render={<Button variant="ghost" size="xs" />}
-        className="min-w-0 max-w-[48%] flex-1 justify-start text-muted-foreground/70 hover:text-foreground/80 md:hidden"
+        className="min-w-0 max-w-[48%] flex-1 justify-start text-muted-foreground/70 md:hidden"
       >
         {triggerContent}
         <ChevronDownIcon className="size-3 shrink-0 opacity-50" />
@@ -311,7 +312,9 @@ export const BranchToolbar = memo(function BranchToolbar({
         />
       </div>
 
-      <ComposerPluginDock {...(onPluginSelect ? { onPluginSelect } : {})} />
+      {isFlash ? null : (
+        <ComposerPluginDock {...(onPluginSelect ? { onPluginSelect } : {})} />
+      )}
     </div>
   );
 });

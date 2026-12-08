@@ -102,6 +102,24 @@ function ChatRouteGlobalShortcuts() {
         return;
       }
 
+      if (command === "preview.openBrowser") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!routeThreadRef) return;
+        if (!isPreviewSupportedInRuntime()) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "info",
+              title: "Preview is desktop-only",
+              description: "Open Sparky Desktop to use the in-app preview.",
+            }),
+          );
+          return;
+        }
+        dispatchPreviewAction("open-panel");
+        return;
+      }
+
       // The remaining preview commands only fire when the panel is the
       // currently-focused tenant. The `when: previewFocus` rule already
       // gates this, but defend against the keybinding being misconfigured.

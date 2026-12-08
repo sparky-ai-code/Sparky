@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { isElectron } from "../env";
+import { isFlash } from "../flash";
 import { getLocalStorageItem } from "../hooks/useLocalStorage";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn, isMacPlatform } from "../lib/utils";
@@ -12,8 +13,11 @@ import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { ThreadNotificationCenter } from "./ThreadNotificationCenter";
 import ThreadSidebar from "./Sidebar";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+import { DocsSidebarEntry } from "./docs/DocsSidebarEntry";
 import { PluginsSidebarEntry } from "./plugins/PluginsSidebarEntry";
 import { PullRequestsSidebarEntry } from "./pullRequests/PullRequestsSidebarEntry";
+import { SpreadsheetSidebarEntry } from "./spreadsheet/SpreadsheetSidebarEntry";
+import { WhiteboardSidebarEntry } from "./whiteboard/WhiteboardSidebarEntry";
 import {
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
@@ -85,7 +89,7 @@ function SidebarControl() {
                 "pointer-events-auto",
                 isSidebarVisible &&
                   stageBackdropVariant &&
-                  "hover:bg-white/15 [&_svg]:text-white/85! [&_svg]:hover:text-white!",
+                  "[&_svg]:text-white/85!",
               )}
               aria-label="Toggle main sidebar"
             />
@@ -173,8 +177,11 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         }}
       >
         <ThreadSidebar />
-        <PullRequestsSidebarEntry />
-        <PluginsSidebarEntry />
+        {isFlash ? null : <PullRequestsSidebarEntry />}
+        <WhiteboardSidebarEntry />
+        <SpreadsheetSidebarEntry />
+        <DocsSidebarEntry />
+        {isFlash ? null : <PluginsSidebarEntry />}
         <SidebarRail />
       </Sidebar>
       {children}

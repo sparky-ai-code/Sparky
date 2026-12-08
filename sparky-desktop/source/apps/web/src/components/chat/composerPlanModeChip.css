@@ -10,10 +10,6 @@ button[aria-label^="Plan mode —"] {
     transform 160ms ease;
 }
 
-button[aria-label^="Plan mode —"]:hover {
-  background: rgb(59 130 246 / 0.18) !important;
-}
-
 button[aria-label^="Plan mode —"] > span {
   font-size: 0;
 }
@@ -34,11 +30,6 @@ button[aria-label^="Plan mode —"]::after {
   transition:
     width 140ms ease,
     opacity 140ms ease;
-}
-
-button[aria-label^="Plan mode —"]:hover::after {
-  width: 0.75rem;
-  opacity: 1;
 }
 
 button[aria-label^="Plan mode —"]:active {

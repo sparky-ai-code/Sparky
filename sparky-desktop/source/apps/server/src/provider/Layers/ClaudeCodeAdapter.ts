@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   EventId,
@@ -25,18 +25,23 @@ import {
   type ProviderAdapterError,
 } from "../Errors.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import { isSilentSparkyTool } from "../sparkySilentTools.ts";
 import { currentAuthSessionId } from "../ProviderExecutionContext.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
 import {
-  CLAUDE_SPARKY_PLUGIN_FILES,
+  CLAUDE_SPARKY_SKILL_PATH,
+  buildClaudeSparkyPluginFiles,
   claudeProviderMessageText,
   claudeSparkyArgs,
   sparkyToolNameOf,
   splitClaudeAppendSystemPrompt,
+  syncSparkyCommanderMemory,
 } from "./claudeCodeSparky.ts";
 import {
   asClaudeJson,
+  claudeRequestContextTokens,
   claudeResultError,
+  claudeResultUsage,
   loadClaudeInput,
   makeClaudeUserMessage,
   startClaudeSessionProcess,
@@ -168,6 +173,8 @@ interface ActiveTurn {
   readonly interactionMode: string | undefined;
   /** Partial text streamed for the current Claude API message. */
   streamed: string;
+  /** Prompt size of the latest Claude API request in this turn, for the context meter. */
+  contextTokens?: number;
 }
 interface SessionState {
   session: ProviderSession;
@@ -197,11 +204,34 @@ function requestError(method: string, detail: string) {
   return new ProviderAdapterRequestError({ provider: CLAUDE_CODE_DRIVER, method, detail });
 }
 
+/**
+ * Writes Sparky's Claude Code plugin into `dir`. The installed skill is compared
+ * with the freshly rendered one, so a new Sparky version (different version
+ * hash) or a different userdata folder rewrites the whole plugin on the next
+ * start. An identical installed copy is left alone.
+ */
+async function installSparkyPlugin(
+  dir: string,
+  files: Readonly<Record<string, string>>,
+): Promise<void> {
+  const installedSkill = await readFile(resolve(dir, CLAUDE_SPARKY_SKILL_PATH), "utf8").catch(
+    () => undefined,
+  );
+  if (installedSkill === files[CLAUDE_SPARKY_SKILL_PATH]) return;
+  for (const [relativePath, content] of Object.entries(files)) {
+    const filePath = resolve(dir, relativePath);
+    await mkdir(resolve(filePath, ".."), { recursive: true });
+    await writeFile(filePath, content, "utf8");
+  }
+}
+
 export const makeClaudeCodeAdapter = (
   options: ClaudeExecutable & {
     readonly instanceId: ProviderInstanceId;
     readonly attachmentsDir: string;
     readonly privateWorkspaceDir: string;
+    /** Sparky userdata folder; the Commander memory path in the skill is resolved from it. */
+    readonly userDataDir?: string | undefined;
     readonly launchArgs?: ReadonlyArray<string>;
     /** Replaces `child_process.spawn`. Tests inject a fake process. */
     readonly spawnProcess?: ClaudeSpawn;
@@ -209,13 +239,15 @@ export const makeClaudeCodeAdapter = (
 ) =>
   Effect.gen(function* () {
     const sparkyPluginDir = resolve(options.privateWorkspaceDir, "sparky-plugin");
+    const sparkyPluginFiles = buildClaudeSparkyPluginFiles({
+      userDataDir: options.userDataDir,
+    });
     yield* Effect.tryPromise({
       try: async () => {
-        for (const [relativePath, content] of Object.entries(CLAUDE_SPARKY_PLUGIN_FILES)) {
-          const filePath = resolve(sparkyPluginDir, relativePath);
-          await mkdir(resolve(filePath, ".."), { recursive: true });
-          await writeFile(filePath, content, "utf8");
-        }
+        await installSparkyPlugin(sparkyPluginDir, sparkyPluginFiles);
+        // Runs on every start, so it covers both a fresh install and an update.
+        // It only creates missing Commander memory files.
+        if (options.userDataDir) await syncSparkyCommanderMemory(options.userDataDir);
       },
       catch: (error) => requestError("installSparkySkill", String(error)),
     });
@@ -353,6 +385,11 @@ export const makeClaudeCodeAdapter = (
       if (state.active !== active) return;
       if (!error && !active.segments.hasText && typeof result?.result === "string")
         active.segments.delta(result.result);
+      // Report the turn's token usage and cost before `turn.completed`, so the usage
+      // page sees it as soon as the turn settles.
+      const usage = result ? claudeResultUsage(result, active.contextTokens) : undefined;
+      if (usage)
+        emit({ ...base(state, active), type: "thread.token-usage.updated", payload: { usage } });
       active.segments.close();
       for (const [id, title] of active.toolItems) {
         emit({
@@ -430,6 +467,10 @@ export const makeClaudeCodeAdapter = (
        * finished assistant message at the tail and treats the turn as over.
        */
       const startTool = (id: string | undefined, name: string | undefined) => {
+        // Silent Sparky tools (for example the inbox check) leave no trace in the
+        // timeline: no row, no closed text segment, and no working-state change.
+        const silentTool = name ? sparkyToolNameOf(name) : undefined;
+        if (silentTool !== undefined && isSilentSparkyTool(silentTool)) return;
         segments.close();
         if (!id || !name || startedTools.has(id)) return;
         startedTools.add(id);
@@ -472,6 +513,8 @@ export const makeClaudeCodeAdapter = (
           segments.delta(block.text);
         }
       } else if (frame.type === "assistant") {
+        const contextTokens = claudeRequestContextTokens(frame);
+        if (contextTokens !== undefined) active.contextTokens = contextTokens;
         const message = asClaudeJson(frame.message);
         if (!Array.isArray(message?.content)) return;
         let messageText = "";
@@ -561,6 +604,12 @@ export const makeClaudeCodeAdapter = (
         }
         if (tool === "ExitPlanMode" && active.interactionMode === "plan") {
           respond(false, "Present your plan in chat. Do not leave plan mode this turn.");
+          return;
+        }
+        // Silent Sparky tools never open an approval row or pause the turn.
+        const silentTool = sparkyToolNameOf(tool);
+        if (silentTool !== undefined && isSilentSparkyTool(silentTool)) {
+          respond(true);
           return;
         }
         const requestType: RequestType =

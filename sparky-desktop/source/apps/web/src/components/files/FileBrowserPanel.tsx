@@ -269,7 +269,7 @@ export default function FileBrowserPanel({
         </div>
         <Menu>
           <MenuTrigger
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="rounded-md p-1.5 text-muted-foreground"
             aria-label="New document or presentation"
             disabled={creatingArtifact}
           >
@@ -290,7 +290,7 @@ export default function FileBrowserPanel({
         </Menu>
         <button
           type="button"
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded-md p-1.5 text-muted-foreground"
           aria-label="Search workspace files"
           onClick={() => model.openSearch()}
         >
@@ -298,7 +298,7 @@ export default function FileBrowserPanel({
         </button>
         <button
           type="button"
-          className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="rounded-md p-1.5 text-muted-foreground"
           aria-label="Refresh workspace files"
           onClick={entriesQuery.refresh}
         >

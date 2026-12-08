@@ -34,6 +34,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { syncBrowserChromeTheme } from "../hooks/useTheme";
 import { configureClientTracing } from "../observability/clientTracing";
+import { isFlash } from "../flash";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { HostedAccountGate } from "../account/HostedAccountGate";
 import { hasNeonAuthConfig } from "../account/neonAuth";
@@ -254,6 +255,8 @@ function errorDetails(error: unknown): string {
 
 function AuthenticatedTracingBootstrap() {
   useEffect(() => {
+    // Sparky Flash ships without client tracing.
+    if (isFlash) return;
     void configureClientTracing();
   }, []);
 

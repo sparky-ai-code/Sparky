@@ -14,6 +14,7 @@ import * as ChildProcess from "effect/unstable/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/unstable/process/ChildProcessSpawner";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG, decodeRuntimeConfig } from "./config.ts";
 
 function bytesToString(bytes: Uint8Array): string {
@@ -316,4 +317,19 @@ export const make = Effect.gen(function* () {
   return runtime;
 });
 
-export const layer = Layer.effect(CloudManagedEndpointRuntime, make);
+/**
+ * Sparky Flash has no cloud relay: the managed endpoint always reports
+ * "disabled" and never spawns the tunnel connector.
+ */
+export const flashRuntime = CloudManagedEndpointRuntime.of({
+  applyConfig: () => Effect.succeed({ status: "disabled" } as const),
+});
+
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { flash } = yield* ServerConfig.ServerConfig;
+    return flash
+      ? Layer.succeed(CloudManagedEndpointRuntime, flashRuntime)
+      : Layer.effect(CloudManagedEndpointRuntime, make);
+  }),
+);

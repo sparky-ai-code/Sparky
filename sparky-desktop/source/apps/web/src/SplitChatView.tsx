@@ -82,7 +82,7 @@ export function SplitChatView(props: ChatViewProps) {
         aria-label="Close split chat view"
         title="Close split chat view"
         onClick={clearSplit}
-        className="absolute right-2 top-[calc(var(--workspace-topbar-height)+0.5rem)] z-40 inline-flex size-7 items-center justify-center rounded-lg border border-border/70 bg-card/90 text-muted-foreground shadow-sm backdrop-blur transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+        className="absolute right-2 top-[calc(var(--workspace-topbar-height)+0.5rem)] z-40 inline-flex size-7 items-center justify-center rounded-lg border border-border/70 bg-card/90 text-muted-foreground shadow-sm backdrop-blur transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       >
         <XIcon className="size-3.5" />
       </button>

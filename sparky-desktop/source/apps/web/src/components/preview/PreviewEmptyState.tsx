@@ -3,6 +3,7 @@ import { Globe, RadioTower } from "lucide-react";
 
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 
+import { BrowserRecentsSection } from "./BrowserRecentsSection";
 import { PreviewLocalServerCard } from "./PreviewLocalServerCard";
 import { useDiscoveredLocalServers } from "./useDiscoveredLocalServers";
 
@@ -27,21 +28,29 @@ export function PreviewEmptyState({
 
   if (servers.length === 0) {
     return (
-      <Empty>
-        <EmptyMedia variant="icon">
-          <Globe className="size-4.5 text-muted-foreground" />
-        </EmptyMedia>
-        <EmptyTitle>No preview yet</EmptyTitle>
-        <EmptyDescription>
-          Type a URL above, or run a dev script. Listening localhost ports will show up here
-          automatically.
-        </EmptyDescription>
-      </Empty>
+      <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto px-5 py-8">
+        <div className="mx-auto flex w-full max-w-xl flex-col">
+          <BrowserRecentsSection onOpenUrl={onOpenUrl} />
+        </div>
+        <Empty>
+          <EmptyMedia variant="icon">
+            <Globe className="size-4.5 text-muted-foreground" />
+          </EmptyMedia>
+          <EmptyTitle>No preview yet</EmptyTitle>
+          <EmptyDescription>
+            Type a URL above, or run a dev script. Listening localhost ports will show up here
+            automatically.
+          </EmptyDescription>
+        </Empty>
+      </div>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 overflow-y-auto px-5 py-8">
+    <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto px-5 py-8">
+      <div className="mx-auto flex w-full max-w-xl flex-col">
+        <BrowserRecentsSection onOpenUrl={onOpenUrl} />
+      </div>
       <div className="m-auto flex w-full max-w-xl flex-col gap-3">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <RadioTower className="size-4 shrink-0" />

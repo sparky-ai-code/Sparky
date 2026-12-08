@@ -242,9 +242,9 @@ export const ModelSelectorTraitsBridge = memo(function ModelSelectorTraitsBridge
             size="icon-sm"
             variant="ghost"
             className={cn(
-              "rounded-full text-muted-foreground transition-colors hover:text-foreground",
+              "rounded-full text-muted-foreground transition-colors",
               fastModeEnabled &&
-                "bg-amber-500/10 text-amber-400 hover:bg-amber-500/15 hover:text-amber-300",
+                "bg-amber-500/10 text-amber-400",
             )}
             aria-label={fastModeEnabled ? "Disable fast mode" : "Enable fast mode"}
             aria-pressed={fastModeEnabled}

@@ -172,6 +172,8 @@ async fn prompt_states_runtime_provider_and_exact_model_slug() {
         .await;
     assert!(plan.contains("Model backend: Anthropic. Model: claude-sonnet-5-5."));
 
-    let without = PromptBuilder::new(dir.path().to_string_lossy()).build().await;
+    let without = PromptBuilder::new(dir.path().to_string_lossy())
+        .build()
+        .await;
     assert!(!without.contains("<runtime_identity>"));
 }

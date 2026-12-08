@@ -1,12 +1,19 @@
+import { ServerSettingsError } from "@sparky/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
+
+import * as ServerSettings from "../../serverSettings.ts";
+
+// Handlers read and update the saved MCP server list, so the settings service and its error are part of the tool contract.
+const dependencies = [ServerSettings.ServerSettingsService];
 
 export const McpListTools = Tool.make("sparky_mcp_list_tools", {
   description:
     "List the tools exposed by MCP servers configured in Sparky settings. Call this before using a configured external MCP server.",
   parameters: Schema.Struct({ serverName: Schema.optional(Schema.String) }),
   success: Schema.Unknown,
-  failure: Schema.Never,
+  failure: ServerSettingsError,
+  dependencies,
 })
   .annotate(Tool.Title, "List configured MCP tools")
   .annotate(Tool.OpenWorld, true)
@@ -23,7 +30,8 @@ export const McpSetupServer = Tool.make("sparky_mcp_setup_server", {
     args: Schema.optional(Schema.Array(Schema.String)),
   }),
   success: Schema.Unknown,
-  failure: Schema.Never,
+  failure: ServerSettingsError,
+  dependencies,
 })
   .annotate(Tool.Title, "Set up MCP server")
   .annotate(Tool.OpenWorld, true)
@@ -49,7 +57,8 @@ export const McpCallTool = Tool.make("sparky_mcp_call_tool", {
     arguments: Schema.Record(Schema.String, Schema.Unknown),
   }),
   success: Schema.Unknown,
-  failure: Schema.Never,
+  failure: ServerSettingsError,
+  dependencies,
 })
   .annotate(Tool.Title, "Call configured MCP tool")
   .annotate(Tool.OpenWorld, true)

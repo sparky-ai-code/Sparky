@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
-import type { ChatAttachment } from "@sparky/contracts";
+import type { ChatAttachment, ThreadTokenUsageSnapshot } from "@sparky/contracts";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 
@@ -401,4 +401,62 @@ export function claudeResultError(frame: ClaudeJson): string | undefined {
     (typeof frame.result === "string" ? frame.result.trim() : "") ||
     "Claude Code could not complete the turn. Check its installation and sign-in."
   );
+}
+
+function claudeUsageCounts(value: unknown) {
+  const usage = asClaudeJson(value);
+  const count = (key: string): number => {
+    const amount = usage?.[key];
+    return typeof amount === "number" && Number.isFinite(amount) && amount > 0
+      ? Math.round(amount)
+      : 0;
+  };
+  return {
+    input: count("input_tokens"),
+    cacheCreation: count("cache_creation_input_tokens"),
+    cacheRead: count("cache_read_input_tokens"),
+    output: count("output_tokens"),
+  };
+}
+
+/**
+ * Prompt size of one Claude API request, read from an `assistant` frame. The last
+ * request in a turn is the closest equivalent of Sparky's context-window usage.
+ */
+export function claudeRequestContextTokens(frame: ClaudeJson): number | undefined {
+  const counts = claudeUsageCounts(asClaudeJson(frame.message)?.usage);
+  const total = counts.input + counts.cacheCreation + counts.cacheRead;
+  return total > 0 ? total : undefined;
+}
+
+/**
+ * Turn-level token totals and cost from a `result` frame. Totals are summed over
+ * every request in the turn; cache writes are billed as input, and cache reads are
+ * reported separately, matching the usage page's pricing model.
+ */
+export function claudeResultUsage(
+  frame: ClaudeJson,
+  contextTokens?: number,
+): ThreadTokenUsageSnapshot | undefined {
+  const counts = claudeUsageCounts(frame.usage);
+  const inputTokens = counts.input + counts.cacheCreation;
+  const usedTokens = inputTokens + counts.cacheRead + counts.output;
+  if (usedTokens <= 0) return undefined;
+  const totalCostUsd =
+    typeof frame.total_cost_usd === "number" &&
+    Number.isFinite(frame.total_cost_usd) &&
+    frame.total_cost_usd >= 0
+      ? frame.total_cost_usd
+      : undefined;
+  return {
+    usedTokens: contextTokens ?? usedTokens,
+    inputTokens,
+    cachedInputTokens: counts.cacheRead,
+    outputTokens: counts.output,
+    lastUsedTokens: usedTokens,
+    lastInputTokens: inputTokens,
+    lastCachedInputTokens: counts.cacheRead,
+    lastOutputTokens: counts.output,
+    ...(totalCostUsd === undefined ? {} : { totalCostUsd }),
+  };
 }

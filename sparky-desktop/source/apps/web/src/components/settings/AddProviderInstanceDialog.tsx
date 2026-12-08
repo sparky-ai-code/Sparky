@@ -392,7 +392,7 @@ export function AddProviderInstanceDialog({ open, onOpenChange }: AddProviderIns
                             "size-6 cursor-pointer rounded-full border transition",
                             selected
                               ? "scale-110 border-foreground ring-2 ring-ring ring-offset-1 ring-offset-background"
-                              : "border-black/10 hover:scale-105 dark:border-white/20",
+                              : "border-black/10 dark:border-white/20",
                           )}
                           style={{ backgroundColor: swatch }}
                           onClick={() => setAccentColor(swatch)}

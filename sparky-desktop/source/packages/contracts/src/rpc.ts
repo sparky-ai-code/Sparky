@@ -51,6 +51,8 @@ import {
   ClientOrchestrationCommand,
   ORCHESTRATION_WS_METHODS,
   OrchestrationDispatchCommandError,
+  OrchestrationEnqueueAgentMessageInput,
+  OrchestrationEnqueueAgentMessageResult,
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetFullThreadDiffInput,
   OrchestrationGetSnapshotError,
@@ -135,6 +137,20 @@ import {
   ServerUpsertKeybindingInput,
   ServerUpsertKeybindingResult,
 } from "./server.ts";
+import {
+  CommanderActivityListInput,
+  CommanderActivityListResult,
+  CommanderDeleteInput,
+  CommanderDeleteResult,
+  CommanderError,
+  CommanderListResult,
+  CommanderMemoryReadResult,
+  CommanderMemoryWriteInput,
+  CommanderPromoteInput,
+  CommanderRecord,
+  CommanderSetIconInput,
+  CommanderThreadInput,
+} from "./commander.ts";
 import {
   Memory,
   MemoryAddInput,
@@ -239,6 +255,14 @@ export const WS_METHODS = {
   memoryAdd: "memory.add",
   memoryUpdate: "memory.update",
   memoryDelete: "memory.delete",
+  commanderList: "commander.list",
+  commanderPromote: "commander.promote",
+  commanderSetIcon: "commander.setIcon",
+  commanderUncommand: "commander.uncommand",
+  commanderDelete: "commander.delete",
+  commanderMemoryRead: "commander.memory.read",
+  commanderMemoryWrite: "commander.memory.write",
+  commanderActivityList: "commander.activity.list",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -377,6 +401,56 @@ export const WsMemoryDeleteRpc = Rpc.make(WS_METHODS.memoryDelete, {
   payload: MemoryDeleteInput,
   success: Schema.Struct({ deleted: Schema.Boolean }),
   error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const CommanderRpcError = Schema.Union([CommanderError, EnvironmentAuthorizationError]);
+
+export const WsCommanderListRpc = Rpc.make(WS_METHODS.commanderList, {
+  payload: Schema.Struct({}),
+  success: CommanderListResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderPromoteRpc = Rpc.make(WS_METHODS.commanderPromote, {
+  payload: CommanderPromoteInput,
+  success: CommanderRecord,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderSetIconRpc = Rpc.make(WS_METHODS.commanderSetIcon, {
+  payload: CommanderSetIconInput,
+  success: CommanderRecord,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderUncommandRpc = Rpc.make(WS_METHODS.commanderUncommand, {
+  payload: CommanderThreadInput,
+  success: CommanderRecord,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderDeleteRpc = Rpc.make(WS_METHODS.commanderDelete, {
+  payload: CommanderDeleteInput,
+  success: CommanderDeleteResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderMemoryReadRpc = Rpc.make(WS_METHODS.commanderMemoryRead, {
+  payload: CommanderThreadInput,
+  success: CommanderMemoryReadResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderMemoryWriteRpc = Rpc.make(WS_METHODS.commanderMemoryWrite, {
+  payload: CommanderMemoryWriteInput,
+  success: CommanderMemoryReadResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderActivityListRpc = Rpc.make(WS_METHODS.commanderActivityList, {
+  payload: CommanderActivityListInput,
+  success: CommanderActivityListResult,
+  error: CommanderRpcError,
 });
 
 export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -673,6 +747,15 @@ export const WsOrchestrationDispatchCommandRpc = Rpc.make(
   },
 );
 
+export const WsOrchestrationEnqueueAgentMessageRpc = Rpc.make(
+  ORCHESTRATION_WS_METHODS.enqueueAgentMessage,
+  {
+    payload: OrchestrationEnqueueAgentMessageInput,
+    success: OrchestrationEnqueueAgentMessageResult,
+    error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+  },
+);
+
 export const WsOrchestrationGetTurnDiffRpc = Rpc.make(ORCHESTRATION_WS_METHODS.getTurnDiff, {
   payload: OrchestrationGetTurnDiffInput,
   success: OrchestrationRpcSchemas.getTurnDiff.output,
@@ -774,6 +857,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsMemoryAddRpc,
   WsMemoryUpdateRpc,
   WsMemoryDeleteRpc,
+  WsCommanderListRpc,
+  WsCommanderPromoteRpc,
+  WsCommanderSetIconRpc,
+  WsCommanderUncommandRpc,
+  WsCommanderDeleteRpc,
+  WsCommanderMemoryReadRpc,
+  WsCommanderMemoryWriteRpc,
+  WsCommanderActivityListRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,
@@ -826,6 +917,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsOrchestrationDispatchCommandRpc,
+  WsOrchestrationEnqueueAgentMessageRpc,
   WsOrchestrationGetTurnDiffRpc,
   WsOrchestrationGetFullThreadDiffRpc,
   WsOrchestrationReplayEventsRpc,

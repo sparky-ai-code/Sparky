@@ -317,11 +317,11 @@ describe("MessagesTimeline", () => {
     const tools = [
       ["sparky_threads_list", "List threads", "messages-square"],
       ["sparky_project_branches", "List project branches", "folder-git"],
-      ["sparky_thread_models", "List thread models", "brain"],
+      ["sparky_thread_models", "List thread models", "sliders-horizontal"],
       ["sparky_thread_read", "Read thread", "eye"],
       ["sparky_thread_create", "Create thread", "file-plus-corner"],
       ["sparky_thread_message", "Message thread", "message-circle"],
-      ["sparky_thread_steer", "Steer thread", "zap"],
+      ["sparky_thread_steer", "Steer thread", "corner-down-right"],
     ] as const;
 
     for (const [name, label, icon] of tools) {
@@ -464,13 +464,21 @@ describe("MessagesTimeline", () => {
       "file-plus-2",
       "search",
       "folder-search",
-      "bot",
+      "split",
       "list-checks",
       "globe",
       "search-web",
       "file-pen-line",
     ]);
     expect(resolveWorkEntryToolIconName("SomeUnknownTool")).toBeUndefined();
+  });
+
+  it("maps thread archive and memory tools to restrained icons", () => {
+    expect(resolveWorkEntryToolIconName("sparky_thread_archive")).toBe("archive");
+    expect(resolveWorkEntryToolIconName("memory_add")).toBe("bookmark-plus");
+    expect(resolveWorkEntryToolIconName("memory_update")).toBe("bookmark");
+    expect(resolveWorkEntryToolIconName("memory_search")).toBe("search");
+    expect(resolveWorkEntryToolIconName("memory_delete")).toBe("trash-2");
   });
 
   it("renders live file-change stats while the tool is running", () => {

@@ -1,6 +1,8 @@
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
 
+import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+
 const PluginId = Schema.Literals([
   "github",
   "jira",
@@ -48,6 +50,7 @@ export const GetPullRequestCommentsTool = Tool.make("getPullRequestComments", {
   }),
   success: Schema.Unknown,
   failure: Schema.Never,
+  dependencies: [PreviewAutomationBroker.PreviewAutomationBroker],
 })
   .annotate(Tool.Title, "Get pull request comments")
   .annotate(Tool.OpenWorld, false)

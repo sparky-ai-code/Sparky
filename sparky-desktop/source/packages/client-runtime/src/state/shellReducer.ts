@@ -29,6 +29,15 @@ export function applyShellStreamEvent(
         snapshotSequence: event.sequence,
       };
     case "thread-upserted": {
+      // Hidden (Commander background) threads have no sidebar entry: an upsert
+      // for one drops it from the list instead of adding or updating it.
+      if (event.thread.hidden === true) {
+        return {
+          ...snapshot,
+          threads: Arr.filter(snapshot.threads, (t) => t.id !== event.thread.id),
+          snapshotSequence: event.sequence,
+        };
+      }
       const threads = snapshot.threads.some((t) => t.id === event.thread.id)
         ? Arr.map(snapshot.threads, (t) => (t.id === event.thread.id ? event.thread : t))
         : Arr.append(snapshot.threads, event.thread);

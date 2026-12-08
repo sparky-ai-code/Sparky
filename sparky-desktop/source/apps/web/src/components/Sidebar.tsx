@@ -1,6 +1,7 @@
 import {
   ArchiveIcon,
   ArrowUpDownIcon,
+  BotIcon,
   CheckmarkCircleIcon,
   ChevronRightIcon,
   CloudIcon,
@@ -81,6 +82,7 @@ import {
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { isElectron } from "../env";
+import { isFlash } from "../flash";
 import { APP_STAGE_LABEL } from "../branding";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { isTerminalFocused } from "../lib/terminalFocus";
@@ -122,6 +124,12 @@ import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { sameSplitChatThread, useSplitChatStore } from "../splitChatStore";
 
 import { useThreadActions } from "../hooks/useThreadActions";
+import { useCommanderActions } from "../hooks/useCommanderActions";
+import { CommanderDeleteHost } from "./CommanderDeleteDialog";
+import { CommanderIconPickerHost } from "./CommanderIconPicker";
+import { CommanderIcon } from "./CommanderIcon";
+import { commanderMenuItems, handleCommanderMenuChoice } from "./commanderMenu";
+import { pinCommandersToTop } from "../lib/commanderSidebar";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { threadEnvironment, useEnvironmentThread } from "../state/threads";
@@ -549,6 +557,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const runDurationLabel = formatThreadRunDuration(thread);
   const modelProvider = getModelProviderPresentation({ slug: thread.modelSelection.model });
   const ModelProviderIcon = modelProvider?.Icon ?? null;
+  const commanders = useCommanderActions();
+  const commanderIcon = commanders.commanderIcons.get(thread.id) ?? null;
   const pr = resolveThreadPr(thread.branch, gitStatus.data);
   const prStatus = prStatusIndicator(pr, gitStatus.data?.sourceControlProvider);
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds);
@@ -937,7 +947,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             </span>
           ) : null}
           <div className="flex shrink-0 flex-col items-center gap-0.5">
-            {ModelProviderIcon ? (
+            {commanderIcon ? (
+              <span
+                className="inline-flex size-6 items-center justify-center text-muted-foreground/75"
+                role="img"
+                aria-label="Commander"
+              >
+                <CommanderIcon icon={commanderIcon} />
+              </span>
+            ) : ModelProviderIcon ? (
               <span
                 className="inline-flex size-6 items-center justify-center text-muted-foreground/75"
                 role="img"
@@ -987,6 +1005,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <ArchiveIcon className="size-3.5" />
                   Archive thread
                 </MenuItem>
+                {commanderMenuItems(commanders.commanderThreadIds.has(thread.id)).map((item) => (
+                  <MenuItem
+                    key={item.id}
+                    onClick={() => {
+                      void handleCommanderMenuChoice({
+                        clicked: item.id,
+                        threadId: thread.id,
+                        commanders,
+                      });
+                    }}
+                  >
+                    {item.id === "commander-promote" ? <BotIcon className="size-3.5" /> : null}
+                    {item.label}
+                  </MenuItem>
+                ))}
               </MenuPopup>
             </Menu>
             {isConfirmingArchive ? (
@@ -2288,6 +2321,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     updateSettings,
   ]);
 
+  const commanders = useCommanderActions();
   const handleThreadContextMenu = useCallback(
     async (threadRef: ScopedThreadRef, position: { x: number; y: number }) => {
       const api = readLocalApi();
@@ -2306,11 +2340,13 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
         position,
       );
 
+      if (await handleCommanderMenuChoice({ clicked, threadId: thread.id, commanders })) return;
       if (clicked === "rename") {
         startThreadRename(threadKey, thread.title);
         return;
@@ -2993,7 +3029,7 @@ const SidebarChromeFooter = memo(function SidebarChromeFooter(props: {
 
   return (
     <SidebarFooter className="p-2">
-      <SidebarProviderUpdatePill />
+      {isFlash ? null : <SidebarProviderUpdatePill />}
       <SidebarArm64IntelBuildWarning />
       <SidebarMenu>
         <SidebarMenuItem>
@@ -3131,14 +3167,18 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
   const renamingInputRef = useRef<HTMLInputElement | null>(null);
   const confirmArchiveButtonRefs = useRef(new Map<string, HTMLButtonElement>());
 
+  const commanders = useCommanderActions();
   const visibleThreads = useMemo(
     () =>
-      sortThreadsWithPinned(
-        threads.filter((thread) => thread.archivedAt === null),
-        threadSortOrder,
-        pinnedThreadKeys,
+      pinCommandersToTop(
+        sortThreadsWithPinned(
+          threads.filter((thread) => thread.archivedAt === null),
+          threadSortOrder,
+          pinnedThreadKeys,
+        ),
+        commanders.commanderThreadIds,
       ),
-    [pinnedThreadKeys, threadSortOrder, threads],
+    [commanders.commanderThreadIds, pinnedThreadKeys, threadSortOrder, threads],
   );
   const lastVisitedAtByThreadKey = useMemo(
     () =>
@@ -3376,10 +3416,12 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
           { id: "rename", label: "Rename thread" },
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
         position,
       );
+      if (await handleCommanderMenuChoice({ clicked, threadId: thread.id, commanders })) return;
       if (clicked === "rename") {
         startThreadRename(threadKey, thread.title);
         return;
@@ -3568,26 +3610,28 @@ const SidebarIconActions = memo(function SidebarIconActions(props: SidebarIconAc
 
   return (
     <div className="flex items-center gap-1" data-testid={SIDEBAR_ICON_ACTIONS_TESTID}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Open scheduled tasks"
-              aria-current={isSchedulesActive ? "page" : undefined}
-              data-testid="sidebar-schedules-trigger"
-              className={cn(
-                SIDEBAR_HORIZONTAL_ACTION_BUTTON_CLASS,
-                isSchedulesActive && "bg-accent text-foreground",
-              )}
-              onClick={onSchedulesClick}
-            />
-          }
-        >
-          <SidebarScheduleIcon className="size-4" />
-        </TooltipTrigger>
-        <TooltipPopup side="bottom">Schedule</TooltipPopup>
-      </Tooltip>
+      {isFlash ? null : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label="Open scheduled tasks"
+                aria-current={isSchedulesActive ? "page" : undefined}
+                data-testid="sidebar-schedules-trigger"
+                className={cn(
+                  SIDEBAR_HORIZONTAL_ACTION_BUTTON_CLASS,
+                  isSchedulesActive && "bg-accent text-foreground",
+                )}
+                onClick={onSchedulesClick}
+              />
+            }
+          >
+            <SidebarScheduleIcon className="size-4" />
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">Schedule</TooltipPopup>
+        </Tooltip>
+      )}
       <Tooltip>
         {/* The dialog trigger is wrapped so the tooltip never has to merge props into it. */}
         <TooltipTrigger render={<span className="inline-flex" />}>
@@ -3721,19 +3765,21 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
           </SidebarMenuItem>
           {sidebarLayout === "horizontal" ? null : (
             <>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  size="sm"
-                  isActive={pathname === "/schedules"}
-                  className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 focus-visible:ring-0"
-                  data-testid="sidebar-schedules-trigger"
-                  aria-label="Open scheduled tasks"
-                  onClick={handleSchedulesClick}
-                >
-                  <SidebarScheduleIcon className="size-3.5 text-muted-foreground/70" />
-                  <span className="flex-1 truncate text-left text-xs">Schedule</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {isFlash ? null : (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    size="sm"
+                    isActive={pathname === "/schedules"}
+                    className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 focus-visible:ring-0"
+                    data-testid="sidebar-schedules-trigger"
+                    aria-label="Open scheduled tasks"
+                    onClick={handleSchedulesClick}
+                  >
+                    <SidebarScheduleIcon className="size-3.5 text-muted-foreground/70" />
+                    <span className="flex-1 truncate text-left text-xs">Schedule</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
               <SidebarMenuItem>
                 <CommandDialogTrigger
                   render={
@@ -4295,9 +4341,10 @@ export default function Sidebar() {
     animatedThreadListsRef.current.add(node);
   }, []);
 
+  const commanders = useCommanderActions();
   const visibleThreads = useMemo(
-    () => projectThreads.filter((thread) => thread.archivedAt === null),
-    [projectThreads],
+    () => pinCommandersToTop(projectThreads.filter((thread) => thread.archivedAt === null), commanders.commanderThreadIds),
+    [commanders.commanderThreadIds, projectThreads],
   );
   const visibleChatThreads = useMemo(
     () => chatThreads.filter((thread) => thread.archivedAt === null),
@@ -4680,6 +4727,8 @@ export default function Sidebar() {
 
   return (
     <>
+      <CommanderDeleteHost />
+      <CommanderIconPickerHost />
       {prewarmedSidebarThreadRefs.map((threadRef) => (
         <SidebarThreadDetailPrewarmer key={scopedThreadKey(threadRef)} threadRef={threadRef} />
       ))}

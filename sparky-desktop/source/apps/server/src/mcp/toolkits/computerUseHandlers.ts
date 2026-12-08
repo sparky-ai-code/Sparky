@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import * as ServerSettings from "../../serverSettings.ts";
 import { getSharedComputerUseDriver } from "../ComputerUseDriver.ts";

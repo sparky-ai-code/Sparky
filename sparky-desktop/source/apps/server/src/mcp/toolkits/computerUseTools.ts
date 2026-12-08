@@ -1,5 +1,11 @@
+import { ServerSettingsError } from "@sparky/contracts";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/unstable/ai";
+
+import * as ServerSettings from "../../serverSettings.ts";
+
+// Handlers read the computer-use setting, so the settings service and its error are part of the tool contract.
+const dependencies = [ServerSettings.ServerSettingsService];
 
 export const ComputerUseListTools = Tool.make("sparky_computer_use_list_tools", {
   description:
@@ -8,7 +14,8 @@ export const ComputerUseListTools = Tool.make("sparky_computer_use_list_tools", 
   // top-level `type: "object"`, which providers reject, failing every turn.
   parameters: Schema.Struct({ refresh: Schema.optional(Schema.Boolean) }),
   success: Schema.Unknown,
-  failure: Schema.Never,
+  failure: ServerSettingsError,
+  dependencies,
 })
   .annotate(Tool.Title, "List computer-use tools")
   .annotate(Tool.OpenWorld, true)
@@ -22,7 +29,8 @@ export const ComputerUseCallTool = Tool.make("sparky_computer_use_call_tool", {
     arguments: Schema.Record(Schema.String, Schema.Unknown),
   }),
   success: Schema.Unknown,
-  failure: Schema.Never,
+  failure: ServerSettingsError,
+  dependencies,
 })
   .annotate(Tool.Title, "Call computer-use tool")
   .annotate(Tool.OpenWorld, true)

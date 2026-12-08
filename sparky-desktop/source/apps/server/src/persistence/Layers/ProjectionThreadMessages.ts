@@ -19,6 +19,7 @@ import {
 
 const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
   Struct.assign({
+    hidden: Schema.Number,
     isStreaming: Schema.Number,
     attachments: Schema.NullOr(Schema.fromJsonString(Schema.Array(ChatAttachment))),
   }),
@@ -36,6 +37,7 @@ function toProjectionThreadMessage(
     isStreaming: row.isStreaming === 1,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    ...(row.hidden === 1 ? { hidden: true } : {}),
     ...(row.attachments !== null ? { attachments: row.attachments } : {}),
   };
 }
@@ -57,6 +59,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           text,
           attachments_json,
           is_streaming,
+          hidden,
           created_at,
           updated_at
         )
@@ -75,12 +78,14 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
             )
           ),
           ${row.isStreaming ? 1 : 0},
+          ${row.hidden === true ? 1 : 0},
           ${row.createdAt},
           ${row.updatedAt}
         )
         ON CONFLICT (message_id)
         DO UPDATE SET
           thread_id = excluded.thread_id,
+          hidden = excluded.hidden,
           turn_id = excluded.turn_id,
           role = excluded.role,
           text = excluded.text,
@@ -106,6 +111,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           role,
           text,
           is_streaming,
+          hidden,
           created_at,
           updated_at
         )
@@ -116,6 +122,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           ${row.role},
           ${row.text},
           1,
+          ${row.hidden === true ? 1 : 0},
           ${row.createdAt},
           ${row.updatedAt}
         )
@@ -140,6 +147,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           text,
           attachments_json AS "attachments",
           is_streaming AS "isStreaming",
+          hidden AS "hidden",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
         FROM projection_thread_messages
@@ -161,6 +169,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           text,
           attachments_json AS "attachments",
           is_streaming AS "isStreaming",
+          hidden AS "hidden",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
         FROM projection_thread_messages

@@ -37,7 +37,9 @@ import {
 } from "./claudeCodeSparky.ts";
 import {
   asClaudeJson,
+  claudeRequestContextTokens,
   claudeResultError,
+  claudeResultUsage,
   loadClaudeInput,
   makeClaudeUserMessage,
   startClaudeSessionProcess,
@@ -169,6 +171,8 @@ interface ActiveTurn {
   readonly interactionMode: string | undefined;
   /** Partial text streamed for the current Claude API message. */
   streamed: string;
+  /** Prompt size of the latest Claude API request in this turn, for the context meter. */
+  contextTokens?: number;
 }
 interface SessionState {
   session: ProviderSession;
@@ -354,6 +358,11 @@ export const makeClaudeCodeAdapter = (
       if (state.active !== active) return;
       if (!error && !active.segments.hasText && typeof result?.result === "string")
         active.segments.delta(result.result);
+      // Report the turn's token usage and cost before `turn.completed`, so the usage
+      // page sees it as soon as the turn settles.
+      const usage = result ? claudeResultUsage(result, active.contextTokens) : undefined;
+      if (usage)
+        emit({ ...base(state, active), type: "thread.token-usage.updated", payload: { usage } });
       active.segments.close();
       for (const [id, title] of active.toolItems) {
         emit({
@@ -477,6 +486,8 @@ export const makeClaudeCodeAdapter = (
           segments.delta(block.text);
         }
       } else if (frame.type === "assistant") {
+        const contextTokens = claudeRequestContextTokens(frame);
+        if (contextTokens !== undefined) active.contextTokens = contextTokens;
         const message = asClaudeJson(frame.message);
         if (!Array.isArray(message?.content)) return;
         let messageText = "";

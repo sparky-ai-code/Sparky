@@ -10,7 +10,6 @@ import {
 import { useTheme } from "../../hooks/useTheme";
 import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
-import { randomUUID } from "~/lib/utils";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";

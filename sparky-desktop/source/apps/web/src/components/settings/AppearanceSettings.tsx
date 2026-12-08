@@ -7,6 +7,7 @@ import {
   DEFAULT_APPEARANCE,
   readAppearance,
 } from "../../appearance";
+import { randomUUID } from "../../lib/utils";
 import { useTheme } from "../../hooks/useTheme";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -46,7 +47,7 @@ export function AppearanceSettingsPanel() {
       [...THEMES, ...appearance.customThemes].find((item) => item.id === appearance.theme)
         ?.accent ??
       "#175BFF";
-    const id = `custom-${crypto.randomUUID()}`;
+    const id = `custom-${randomUUID()}`;
     update({
       customThemes: [...appearance.customThemes, { id, name, accent }],
       theme: id,

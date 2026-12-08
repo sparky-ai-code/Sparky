@@ -3,6 +3,7 @@ import { PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import type { McpServerConnectionStatus } from "@sparky/contracts";
 
 import { McpIcon } from "./McpIcon";
+import { randomUUID } from "../../lib/utils";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
@@ -67,7 +68,7 @@ export function McpSettingsPanel() {
       // Sent as an intent: the server adds it to the latest list, so a concurrent change is not lost.
       void updateSettings({
         mcpServerAdd: {
-          id: crypto.randomUUID(),
+          id: randomUUID(),
           name: normalizedName,
           transport: "http",
           url: parsedEndpoint.href,

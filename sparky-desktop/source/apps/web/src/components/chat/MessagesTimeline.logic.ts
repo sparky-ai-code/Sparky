@@ -30,10 +30,10 @@ export function parseAgentThreadAttribution(text: string): AgentThreadAttributio
     );
   if (!match) return null;
   try {
-    const threadId = JSON.parse(match[3]) as unknown;
-    const environmentId = JSON.parse(match[4]) as unknown;
+    const threadId = JSON.parse(match[3] ?? "") as unknown;
+    const environmentId = JSON.parse(match[4] ?? "") as unknown;
     if (typeof threadId !== "string" || typeof environmentId !== "string") return null;
-    return { threadId, environmentId, message: match[5] };
+    return { threadId, environmentId, message: match[5] ?? "" };
   } catch {
     return null;
   }

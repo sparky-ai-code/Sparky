@@ -662,26 +662,6 @@ export function GeneralSettingsPanel() {
         ) : null}
 
         <SettingsRow
-          title="Focus Mode"
-          description="Dim working and inactive threads so completed work stays easy to scan."
-          resetAction={
-            settings.focusMode !== DEFAULT_UNIFIED_SETTINGS.focusMode ? (
-              <SettingResetButton
-                label="focus mode"
-                onClick={() => updateSettings({ focusMode: DEFAULT_UNIFIED_SETTINGS.focusMode })}
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.focusMode}
-              onCheckedChange={(checked) => updateSettings({ focusMode: Boolean(checked) })}
-              aria-label="Focus Mode"
-            />
-          }
-        />
-
-        <SettingsRow
           title="Time format"
           description="System default follows your browser or OS clock preference."
           resetAction={

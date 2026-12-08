@@ -229,8 +229,6 @@ When the Sparky Desktop browser toolkit is exposed, these tools operate on the s
 
 Sparky service integrations may also be available through MCP. `sparky_plugin_call(pluginId, action, input)` executes only plugin/action pairs advertised by its live schema. Use a plugin only when the user's current request requires that service; a plugin name mentioned in context is not permission for unrelated activity. If the user explicitly asks to use a supported plugin that is not connected, call `sparky_request_plugin_authorization(pluginId)` when exposed, then wait for the user's decision; cancellation is non-fatal. Never ask for OAuth tokens, passwords, client secrets, or other credentials in chat.
 
-If GitHub pull-request review tools are exposed, use `review_pull_request(repository, number)` only when the user explicitly asks for a PR review. This tool fetches the PR and diff, delegates analysis to a separate one-shot review agent, validates findings against added lines, and posts actionable inline comments. Do not inspect the diff yourself or supply hand-written findings to the tool. It does not create an empty review when no actionable issues are found; report the tool's result. Posting comments is an external side effect, so never call it for routine coding tasks or without the user's explicit request.
-
 ### Tool-driven coding workflow
 
 1. Confirm the active workspace, branch, project instructions, and relevant user changes before editing. Inspect the current Git diff when useful; preserve unrelated work.
@@ -241,10 +239,47 @@ If GitHub pull-request review tools are exposed, use `review_pull_request(reposi
 6. Give a concise final report of what changed, important files, verification and results, and genuine limitations. Do not narrate routine tool calls.
 "#;
 
+/// The model backend that serves this run, so the agent can state it when asked.
+///
+/// `provider_id` is the live provider's id (for example `anthropic` or
+/// `openai-codex`) and `model` is the exact slug sent to that provider. Callers
+/// should pass the values the agent loop actually uses, which are derived from
+/// the thread's model selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeIdentity {
+    pub provider_id: String,
+    pub model: String,
+}
+
+/// Human-readable name for a provider id. Unknown ids are returned unchanged.
+pub fn provider_display_name(provider_id: &str) -> String {
+    match provider_id.trim().to_ascii_lowercase().as_str() {
+        "anthropic" => "Anthropic".to_string(),
+        "openai" => "OpenAI".to_string(),
+        "openai-codex" | "codex" | "chatgpt" => "OpenAI Codex".to_string(),
+        "gemini" | "google" => "Google Gemini".to_string(),
+        "fireworks" => "Fireworks AI".to_string(),
+        "groq" => "Groq".to_string(),
+        "cerebras" => "Cerebras".to_string(),
+        "ollama" => "Ollama".to_string(),
+        "ollama-cloud" | "ollama_cloud" => "Ollama Cloud".to_string(),
+        _ => provider_id.trim().to_string(),
+    }
+}
+
+fn runtime_identity_section(identity: &RuntimeIdentity) -> String {
+    format!(
+        "\n\n<runtime_identity>\nProvider: Sparky. Model backend: {}. Model: {}.\nWhen asked which provider or model you are running on, state these values exactly. Do not guess or substitute other names.\n</runtime_identity>",
+        provider_display_name(&identity.provider_id),
+        identity.model.trim()
+    )
+}
+
 pub struct PromptBuilder {
     cwd: String,
     custom_prompt: Option<String>,
     append_prompt: Option<String>,
+    runtime_identity: Option<RuntimeIdentity>,
     plan_mode: bool,
     workspace_context: bool,
     #[cfg(test)]
@@ -257,6 +292,7 @@ impl PromptBuilder {
             cwd: cwd.into(),
             custom_prompt: None,
             append_prompt: None,
+            runtime_identity: None,
             plan_mode: false,
             workspace_context: true,
             #[cfg(test)]
@@ -271,6 +307,11 @@ impl PromptBuilder {
 
     pub fn with_append_prompt(mut self, prompt: Option<String>) -> Self {
         self.append_prompt = prompt;
+        self
+    }
+
+    pub fn with_runtime_identity(mut self, identity: Option<RuntimeIdentity>) -> Self {
+        self.runtime_identity = identity;
         self
     }
 
@@ -783,6 +824,10 @@ Do not provide a long play-by-play of tool calls.\n\
                 prompt.push_str(custom);
                 prompt.push_str("\n</task_specific_instructions>");
             }
+        }
+
+        if let Some(identity) = &self.runtime_identity {
+            prompt.push_str(&runtime_identity_section(identity));
         }
 
         if let Some(app) = &self.append_prompt {

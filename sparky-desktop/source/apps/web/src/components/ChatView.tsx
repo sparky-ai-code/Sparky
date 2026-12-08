@@ -2325,10 +2325,11 @@ function ChatViewContent(props: ChatViewProps) {
       : null;
   const timelineCompletionEvidenceTurnId =
     activeProviderTurnId ?? (!latestTurnSettled ? (activeLatestTurn?.turnId ?? null) : null);
-  const timelineHasCompletedAssistantTail = hasCompletedAssistantTail(
-    timelineEntries,
-    timelineCompletionEvidenceTurnId,
-  );
+  // A finished assistant paragraph mid-turn (before a tool call) must not clear
+  // the working state while the provider still reports the turn as active.
+  const timelineHasCompletedAssistantTail =
+    activeProviderTurnId === null &&
+    hasCompletedAssistantTail(timelineEntries, timelineCompletionEvidenceTurnId);
   const timelineIsWorking = isWorking && !timelineHasCompletedAssistantTail;
   const timelineActiveTurnInProgress =
     timelineIsWorking || (!latestTurnSettled && !timelineHasCompletedAssistantTail);

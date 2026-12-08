@@ -1,8 +1,4 @@
-import {
-  ORCHESTRATION_WS_METHODS,
-  ThreadId,
-  WS_METHODS,
-} from "@sparky/contracts";
+import { ORCHESTRATION_WS_METHODS, ThreadId, WS_METHODS } from "@sparky/contracts";
 import { EnvironmentSupervisor } from "@sparky/client-runtime/connection";
 import { ShellSnapshotLoader } from "@sparky/client-runtime/state/shell";
 import { ThreadSnapshotLoader } from "@sparky/client-runtime/state/threads";
@@ -30,7 +26,7 @@ const requirePreparedConnection = Effect.gen(function* () {
   const connection = yield* SubscriptionRef.get(supervisor.state);
   const prepared = yield* SubscriptionRef.get(supervisor.prepared);
   if (connection.phase !== "connected" || Option.isNone(prepared)) {
-    return yield* Effect.fail(invalid("The requested environment is not connected."));
+    return yield* invalid("The requested environment is not connected.");
   }
   return prepared.value;
 });
@@ -43,7 +39,7 @@ export const threadRelayShell = createEnvironmentCommand(connectionAtomRuntime, 
       const loader = yield* ShellSnapshotLoader;
       const snapshot = yield* loader.load(prepared);
       if (Option.isNone(snapshot)) {
-        return yield* Effect.fail(invalid("Could not fetch live projects and threads."));
+        return yield* invalid("Could not fetch live projects and threads.");
       }
       return snapshot.value;
     }),
@@ -57,7 +53,7 @@ export const threadRelayRead = createEnvironmentCommand(connectionAtomRuntime, {
       const loader = yield* ThreadSnapshotLoader;
       const snapshot = yield* loader.load(prepared, ThreadId.make(input.threadId));
       if (Option.isNone(snapshot)) {
-        return yield* Effect.fail(invalid("Thread not found or detail unavailable."));
+        return yield* invalid("Thread not found or detail unavailable.");
       }
       return snapshot.value.thread;
     }),

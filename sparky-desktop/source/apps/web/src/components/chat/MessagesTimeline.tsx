@@ -39,8 +39,11 @@ import {
 } from "../../lib/diffRendering";
 import ChatMarkdown from "../ChatMarkdown";
 import {
-  BotIcon,
-  BrainIcon,
+  ArchiveIcon,
+  BookmarkIcon,
+  BookmarkPlusIcon,
+  CircleDotIcon,
+  CornerDownRightIcon,
   CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -74,7 +77,8 @@ import {
   Undo2Icon,
   WrenchIcon,
   XIcon,
-  ZapIcon,
+  PlugIcon,
+  SplitIcon,
   ActivityIcon,
   AppWindowIcon,
   ArrowDownUpIcon,
@@ -158,7 +162,6 @@ import { faviconUrlsForOrigin } from "~/lib/favicon";
 import { type TimestampFormat } from "@sparky/contracts/settings";
 import { getPluginById, PLUGINS, type PluginId } from "../plugins/pluginCatalog";
 import { PluginLogo } from "../plugins/PluginLogo";
-import { McpIcon } from "../settings/McpIcon";
 import type { StreamingTextAnimation } from "@sparky/contracts/settings";
 import { formatChatTimestampTooltip, formatShortTimestamp } from "../../timestampFormat";
 
@@ -2021,7 +2024,6 @@ function formatWorkingTimerNow(startIso: string): string {
 }
 
 type WorkEntryIconName =
-  | "bot"
   | "check"
   | "circle-alert"
   | "eye"
@@ -2039,7 +2041,6 @@ type WorkEntryIconName =
   | "hammer"
   | "keyboard"
   | "list-checks"
-  | "brain"
   | "calendar-clock"
   | "message-circle"
   | "messages-square"
@@ -2053,8 +2054,18 @@ type WorkEntryIconName =
   | "trash-2"
   | "wrench"
   | "x"
-  | "zap"
+  | "archive"
+  | "bookmark"
+  | "bookmark-plus"
+  | "circle-dot"
+  | "corner-down-right"
+  | "plug"
+  | "split"
   | ComputerUseIconName;
+
+// Single stroke width for every tool-call icon on the 24 grid (thin monoline).
+const TOOL_ICON_STROKE_WIDTH = 1.75;
+const TOOL_ICON_PROPS = { strokeWidth: TOOL_ICON_STROKE_WIDTH, "aria-hidden": true } as const;
 
 const COMPUTER_USE_ICON_COMPONENTS: Partial<
   Record<ComputerUseIconName, ComponentType<{ className?: string; "aria-hidden"?: boolean }>>
@@ -2097,94 +2108,102 @@ const COMPUTER_USE_ICON_COMPONENTS: Partial<
 
 function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; className: string }) {
   const ComputerUseIcon = COMPUTER_USE_ICON_COMPONENTS[name as ComputerUseIconName];
-  if (ComputerUseIcon) return <ComputerUseIcon className={className} aria-hidden />;
+  if (ComputerUseIcon) return <ComputerUseIcon className={className} {...TOOL_ICON_PROPS} />;
   switch (name) {
-    case "bot":
-      return <BotIcon className={className} aria-hidden />;
+    case "circle-dot":
+      return <CircleDotIcon className={className} {...TOOL_ICON_PROPS} />;
     case "check":
-      return <CheckIcon className={className} aria-hidden />;
+      return <CheckIcon className={className} {...TOOL_ICON_PROPS} />;
     case "circle-alert":
-      return <CircleAlertIcon className={className} aria-hidden />;
+      return <CircleAlertIcon className={className} {...TOOL_ICON_PROPS} />;
     case "eye":
-      return <EyeIcon className={className} aria-hidden />;
+      return <EyeIcon className={className} {...TOOL_ICON_PROPS} />;
     case "file":
-      return <FileIcon className={className} aria-hidden />;
+      return <FileIcon className={className} {...TOOL_ICON_PROPS} />;
     case "file-pen-line":
-      return <FilePenLineIcon className={className} aria-hidden />;
+      return <FilePenLineIcon className={className} {...TOOL_ICON_PROPS} />;
     case "file-plus-2":
-      return <FilePlus2Icon className={className} aria-hidden />;
+      return <FilePlus2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "folder":
-      return <FolderIcon className={className} aria-hidden />;
+      return <FolderIcon className={className} {...TOOL_ICON_PROPS} />;
     case "folder-git":
-      return <FolderGit2Icon className={className} aria-hidden />;
+      return <FolderGit2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "folder-search":
-      return <FolderSearchIcon className={className} aria-hidden />;
+      return <FolderSearchIcon className={className} {...TOOL_ICON_PROPS} />;
     case "search":
-      return <SearchIcon className={className} aria-hidden />;
+      return <SearchIcon className={className} {...TOOL_ICON_PROPS} />;
     case "globe":
-      return <GlobeIcon className={className} aria-hidden />;
+      return <GlobeIcon className={className} {...TOOL_ICON_PROPS} />;
     case "git-pull-request":
-      return <GitPullRequestIcon className={className} aria-hidden />;
+      return <GitPullRequestIcon className={className} {...TOOL_ICON_PROPS} />;
     case "search-web":
       return (
         <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
           <path
             d="M4.75 9.75a5 5 0 1 0 10 0 5 5 0 0 0-10 0Z"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth={TOOL_ICON_STROKE_WIDTH}
           />
           <path
             d="m13.4 13.4 5.85 5.85"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth={TOOL_ICON_STROKE_WIDTH}
             strokeLinecap="round"
           />
           <path
             d="M9.75 6.9v5.7M6.9 9.75h5.7"
             stroke="currentColor"
-            strokeWidth="1.25"
+            strokeWidth={TOOL_ICON_STROKE_WIDTH}
             strokeLinecap="round"
           />
         </svg>
       );
     case "code-2":
-      return <Code2Icon className={className} aria-hidden />;
+      return <Code2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "hammer":
-      return <HammerIcon className={className} aria-hidden />;
+      return <HammerIcon className={className} {...TOOL_ICON_PROPS} />;
     case "keyboard":
-      return <KeyboardIcon className={className} aria-hidden />;
+      return <KeyboardIcon className={className} {...TOOL_ICON_PROPS} />;
     case "list-checks":
-      return <ListChecksIcon className={className} aria-hidden />;
-    case "brain":
-      return <BrainIcon className={className} aria-hidden />;
+      return <ListChecksIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "archive":
+      return <ArchiveIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "bookmark":
+      return <BookmarkIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "bookmark-plus":
+      return <BookmarkPlusIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "corner-down-right":
+      return <CornerDownRightIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "plug":
+      return <PlugIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "split":
+      return <SplitIcon className={className} {...TOOL_ICON_PROPS} />;
     case "calendar-clock":
-      return <CalendarClockIcon className={className} aria-hidden />;
+      return <CalendarClockIcon className={className} {...TOOL_ICON_PROPS} />;
     case "message-circle":
-      return <MessageCircleIcon className={className} aria-hidden />;
+      return <MessageCircleIcon className={className} {...TOOL_ICON_PROPS} />;
     case "messages-square":
-      return <MessagesSquareIcon className={className} aria-hidden />;
+      return <MessagesSquareIcon className={className} {...TOOL_ICON_PROPS} />;
     case "mcp":
-      return <McpIcon className={className} />;
+      return <PlugIcon className={className} {...TOOL_ICON_PROPS} />;
     case "plug-zap":
-      return <PlugZapIcon className={className} aria-hidden />;
+      return <PlugZapIcon className={className} {...TOOL_ICON_PROPS} />;
     case "mouse-pointer-click":
-      return <MousePointerClickIcon className={className} aria-hidden />;
+      return <MousePointerClickIcon className={className} {...TOOL_ICON_PROPS} />;
     case "pause-circle":
-      return <PauseCircleIcon className={className} aria-hidden />;
+      return <PauseCircleIcon className={className} {...TOOL_ICON_PROPS} />;
     case "play-circle":
-      return <PlayCircleIcon className={className} aria-hidden />;
+      return <PlayCircleIcon className={className} {...TOOL_ICON_PROPS} />;
     case "square-pen":
-      return <SquarePenIcon className={className} aria-hidden />;
+      return <SquarePenIcon className={className} {...TOOL_ICON_PROPS} />;
     case "terminal":
-      return <TerminalIcon className={className} aria-hidden />;
+      return <TerminalIcon className={className} {...TOOL_ICON_PROPS} />;
     case "trash-2":
-      return <Trash2Icon className={className} aria-hidden />;
+      return <Trash2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "wrench":
-      return <WrenchIcon className={className} aria-hidden />;
+      return <WrenchIcon className={className} {...TOOL_ICON_PROPS} />;
     case "x":
-      return <XIcon className={className} aria-hidden />;
-    case "zap":
-      return <ZapIcon className={className} aria-hidden />;
+      return <XIcon className={className} {...TOOL_ICON_PROPS} />;
     default:
       return null;
   }
@@ -2202,7 +2221,7 @@ function workToneIcon(tone: TimelineWorkEntry["tone"]): {
   }
   if (tone === "thinking") {
     return {
-      iconName: "bot",
+      iconName: "circle-dot",
       className: "text-foreground/92",
     };
   }
@@ -2213,7 +2232,7 @@ function workToneIcon(tone: TimelineWorkEntry["tone"]): {
     };
   }
   return {
-    iconName: "zap",
+    iconName: "wrench",
     className: "text-foreground/92",
   };
 }
@@ -2517,13 +2536,14 @@ function resolveWorkEntryPluginId(
 export function resolveWorkEntryToolIconName(
   toolName: string | undefined,
 ): WorkEntryIconName | undefined {
-  switch (toolName?.trim().toLowerCase()) {
+  const normalizedName = toolName?.trim().toLowerCase() ?? "";
+  switch (normalizedName) {
     case "sparky_threads_list":
       return "messages-square";
     case "sparky_project_branches":
       return "folder-git";
     case "sparky_thread_models":
-      return "brain";
+      return "sliders-horizontal";
     case "sparky_thread_read":
       return "eye";
     case "sparky_thread_create":
@@ -2531,7 +2551,18 @@ export function resolveWorkEntryToolIconName(
     case "sparky_thread_message":
       return "message-circle";
     case "sparky_thread_steer":
-      return "zap";
+      return "corner-down-right";
+    case "sparky_thread_archive":
+    case "sparky_thread_unarchive":
+      return "archive";
+    case "memory_add":
+      return "bookmark-plus";
+    case "memory_update":
+      return "bookmark";
+    case "memory_search":
+      return "search";
+    case "memory_delete":
+      return "trash-2";
     case "sparky_mcp_list_tools":
       return "list-checks";
     case "sparky_mcp_setup_server":
@@ -2561,12 +2592,19 @@ export function resolveWorkEntryToolIconName(
       return "file-pen-line";
     // Claude Code tools (names not already mapped above).
     case "bash":
+    case "bashoutput":
       return "terminal";
+    case "killshell":
+      return "square";
+    case "askuserquestion":
+      return "message-circle";
+    case "exitplanmode":
+      return "list-checks";
     case "glob":
       return "folder-search";
     case "task":
     case "agent":
-      return "bot";
+      return "split";
     case "todowrite":
       return "list-checks";
     case "webfetch":
@@ -2587,7 +2625,7 @@ export function resolveWorkEntryToolIconName(
     case "automation_delete":
       return "trash-2";
     default:
-      return undefined;
+      return normalizedName.includes("archive") ? "archive" : undefined;
   }
 }
 
@@ -2616,14 +2654,6 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   if (workEntry.itemType === "image_view") return "eye";
 
   const toolName = workEntry.toolName?.trim().toLowerCase();
-  if (
-    toolName === "memory_add" ||
-    toolName === "memory_update" ||
-    toolName === "memory_delete" ||
-    toolName === "memory_search"
-  ) {
-    return "brain";
-  }
   if (toolName === "update_plan") return "list-checks";
   if (toolName?.startsWith("preview_")) {
     if (toolName === "preview_click") return "mouse-pointer-click";

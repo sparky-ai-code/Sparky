@@ -328,7 +328,7 @@ function GitHubConnectionCard({
         <GitHubIcon className="size-16 text-foreground" aria-hidden="true" />
         <Button
           variant="outline"
-          className="h-10 min-w-[190px] rounded-lg border border-border bg-background px-6 text-sm font-medium text-foreground shadow-none hover:bg-muted"
+          className="h-10 min-w-[190px] rounded-lg border border-border bg-background px-6 text-sm font-medium text-foreground shadow-none"
           onClick={onSignIn}
           disabled={isBusy || (status.auth === "unknown" && !canRetry)}
           aria-label={canRetry ? "Retry GitHub connection" : "Connect GitHub"}
@@ -1324,7 +1324,7 @@ export function PullRequestsPage() {
                     "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                     scope === value
                       ? "bg-muted text-foreground shadow-sm"
-                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                      : "text-muted-foreground",
                   )}
                   onClick={() => setScope(value)}
                 >
@@ -1513,7 +1513,7 @@ export function PullRequestsPage() {
                       "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors",
                       view === "summary"
                         ? "bg-muted font-medium text-foreground"
-                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                        : "text-muted-foreground",
                     )}
                     onClick={() => setView("summary")}
                   >
@@ -1525,7 +1525,7 @@ export function PullRequestsPage() {
                       "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors",
                       view === "code"
                         ? "bg-muted font-medium text-foreground"
-                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                        : "text-muted-foreground",
                     )}
                     onClick={() => setView("code")}
                   >

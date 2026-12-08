@@ -783,7 +783,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                     type="button"
                     onClick={() => setPublishAdvancedOpen((prev) => !prev)}
                     aria-expanded={publishAdvancedOpen}
-                    className="flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    className="flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors"
                   >
                     <ChevronDownIcon
                       className={cn(

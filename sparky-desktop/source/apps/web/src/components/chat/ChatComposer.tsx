@@ -239,8 +239,8 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
                 className={cn(
                   "shrink-0 whitespace-nowrap px-2 sm:px-3",
                   props.interactionMode === "plan"
-                    ? "bg-foreground/10 text-foreground hover:bg-foreground/15 hover:text-foreground"
-                    : "text-muted-foreground/70 hover:text-foreground/80",
+                    ? "bg-foreground/10 text-foreground"
+                    : "text-muted-foreground/70",
                 )}
                 size="sm"
                 type="button"
@@ -340,8 +340,8 @@ const ComposerFooterModeControls = memo(function ComposerFooterModeControls(prop
                   className={cn(
                     "shrink-0 whitespace-nowrap px-2 sm:px-3",
                     props.planSidebarOpen
-                      ? "bg-foreground/10 text-foreground hover:bg-foreground/15 hover:text-foreground"
-                      : "text-muted-foreground/70 hover:text-foreground/80",
+                      ? "bg-foreground/10 text-foreground"
+                      : "text-muted-foreground/70",
                   )}
                   size="sm"
                   type="button"
@@ -2369,7 +2369,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          className="absolute right-1 top-1 bg-background/80 hover:bg-background/90"
+                          className="absolute right-1 top-1 bg-background/80"
                           onClick={() => removeComposerImage(image.id)}
                           aria-label={`Remove ${image.name}`}
                         >

@@ -47,7 +47,7 @@ export function SidebarPullRequestsIcon(props: RowIconProps) {
   );
 }
 
-// Puzzle piece: the piece body with one knob on top, which lifts out on hover.
+// Puzzle piece: the piece body with one knob on top.
 export function SidebarPluginsIcon(props: RowIconProps) {
   return (
     <RowIcon {...props}>

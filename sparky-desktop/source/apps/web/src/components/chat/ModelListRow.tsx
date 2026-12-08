@@ -97,7 +97,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
                 size="icon-xs"
                 variant="ghost"
                 className={cn(
-                  "-mr-1 shrink-0 text-muted-foreground/70 opacity-64 transition-[color,opacity] hover:text-foreground hover:opacity-100 group-hover:opacity-100",
+                  "-mr-1 shrink-0 text-muted-foreground/70 opacity-64 transition-[color,opacity]",
                   props.isFavorite && "text-foreground opacity-100",
                 )}
                 onClick={(event) => {

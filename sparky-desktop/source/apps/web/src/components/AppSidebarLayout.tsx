@@ -12,6 +12,7 @@ import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { ThreadNotificationCenter } from "./ThreadNotificationCenter";
 import ThreadSidebar from "./Sidebar";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+import { DocsSidebarEntry } from "./docs/DocsSidebarEntry";
 import { PluginsSidebarEntry } from "./plugins/PluginsSidebarEntry";
 import { PullRequestsSidebarEntry } from "./pullRequests/PullRequestsSidebarEntry";
 import { SpreadsheetSidebarEntry } from "./spreadsheet/SpreadsheetSidebarEntry";
@@ -178,6 +179,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         <PullRequestsSidebarEntry />
         <WhiteboardSidebarEntry />
         <SpreadsheetSidebarEntry />
+        <DocsSidebarEntry />
         <PluginsSidebarEntry />
         <SidebarRail />
       </Sidebar>

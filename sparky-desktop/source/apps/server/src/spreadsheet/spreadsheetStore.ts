@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDateInEffect:off
+// @effect-diagnostics globalDateInEffect:off cryptoRandomUUIDInEffect:off preferSchemaOverJson:off schemaSyncInEffect:off
 import {
   SPREADSHEET_DEFAULT_COLUMNS,
   SPREADSHEET_DEFAULT_ROWS,
@@ -37,7 +37,7 @@ export class SpreadsheetStoreService extends Context.Service<
     readonly read: (input: SpreadsheetReadInput) => Effect.Effect<Spreadsheet, SpreadsheetError>;
     readonly update: (input: SpreadsheetUpdateInput) => Effect.Effect<Spreadsheet, SpreadsheetError>;
   }
->()("sparky/spreadsheet/SpreadsheetStoreService") {}
+>()("t3/spreadsheet/spreadsheetStore/SpreadsheetStoreService") {}
 
 const invalid = (operation: string, message: string) => new SpreadsheetError({ operation, message });
 
@@ -140,7 +140,11 @@ const make = Effect.gen(function* () {
     writeFileStringAtomically({
       filePath: filePathFor(sheet.id),
       contents: `${JSON.stringify(sheet, null, 2)}\n`,
-    }).pipe(Effect.mapError((cause) => invalid(operation, errorText(cause))));
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError((cause) => invalid(operation, errorText(cause))),
+    );
 
   const list = () =>
     writeSemaphore.withPermit(

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDateInEffect:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

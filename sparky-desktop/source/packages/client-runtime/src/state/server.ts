@@ -395,5 +395,25 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:docs:update",
       tag: WS_METHODS.docsUpdate,
     }),
+    whiteboardList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:whiteboard:list",
+      tag: WS_METHODS.whiteboardList,
+    }),
+    whiteboardRead: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:whiteboard:read",
+      tag: WS_METHODS.whiteboardRead,
+    }),
+    whiteboardCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:whiteboard:create",
+      tag: WS_METHODS.whiteboardCreate,
+    }),
+    whiteboardUpdate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:whiteboard:update",
+      tag: WS_METHODS.whiteboardUpdate,
+    }),
+    whiteboardDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:whiteboard:delete",
+      tag: WS_METHODS.whiteboardDelete,
+    }),
   };
 }

@@ -25,11 +25,7 @@ import {
 import { flushSync } from "react-dom";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
-import {
-  deriveTimelineEntries,
-  workEntryIndicatesToolNeutralStatus,
-  workLogEntryIsToolLike,
-} from "../../session-logic";
+import { deriveTimelineEntries } from "../../session-logic";
 import { type TurnDiffSummary } from "../../types";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
@@ -396,9 +392,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     () =>
       workspaceContextEnabled
         ? rawRows
-        : rawRows.filter(
-            (row) => row.kind !== "work" && row.kind !== "work-live" && row.kind !== "work-toggle",
-          ),
+        : rawRows.filter((row) => row.kind !== "work-activity"),
     [rawRows, workspaceContextEnabled],
   );
   const rows = useStableRows(rowsForDisplay);
@@ -907,7 +901,10 @@ function TimelineMinimap({
 
 type TimelineEntry = ReturnType<typeof deriveTimelineEntries>[number];
 type TimelineMessage = Extract<TimelineEntry, { kind: "message" }>["message"];
-type TimelineWorkEntry = Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"][number];
+type TimelineWorkEntry = Extract<
+  MessagesTimelineRow,
+  { kind: "work-activity" }
+>["groupedEntries"][number];
 type TimelineRow = MessagesTimelineRow;
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
@@ -917,9 +914,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         // Commentary (non-terminal assistant) rows carry no metadata row, so
         // they sit closer to the work that follows them.
         (row.kind === "message" && row.message.role === "assistant" && !row.showAssistantMeta) ||
-          row.kind === "work" ||
-          row.kind === "work-live" ||
-          row.kind === "work-toggle"
+          row.kind === "work-activity"
           ? "pb-2"
           : "pb-4",
         row.kind === "message" && row.message.role === "assistant" ? "group/assistant" : null,
@@ -929,9 +924,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       data-message-id={row.kind === "message" ? row.message.id : undefined}
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
-      {row.kind === "work" ? <WorkGroupSection groupedEntries={row.groupedEntries} /> : null}
-      {row.kind === "work-live" ? <LiveWorkTimelineRow row={row} /> : null}
-      {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+      {row.kind === "work-activity" ? <WorkActivityTimelineRow row={row} /> : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
@@ -1324,90 +1317,68 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
 // re-render only the affected row, not the entire list.
 // ---------------------------------------------------------------------------
 
-/** Renders one or more already-derived work log rows. Overflow expansion is modeled as LegendList data. */
-const WorkGroupSection = memo(function WorkGroupSection({
-  groupedEntries,
-}: {
-  groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
-}) {
-  const { workspaceRoot } = use(TimelineRowCtx);
-  const nonEmptyEntries = useMemo(
-    () =>
-      groupedEntries.filter(
-        (entry) =>
-          !workEntryIndicatesToolNeutralStatus(entry) || entry.toolLifecycleStatus === "inProgress",
-      ),
-    [groupedEntries],
-  );
-  const onlyToolEntries = nonEmptyEntries.every((entry) => workLogEntryIsToolLike(entry));
-  const groupLabel = onlyToolEntries
-    ? nonEmptyEntries.length === 1
-      ? "1 tool call"
-      : `${nonEmptyEntries.length} tool calls`
-    : "Work Log";
-
-  if (nonEmptyEntries.length === 0) return null;
-
-  return (
-    <section className="-mx-1 space-y-0.5 px-1 py-0.5" aria-label={groupLabel}>
-      {!onlyToolEntries && (
-        <p className="px-0.5 pb-0.5 font-medium text-[11px] text-muted-foreground/65">
-          {groupLabel}
-        </p>
-      )}
-      <div className="space-y-px">
-        {nonEmptyEntries.map((workEntry) => (
-          <SimpleWorkEntryRow
-            key={workEntry.id}
-            workEntry={workEntry}
-            workspaceRoot={workspaceRoot}
-          />
-        ))}
-      </div>
-    </section>
-  );
-});
-
-const LiveWorkTimelineRow = memo(function LiveWorkTimelineRow({
+/**
+ * One status line per run of agent work. While a tool call is running the line
+ * says what the agent is doing, with a shimmer; once the work settles it shows
+ * a plain summary. Clicking it lists every tool call in the run.
+ */
+const WorkActivityTimelineRow = memo(function WorkActivityTimelineRow({
   row,
 }: {
-  row: Extract<MessagesTimelineRow, { kind: "work-live" }>;
+  row: Extract<MessagesTimelineRow, { kind: "work-activity" }>;
 }) {
   const { workspaceRoot, onToggleWorkGroup } = use(TimelineRowCtx);
-  const previousEntries = row.groupedEntries.slice(0, -1);
+  const { activeEntry, groupedEntries } = row;
+  const latestEntry = activeEntry ?? groupedEntries.at(-1);
+  if (!latestEntry) return null;
+  const callCountLabel =
+    groupedEntries.length === 1 ? "1 tool call" : `${groupedEntries.length} tool calls`;
+  const statusText = activeEntry
+    ? workActivityStatusText(activeEntry, workspaceRoot)
+    : (row.summary ?? callCountLabel);
 
   return (
-    <section className="-mx-1 space-y-0.5 px-1 py-0.5" aria-label="Active tool calls">
-      <div className="flex min-w-0 items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <SimpleWorkEntryRow workEntry={row.entry} workspaceRoot={workspaceRoot} />
-        </div>
-        {previousEntries.length > 0 ? (
-          <button
-            type="button"
-            className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[10px] text-muted-foreground/65 transition-colors hover:bg-accent/30 hover:text-foreground/80"
-            aria-expanded={row.expanded}
-            aria-label={`${row.expanded ? "Hide" : "Show"} ${previousEntries.length} earlier active tool calls`}
-            onClick={(event) => {
-              const anchorElement =
-                event.currentTarget.closest<HTMLElement>("[data-timeline-row-id]") ??
-                event.currentTarget;
-              onToggleWorkGroup(row.groupId, anchorElement);
-            }}
+    <section className="-mx-1 px-1 py-0.5" aria-label="Agent activity">
+      <button
+        type="button"
+        className="flex w-full cursor-pointer select-none items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        aria-expanded={row.expanded}
+        aria-label={`${statusText}. ${row.expanded ? "Hide" : "Show"} ${callCountLabel}`}
+        // Anchor on the status line itself so the list opens below it in place.
+        onClick={(event) => onToggleWorkGroup(row.groupId, event.currentTarget)}
+      >
+        <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground/65">
+          <WorkEntryIconSvg
+            name={workEntryIconName(latestEntry)}
+            className="block size-4 shrink-0 stroke-[1.8] opacity-80"
+          />
+        </span>
+        <span className="min-w-0 flex-1 overflow-hidden">
+          <span
+            key={activeEntry?.id ?? "settled"}
+            className={cn(
+              "block truncate text-sm leading-5",
+              activeEntry
+                ? "tool-activity-live font-medium"
+                : "font-medium text-muted-foreground/80",
+            )}
           >
-            <ChevronDownIcon
-              className={cn(
-                "size-3 transition-transform duration-200",
-                row.expanded && "rotate-180",
-              )}
-            />
-            +{previousEntries.length}
-          </button>
-        ) : null}
-      </div>
-      {row.expanded && previousEntries.length > 0 ? (
-        <div className="space-y-px">
-          {previousEntries.map((workEntry) => (
+            {statusText}
+          </span>
+        </span>
+        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground/55">
+          <ChevronDownIcon
+            className={cn(
+              "size-3 shrink-0 opacity-70 transition-transform duration-200",
+              row.expanded && "rotate-180",
+            )}
+            aria-hidden
+          />
+        </span>
+      </button>
+      {row.expanded ? (
+        <div className="mt-0.5 space-y-px" aria-label={callCountLabel}>
+          {groupedEntries.map((workEntry) => (
             <SimpleWorkEntryRow
               key={workEntry.id}
               workEntry={workEntry}
@@ -1419,59 +1390,6 @@ const LiveWorkTimelineRow = memo(function LiveWorkTimelineRow({
     </section>
   );
 });
-
-function WorkGroupToggleTimelineRow({
-  row,
-}: {
-  row: Extract<TimelineRow, { kind: "work-toggle" }>;
-}) {
-  const ctx = use(TimelineRowCtx);
-  const labelNoun = row.onlyToolEntries
-    ? row.hiddenCount === 1
-      ? "tool call"
-      : "tool calls"
-    : row.hiddenCount === 1
-      ? "log entry"
-      : "log entries";
-
-  return (
-    <button
-      type="button"
-      className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-[12px] leading-5 transition-colors duration-150 hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-      aria-expanded={row.expanded}
-      onClick={(event) => {
-        const anchorElement =
-          event.currentTarget.closest<HTMLElement>("[data-timeline-row-id]") ?? event.currentTarget;
-        ctx.onToggleWorkGroup(row.groupId, anchorElement);
-      }}
-    >
-      <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground/65">
-        <ChevronDownIcon
-          className={cn(
-            "size-3.5 shrink-0 opacity-70 transition-transform duration-200",
-            row.expanded && "rotate-180",
-          )}
-        />
-      </span>
-      <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground/82">
-        {row.expanded ? (
-          `Show fewer ${row.onlyToolEntries ? "tool calls" : "log entries"}`
-        ) : (
-          <>
-            <span className="truncate">
-              {row.summary ?? `+${row.hiddenCount} previous ${labelNoun}`}
-            </span>
-            {row.summary ? (
-              <span className="shrink-0 text-[10px] font-normal text-muted-foreground/60">
-                +{row.hiddenCount}
-              </span>
-            ) : null}
-          </>
-        )}
-      </span>
-    </button>
-  );
-}
 
 const INLINE_CHANGED_FILES_LIMIT = 3;
 
@@ -2717,6 +2635,77 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
     return capitalizePhrase(normalizeCompactToolLabel(workEntry.label));
   }
   return capitalizePhrase(normalizeCompactToolLabel(workEntry.toolTitle));
+}
+
+const ACTIVITY_PROGRESSIVE_VERBS: Readonly<Record<string, string>> = {
+  call: "Calling",
+  check: "Checking",
+  create: "Creating",
+  delete: "Deleting",
+  discover: "Discovering",
+  edit: "Editing",
+  fetch: "Fetching",
+  find: "Finding",
+  list: "Listing",
+  message: "Messaging",
+  open: "Opening",
+  read: "Reading",
+  run: "Running",
+  search: "Searching",
+  set: "Setting",
+  steer: "Steering",
+  update: "Updating",
+  use: "Using",
+  view: "Viewing",
+  write: "Writing",
+};
+
+/** Short status the agent attached to its current tool call, when it sent one. */
+function agentProvidedStatusText(toolData: unknown): string | null {
+  if (!toolData || typeof toolData !== "object" || Array.isArray(toolData)) return null;
+  const record = toolData as Record<string, unknown>;
+  const input =
+    record.input && typeof record.input === "object" && !Array.isArray(record.input)
+      ? (record.input as Record<string, unknown>)
+      : record;
+  if (Array.isArray(input.todos)) {
+    for (const todo of input.todos) {
+      if (!todo || typeof todo !== "object") continue;
+      const item = todo as Record<string, unknown>;
+      if (item.status === "in_progress" && typeof item.activeForm === "string") {
+        const activeForm = item.activeForm.trim();
+        if (activeForm) return activeForm;
+      }
+    }
+  }
+  for (const source of [record, input]) {
+    for (const key of ["status", "activeForm", "description"]) {
+      const value = source[key];
+      if (typeof value === "string" && value.trim() && value.trim().length <= 120) {
+        return value.trim();
+      }
+    }
+  }
+  return null;
+}
+
+/** One-line description of what the agent is doing in its current tool call. */
+function workActivityStatusText(
+  workEntry: TimelineWorkEntry,
+  workspaceRoot: string | undefined,
+): string {
+  const agentStatus = agentProvidedStatusText(workEntry.toolData);
+  if (agentStatus) return capitalizePhrase(agentStatus);
+  const heading = toolWorkEntryHeading(workEntry);
+  const [firstWord = "", ...rest] = heading.split(" ");
+  const progressiveVerb = ACTIVITY_PROGRESSIVE_VERBS[firstWord.toLowerCase()];
+  const action = progressiveVerb ? [progressiveVerb, ...rest].join(" ") : heading;
+  const [firstPath] = workEntry.changedFiles ?? [];
+  if (firstPath) {
+    const displayPath = formatWorkspaceRelativePath(firstPath, workspaceRoot);
+    return `${action} ${displayPath.split("/").at(-1) ?? displayPath}`;
+  }
+  return action;
 }
 
 const stopRowToggle = (e: { stopPropagation: () => void }) => e.stopPropagation();

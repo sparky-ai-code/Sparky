@@ -114,12 +114,16 @@ describe("findClaudeExecutable", () => {
     const executable = NodePath.win32.join(bin, "claude.exe");
     NodeFS.writeFileSync(executable, "");
 
-    expect(resolveClaudeExecutablePath("claude.exe", { USERPROFILE: home }, "win32", home)).toBe(executable);
+    expect(resolveClaudeExecutablePath("claude.exe", { USERPROFILE: home }, "win32", home)).toBe(
+      executable,
+    );
   });
 
   it("does not replace an explicitly configured custom executable", () => {
     const home = makeHome();
-    expect(resolveClaudeExecutablePath("custom-claude", { HOME: home }, "linux", home)).toBeUndefined();
+    expect(
+      resolveClaudeExecutablePath("custom-claude", { HOME: home }, "linux", home),
+    ).toBeUndefined();
   });
 
   it("finds a native install in the user's local bin directory", () => {

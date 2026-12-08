@@ -85,17 +85,21 @@ async function codexAuthRequest<T = CodexAuthStatus>(
   try {
     response = await fetchPrimaryEnvironment(requestUrl, {
       method,
-      ...(body === undefined ? {} : {
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      ...(body === undefined
+        ? {}
+        : {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
       signal: AbortSignal.timeout(
         path === "/login" ? 65 * 60_000 : path.startsWith("/device/") ? 6 * 60_000 : 20_000,
       ),
     });
   } catch (cause) {
     if (path === "/login" && cause instanceof Error && cause.name === "TimeoutError") {
-      throw new Error("ChatGPT sign-in timed out. Start sign-in again from Models settings.", { cause });
+      throw new Error("ChatGPT sign-in timed out. Start sign-in again from Models settings.", {
+        cause,
+      });
     }
     const detail = cause instanceof Error ? cause.message : String(cause);
     throw new Error(
@@ -270,10 +274,13 @@ export function ModelsSettingsPanel() {
     };
   }, []);
 
-  useEffect(() => () => {
-    // Invalidate the polling loop if the user leaves Models settings.
-    loginAttemptRef.current += 1;
-  }, []);
+  useEffect(
+    () => () => {
+      // Invalidate the polling loop if the user leaves Models settings.
+      loginAttemptRef.current += 1;
+    },
+    [],
+  );
 
   const refreshSparkyProvider = async () => {
     if (!primaryEnvironment) {
@@ -308,7 +315,8 @@ export function ModelsSettingsPanel() {
           if (typeof window.desktopBridge?.openExternal === "function") {
             // Launch the browser without blocking authorization polling on
             // Electron's external-shell promise or the browser tab lifetime.
-            void window.desktopBridge.openExternal(device.verificationUri)
+            void window.desktopBridge
+              .openExternal(device.verificationUri)
               .then((opened) => {
                 if (!opened) window.open(device.verificationUri, "_blank", "noopener,noreferrer");
               })
@@ -326,7 +334,8 @@ export function ModelsSettingsPanel() {
           await new Promise<void>((resolve) => setTimeout(resolve, intervalMs));
           if (attempt !== loginAttemptRef.current) return;
           const progress = await codexAuthRequest<CodexDeviceLoginProgress>(
-            "/device/poll", "POST",
+            "/device/poll",
+            "POST",
             { deviceAuthId: device.deviceAuthId, userCode: device.userCode },
           );
           if (progress.authenticated) {
@@ -344,7 +353,8 @@ export function ModelsSettingsPanel() {
         }
       } else {
         const status = await codexAuthRequest(
-          operation === "browser" ? "/login" : "/logout", "POST",
+          operation === "browser" ? "/login" : "/logout",
+          "POST",
         );
         if (attempt !== loginAttemptRef.current) return;
         setCodexAuth(status);
@@ -544,7 +554,10 @@ export function ModelsSettingsPanel() {
                                 {codexAuthBusy ? (
                                   <LoaderCircleIcon className="size-3 animate-spin" aria-hidden />
                                 ) : codexAuth?.authenticated ? (
-                                  <CheckCircle2Icon className="size-3 text-emerald-500" aria-hidden />
+                                  <CheckCircle2Icon
+                                    className="size-3 text-emerald-500"
+                                    aria-hidden
+                                  />
                                 ) : null}
                                 Login with ChatGPT
                               </button>
@@ -598,7 +611,11 @@ export function ModelsSettingsPanel() {
                             </div>
                             {deviceLogin ? (
                               <div className="mt-2 text-xs text-muted-foreground">
-                                Enter code <strong className="select-all font-semibold text-foreground">{deviceLogin.userCode}</strong> at{" "}
+                                Enter code{" "}
+                                <strong className="select-all font-semibold text-foreground">
+                                  {deviceLogin.userCode}
+                                </strong>{" "}
+                                at{" "}
                                 <a
                                   href={deviceLogin.verificationUri}
                                   target="_blank"

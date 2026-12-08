@@ -697,12 +697,7 @@ body {
 /* No web font is loaded for Arabic (the app is offline-first), so rely on OS fonts
    that ship Arabic glyphs. DM Sans has no Arabic coverage, so it is omitted here. */
 html[lang="ar"] body {
-  font-family:
-    "Segoe UI",
-    Tahoma,
-    "Geeza Pro",
-    system-ui,
-    sans-serif;
+  font-family: "Segoe UI", Tahoma, "Geeza Pro", system-ui, sans-serif;
   line-height: 1.7;
 }
 

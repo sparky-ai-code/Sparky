@@ -3,11 +3,11 @@ import { PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import type { McpServerConnectionStatus } from "@sparky/contracts";
 
 import { McpIcon } from "./McpIcon";
+import { randomUUID } from "../../lib/utils";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
 import { usePrimaryEnvironment } from "../../state/environments";
-import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -30,7 +30,6 @@ export function McpSettingsPanel() {
     reportFailure: false,
   });
 
-  const save = (next: typeof connections) => updateSettings({ mcpServers: next });
   const refreshServerStatuses = useCallback(async () => {
     if (!environmentId) return;
     setCheckingStatus(true);
@@ -66,17 +65,20 @@ export function McpSettingsPanel() {
       ) {
         throw new Error("Choose a unique server name.");
       }
-      save([
-        ...connections,
-        {
+      // Sent as an intent: the server adds it to the latest list, so a concurrent change is not lost.
+      void updateSettings({
+        mcpServerAdd: {
           id: randomUUID(),
           name: normalizedName,
+          transport: "http",
           url: parsedEndpoint.href,
+          command: "",
+          args: [],
           authorizationToken: authorizationToken.trim(),
           authorizationTokenRedacted: false,
           enabled: true,
         },
-      ]);
+      });
       setName("");
       setEndpoint("");
       setAuthorizationToken("");
@@ -145,7 +147,11 @@ export function McpSettingsPanel() {
                 <p className="truncate text-[13px] font-semibold text-foreground">
                   {connection.name}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">{connection.url}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {connection.transport === "stdio"
+                    ? `Local program: ${connection.command.split(/[\\/]/u).pop() ?? connection.command}`
+                    : connection.url}
+                </p>
               </div>
               <span
                 role="status"
@@ -170,13 +176,9 @@ export function McpSettingsPanel() {
               <Switch
                 checked={connection.enabled}
                 onCheckedChange={(enabled) =>
-                  save(
-                    connections.map((server) =>
-                      server.id === connection.id
-                        ? { ...server, enabled: Boolean(enabled) }
-                        : server,
-                    ),
-                  )
+                  void updateSettings({
+                    mcpServerEnabled: { id: connection.id, enabled: Boolean(enabled) },
+                  })
                 }
                 aria-label={`${connection.enabled ? "Disable" : "Enable"} ${connection.name}`}
               />
@@ -185,7 +187,7 @@ export function McpSettingsPanel() {
                 size="icon-sm"
                 variant="ghost"
                 aria-label={`Remove ${connection.name}`}
-                onClick={() => save(connections.filter((item) => item.id !== connection.id))}
+                onClick={() => void updateSettings({ mcpServerRemove: connection.id })}
               >
                 <Trash2Icon className="size-4" />
               </Button>

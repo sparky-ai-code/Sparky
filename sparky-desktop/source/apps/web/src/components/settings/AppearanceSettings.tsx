@@ -7,8 +7,8 @@ import {
   DEFAULT_APPEARANCE,
   readAppearance,
 } from "../../appearance";
-import { useTheme } from "../../hooks/useTheme";
 import { randomUUID } from "../../lib/utils";
+import { useTheme } from "../../hooks/useTheme";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";

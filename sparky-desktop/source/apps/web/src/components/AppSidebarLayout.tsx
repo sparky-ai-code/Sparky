@@ -13,8 +13,11 @@ import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { ThreadNotificationCenter } from "./ThreadNotificationCenter";
 import ThreadSidebar from "./Sidebar";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+import { DocsSidebarEntry } from "./docs/DocsSidebarEntry";
 import { PluginsSidebarEntry } from "./plugins/PluginsSidebarEntry";
 import { PullRequestsSidebarEntry } from "./pullRequests/PullRequestsSidebarEntry";
+import { SpreadsheetSidebarEntry } from "./spreadsheet/SpreadsheetSidebarEntry";
+import { WhiteboardSidebarEntry } from "./whiteboard/WhiteboardSidebarEntry";
 import {
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
@@ -175,6 +178,9 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
       >
         <ThreadSidebar />
         {isFlash ? null : <PullRequestsSidebarEntry />}
+        <WhiteboardSidebarEntry />
+        <SpreadsheetSidebarEntry />
+        <DocsSidebarEntry />
         {isFlash ? null : <PluginsSidebarEntry />}
         <SidebarRail />
       </Sidebar>

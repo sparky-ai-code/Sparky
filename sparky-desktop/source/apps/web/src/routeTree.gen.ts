@@ -11,7 +11,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SchedulesRouteImport } from './routes/schedules'
+import { Route as DocsRouteImport } from './routes/docs'
 import { Route as PullRequestsRouteImport } from './routes/pull-requests'
+import { Route as WhiteboardsRouteImport } from './routes/whiteboards'
+import { Route as SpreadsheetsRouteImport } from './routes/spreadsheets'
 import { Route as PluginsRouteImport } from './routes/plugins'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ChatRouteImport } from './routes/_chat'
@@ -44,9 +47,24 @@ const SchedulesRoute = SchedulesRouteImport.update({
   path: '/schedules',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PullRequestsRoute = PullRequestsRouteImport.update({
   id: '/pull-requests',
   path: '/pull-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WhiteboardsRoute = WhiteboardsRouteImport.update({
+  id: '/whiteboards',
+  path: '/whiteboards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SpreadsheetsRoute = SpreadsheetsRouteImport.update({
+  id: '/spreadsheets',
+  path: '/spreadsheets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PluginsRoute = PluginsRouteImport.update({
@@ -160,7 +178,10 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof OnboardingRoute
   '/plugins': typeof PluginsRoute
   '/pull-requests': typeof PullRequestsRoute
+  '/whiteboards': typeof WhiteboardsRoute
+  '/spreadsheets': typeof SpreadsheetsRoute
   '/schedules': typeof SchedulesRoute
+  '/docs': typeof DocsRoute
   '/settings': typeof SettingsRouteWithChildren
   '/settings/analytics': typeof SettingsAnalyticsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -184,7 +205,10 @@ export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
   '/plugins': typeof PluginsRoute
   '/pull-requests': typeof PullRequestsRoute
+  '/whiteboards': typeof WhiteboardsRoute
+  '/spreadsheets': typeof SpreadsheetsRoute
   '/schedules': typeof SchedulesRoute
+  '/docs': typeof DocsRoute
   '/settings': typeof SettingsRouteWithChildren
   '/settings/analytics': typeof SettingsAnalyticsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -211,7 +235,10 @@ export interface FileRoutesById {
   '/onboarding': typeof OnboardingRoute
   '/plugins': typeof PluginsRoute
   '/pull-requests': typeof PullRequestsRoute
+  '/whiteboards': typeof WhiteboardsRoute
+  '/spreadsheets': typeof SpreadsheetsRoute
   '/schedules': typeof SchedulesRoute
+  '/docs': typeof DocsRoute
   '/settings': typeof SettingsRouteWithChildren
   '/settings/analytics': typeof SettingsAnalyticsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -239,7 +266,10 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/plugins'
     | '/pull-requests'
+    | '/whiteboards'
+    | '/spreadsheets'
     | '/schedules'
+    | '/docs'
     | '/settings'
     | '/settings/analytics'
     | '/settings/appearance'
@@ -263,7 +293,10 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/plugins'
     | '/pull-requests'
+    | '/whiteboards'
+    | '/spreadsheets'
     | '/schedules'
+    | '/docs'
     | '/settings'
     | '/settings/analytics'
     | '/settings/appearance'
@@ -289,7 +322,10 @@ export interface FileRouteTypes {
     | '/onboarding'
     | '/plugins'
     | '/pull-requests'
+    | '/whiteboards'
+    | '/spreadsheets'
     | '/schedules'
+    | '/docs'
     | '/settings'
     | '/settings/analytics'
     | '/settings/appearance'
@@ -316,7 +352,10 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRoute
   PluginsRoute: typeof PluginsRoute
   PullRequestsRoute: typeof PullRequestsRoute
+  WhiteboardsRoute: typeof WhiteboardsRoute
+  SpreadsheetsRoute: typeof SpreadsheetsRoute
   SchedulesRoute: typeof SchedulesRoute
+  DocsRoute: typeof DocsRoute
   SettingsRoute: typeof SettingsRouteWithChildren
 }
 
@@ -336,11 +375,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SchedulesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pull-requests': {
       id: '/pull-requests'
       path: '/pull-requests'
       fullPath: '/pull-requests'
       preLoaderRoute: typeof PullRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/whiteboards': {
+      id: '/whiteboards'
+      path: '/whiteboards'
+      fullPath: '/whiteboards'
+      preLoaderRoute: typeof WhiteboardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/spreadsheets': {
+      id: '/spreadsheets'
+      path: '/spreadsheets'
+      fullPath: '/spreadsheets'
+      preLoaderRoute: typeof SpreadsheetsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/plugins': {
@@ -552,7 +612,10 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRoute,
   PluginsRoute: PluginsRoute,
   PullRequestsRoute: PullRequestsRoute,
+  WhiteboardsRoute: WhiteboardsRoute,
+  SpreadsheetsRoute: SpreadsheetsRoute,
   SchedulesRoute: SchedulesRoute,
+  DocsRoute: DocsRoute,
   SettingsRoute: SettingsRouteWithChildren,
 }
 export const routeTree = rootRouteImport

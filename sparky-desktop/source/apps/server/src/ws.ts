@@ -1331,7 +1331,6 @@ const makeWsRpcLayer = (
                 );
               if (
                 Option.isNone(thread) ||
-                thread.value.deletedAt !== null ||
                 thread.value.archivedAt !== null
               ) {
                 return yield* Effect.fail(

@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer, Tool } from "effect/unstable/ai";
+import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { GitWorkflowService } from "../../../git/GitWorkflowService.ts";
 import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts";
@@ -40,7 +41,7 @@ import {
 type Invocation = McpInvocationContext.McpInvocationScope;
 class ThreadCollaborationError extends Data.TaggedError("ThreadCollaborationError")<{ readonly message: string }> {}
 const invalid = (message: string) => new ThreadCollaborationError({ message });
-type ThreadToolEffect = Effect.Effect<unknown, Error>;
+type ThreadToolEffect = Effect.Effect<unknown, Error, SqlClient.SqlClient>;
 
 const newCommandId = () => CommandId.make(randomUUID());
 const nowIso = () => new Date().toISOString();
@@ -143,6 +144,7 @@ const toolResponse = (result: unknown, isError: boolean): McpSchema.CallToolResu
 
 export const registerThreadTools = Effect.fn("McpThreadTools.register")(function* () {
   const server = yield* McpServer.McpServer;
+  const sql = yield* SqlClient.SqlClient;
   const projection = yield* ProjectionSnapshotQuery;
   const engine = yield* OrchestrationEngineService;
   const git = yield* GitWorkflowService;
@@ -736,6 +738,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
             McpInvocationContext.McpInvocationContext,
           );
           return invoke(payload, scope).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
             Effect.matchCauseEffect({
               onFailure: (cause) =>
                 Effect.succeed(toolResponse(failureMessage(cause), true)),

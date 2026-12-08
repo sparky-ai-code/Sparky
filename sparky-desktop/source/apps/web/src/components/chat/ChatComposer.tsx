@@ -65,6 +65,8 @@ import {
   removeInlineTerminalContextPlaceholder,
 } from "../../lib/terminalContext";
 import { useComposerPathSearch } from "../../lib/composerPathSearchState";
+import { useComposerClaudeSkills } from "../../state/queries";
+import { buildClaudeSkillComposerItems } from "./composerClaudeSkillItems";
 import { type ElementContextDraft } from "../../lib/elementContext";
 import { ComposerPendingElementContexts } from "./ComposerPendingElementContexts";
 import { ComposerPendingReviewComments } from "./ComposerPendingReviewComments";
@@ -911,6 +913,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     cwd: isPathTrigger && showWorkspaceFiles ? gitCwd : null,
     query: isPathTrigger && showWorkspaceFiles ? pathTriggerQuery : null,
   });
+  // Claude Code skills are only fetched while the `/` menu is open.
+  const claudeSkills = useComposerClaudeSkills({
+    environmentId,
+    cwd: gitCwd,
+    enabled: composerTriggerKind === "slash-command",
+  });
 
   const composerMenuItems = useMemo<ComposerCommandItem[]>(() => {
     if (!activeComposerTrigger) return [];
@@ -958,8 +966,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           description: command.description ?? command.input?.hint ?? "Run provider command",
         }),
       );
+      // Built-in and provider commands win name clashes, so their skill entries are dropped.
+      const claudeSkillItems = buildClaudeSkillComposerItems({
+        skills: claudeSkills,
+        reservedCommandNames: [
+          ...builtInSlashCommandItems.map((item) => item.command),
+          ...providerSlashCommandItems.map((item) => item.command.name),
+        ],
+      });
       const query = activeComposerTrigger.query.trim().toLowerCase();
-      const slashCommandItems = [...builtInSlashCommandItems, ...providerSlashCommandItems];
+      const slashCommandItems = [
+        ...builtInSlashCommandItems,
+        ...providerSlashCommandItems,
+        ...claudeSkillItems,
+      ];
       if (!query) return slashCommandItems;
       return searchSlashCommandItems(slashCommandItems, query);
     }
@@ -980,7 +1000,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }));
     }
     return [];
-  }, [activeComposerTrigger, selectedProvider, selectedProviderStatus, workspaceEntries.entries]);
+  }, [
+    activeComposerTrigger,
+    claudeSkills,
+    selectedProvider,
+    selectedProviderStatus,
+    workspaceEntries.entries,
+  ]);
 
   const liveComposerTrigger = detectComposerTrigger(
     prompt,
@@ -1524,8 +1550,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-      if (item.type === "provider-slash-command") {
-        const replacement = `/${item.command.name} `;
+      if (item.type === "provider-slash-command" || item.type === "claude-skill") {
+        // Inserted like a typed command; the user sends it with the normal send action.
+        const replacement = `/${item.type === "claude-skill" ? item.skill.name : item.command.name} `;
         const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
           snapshot.value,
           trigger.rangeEnd,

@@ -20,6 +20,7 @@ import { sanitizeThreadTitle } from "../../textGeneration/TextGenerationUtils.ts
 import { ProviderDriverError } from "../Errors.ts";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import { defaultProviderContinuationIdentity, type ProviderDriver } from "../ProviderDriver.ts";
+import { installSparkyClaudeSkill } from "./sparkyClaudeSkill.ts";
 import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment.ts";
 import {
   CLAUDE_CODE_DEFAULT_MODEL,
@@ -207,6 +208,12 @@ export const ClaudeCodeDriver: ProviderDriver<typeof configSchema.Type, ServerCo
           detail: "Configure the built-in Claude Code instance in Models settings.",
         });
       }
+      // Install the /Sparky skill for Claude Code when this provider is set up.
+      yield* Effect.sync(() => installSparkyClaudeSkill(homedir())).pipe(
+        Effect.tap((installed) =>
+          installed ? Effect.void : Effect.logWarning("Could not install the Sparky skill for Claude Code."),
+        ),
+      );
       const server = yield* ServerConfig;
       const launchArgs = yield* Effect.try({
         try: () => parseClaudeLaunchArgs(input.config.launchArgs),
@@ -322,7 +329,17 @@ export const ClaudeCodeDriver: ProviderDriver<typeof configSchema.Type, ServerCo
         attachmentsDir: server.attachmentsDir,
         privateWorkspaceDir: resolve(server.stateDir, "claude-code-chats"),
         launchArgs,
-      });
+      }).pipe(
+        Effect.mapError(
+          (error) =>
+            new ProviderDriverError({
+              driver: CLAUDE_CODE_DRIVER,
+              instanceId: input.instanceId,
+              detail: error.detail,
+              cause: error,
+            }),
+        ),
+      );
       return {
         instanceId: input.instanceId,
         driverKind: CLAUDE_CODE_DRIVER,

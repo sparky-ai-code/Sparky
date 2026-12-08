@@ -2539,8 +2539,6 @@ export function resolveWorkEntryToolIconName(
       return "folder-git";
     case "getpullrequestcomments":
       return "messages-square";
-    case "review_pull_request":
-      return "git-pull-request";
     case "html_render":
       return "eye";
     case "write":

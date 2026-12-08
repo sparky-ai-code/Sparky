@@ -1672,11 +1672,11 @@ const makeWsRpcLayer = (
               return yield* Effect.forEach(
                 configs,
                 (config) =>
-                  listExternalMcpTools(config).pipe(
-                    Effect.mapError(
-                      () =>
-                        new McpServerUnavailableError({ message: "MCP server is unavailable." }),
-                    ),
+                  Effect.tryPromise({
+                    try: () => listExternalMcpTools(config),
+                    catch: () =>
+                      new McpServerUnavailableError({ message: "MCP server is unavailable." }),
+                  }).pipe(
                     Effect.flatMap((tools) =>
                       Clock.currentTimeMillis.pipe(
                         Effect.map((checkedAt) => ({

@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Test fixtures use real files and processes.
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

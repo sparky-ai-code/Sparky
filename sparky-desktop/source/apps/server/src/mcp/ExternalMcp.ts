@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off - Stdio MCP servers are local child processes and HTTP MCP is a Node boundary.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, extname, isAbsolute, join } from "node:path";

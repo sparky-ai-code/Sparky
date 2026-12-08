@@ -46,9 +46,7 @@ describe("preview IPC methods", () => {
       temporarySessionInitCount += 1;
       return null as never;
     });
-    const getBrowserPartition = vi.fn(() =>
-      Effect.succeed("persist:t3code-preview-default"),
-    );
+    const getBrowserPartition = vi.fn(() => Effect.succeed("persist:t3code-preview-default"));
 
     return Effect.gen(function* () {
       const first = yield* PreviewIpc.getPreviewConfig.handler({
@@ -73,6 +71,7 @@ describe("preview IPC methods", () => {
           getTemporaryBrowserSession,
           getTemporaryBrowserPartition: Effect.succeed("t3code-preview-temporary"),
           getBrowserPartition,
+          isBrowserPartition: (partition) => partition.startsWith("persist:t3code-preview-"),
         }),
       ),
     );

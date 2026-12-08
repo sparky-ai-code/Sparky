@@ -19,7 +19,6 @@ const clientSettings: ClientSettings = {
   profileName: "Your profile",
   profileImage: "",
   autoOpenPlanSidebar: false,
-  focusMode: false,
   persistentBrowserProfileEnabled: true,
   confirmThreadArchive: true,
   confirmThreadDelete: false,

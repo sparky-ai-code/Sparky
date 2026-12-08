@@ -583,7 +583,10 @@ export function deriveMessagesTimelineRows(input: {
     input.latestTurn ?? null,
     input.runningTurnId ?? null,
   );
-  const completedAssistantTail = hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
+  // While the provider still reports a running turn, a finished assistant
+  // paragraph is only commentary before the next tool call, not the end of the turn.
+  const completedAssistantTail =
+    !input.runningTurnId && hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
   const effectiveUnsettledTurnId = completedAssistantTail ? null : unsettledTurnId;
   const hasVisibleStreamingAssistant =
     effectiveUnsettledTurnId !== null &&

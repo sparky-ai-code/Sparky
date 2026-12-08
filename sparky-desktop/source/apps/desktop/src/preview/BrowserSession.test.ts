@@ -72,9 +72,9 @@ describe("BrowserSession", () => {
       assert.strictEqual(partition, "persist:t3code-preview-a4d26868017c0ccffe2e");
       assert.strictEqual(yield* browserSessions.getPartition(), partition);
       assert.deepEqual(fromPartition.mock.calls, [[partition]]);
-      assert.strictEqual(sessions.get(partition), browserSession);
-      assert.strictEqual(browserSession.clearStorageData.mock.calls.length, 0);
-      assert.strictEqual(browserSession.clearCache.mock.calls.length, 0);
+      assert.strictEqual(sessions.get(partition) as unknown, browserSession);
+      assert.strictEqual(vi.mocked(browserSession.clearStorageData).mock.calls.length, 0);
+      assert.strictEqual(vi.mocked(browserSession.clearCache).mock.calls.length, 0);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -91,7 +91,7 @@ describe("BrowserSession", () => {
       assert.notStrictEqual(persistent, temporary);
       assert.strictEqual(yield* browserSessions.getTemporarySession, temporary);
       assert.strictEqual(fromPartition.mock.calls.length, 2);
-      assert.strictEqual(temporary.clearStorageData.mock.calls.length, 0);
+      assert.strictEqual(vi.mocked(temporary.clearStorageData).mock.calls.length, 0);
       assert.isFalse(browserSessions.isPartition("temporary-unrelated"));
     }).pipe(Effect.provide(layer)),
   );

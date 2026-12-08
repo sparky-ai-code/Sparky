@@ -10,7 +10,6 @@ import {
   RequestPluginAuthorizationTool,
 } from "../../mcp/toolkits/plugins/tools.ts";
 import { PreviewOpenTool, PreviewStatusTool } from "../../mcp/toolkits/preview/tools.ts";
-import { ReviewPullRequestTool } from "../../mcp/toolkits/pullRequestReview/tools.ts";
 import {
   CreateThreadTool,
   ListThreadsTool,
@@ -124,14 +123,13 @@ export function buildClaudeSparkyInstructions(options: { readonly mcp: boolean }
     `- Threads: ${toolList(ThreadTools)}`,
     `- Integrations: ${toolList([RequestPluginAuthorizationTool, PluginCallTool])}`,
     `- MCP servers configured in Sparky settings: ${toolList(Object.values(ExternalMcpToolkit.tools))}`,
-    `- Pull request review: ${toolList([ReviewPullRequestTool])}`,
     `- Visual replies: ${toolList([HtmlRenderTool])}`,
     `- Shared browser: ${toolList([PreviewStatusTool, PreviewOpenTool])}, plus the other preview_* tools`,
     `- Computer use: ${toolList([ComputerUseListTools, ComputerUseCallTool])}`,
     "When to use them:",
     `- To start a new Sparky thread or hand work to another agent, call ${CreateThreadTool.name} with a title and an initialMessage; without initialMessage the thread stays idle. Omit projectId to use this thread's project. Call ${ListThreadsTool.name} first for other projects or environments, and ${ThreadModelsTool.name} before choosing a model; otherwise the new thread uses this thread's model. The new thread gets this thread's access mode, and plan-mode threads cannot create or message threads.`,
     `- To follow up with another thread, call ${MessageThreadTool.name} (or ${SteerThreadTool.name} while it is running). Read its progress with ${ReadThreadTool.name}. The other agent runs independently, so do not wait in a loop. Never message your own thread.`,
-    `- Use ${ReviewPullRequestTool.name} only when the user explicitly asks for a review of a specific pull request, and ${RequestPluginAuthorizationTool.name} only when the user asks to use an integration that is not connected.`,
+    `- Use ${RequestPluginAuthorizationTool.name} only when the user asks to use an integration that is not connected.`,
     "- Use the shared browser only for explicit browser requests or UI checks; use your normal web tools for research.",
   ].join("\n");
 }

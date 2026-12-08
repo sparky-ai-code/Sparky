@@ -47,7 +47,9 @@ async function speak(text: string): Promise<ArrayBuffer> {
   }
 
   const chunks = utterances.map(
-    ({ ids, stress }, seed) => voca.synthesize(ids, stress, { voice: READ_ALOUD_VOICE, seed }).audio,
+    // tiny-voca.js is untyped JS (allowJs infers `voice: number` from its default); it accepts voice names at runtime.
+    ({ ids, stress }, seed) =>
+      voca.synthesize(ids, stress, { voice: READ_ALOUD_VOICE as unknown as number, seed }).audio,
   );
   const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const whole = new Float32Array(total);

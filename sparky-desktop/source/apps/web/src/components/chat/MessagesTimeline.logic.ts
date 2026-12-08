@@ -28,10 +28,10 @@ export function parseAgentThreadAttribution(text: string): AgentThreadAttributio
     );
   if (!match) return null;
   try {
-    const threadId = JSON.parse(match[3]) as unknown;
-    const environmentId = JSON.parse(match[4]) as unknown;
+    const threadId = JSON.parse(match[3] ?? "") as unknown;
+    const environmentId = JSON.parse(match[4] ?? "") as unknown;
     if (typeof threadId !== "string" || typeof environmentId !== "string") return null;
-    return { threadId, environmentId, message: match[5] };
+    return { threadId, environmentId, message: match[5] ?? "" };
   } catch {
     return null;
   }
@@ -569,7 +569,10 @@ export function deriveMessagesTimelineRows(input: {
     input.latestTurn ?? null,
     input.runningTurnId ?? null,
   );
-  const completedAssistantTail = hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
+  // While the provider still reports a running turn, a finished assistant
+  // paragraph is only commentary before the next tool call, not the end of the turn.
+  const completedAssistantTail =
+    !input.runningTurnId && hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
   const effectiveUnsettledTurnId = completedAssistantTail ? null : unsettledTurnId;
   const hasVisibleStreamingAssistant =
     effectiveUnsettledTurnId !== null &&

@@ -55,6 +55,12 @@ export function createProjectEnvironmentAtoms<R, E>(
       JSON.stringify([environmentId, input.projectId]),
   };
   return {
+    listSkills: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:projects:list-skills",
+      tag: WS_METHODS.projectsListSkills,
+      staleTimeMs: 15_000,
+      idleTtlMs: 5 * 60_000,
+    }),
     searchEntries: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:projects:search-entries",
       tag: WS_METHODS.projectsSearchEntries,

@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   EventId,
@@ -29,11 +29,13 @@ import { isSilentSparkyTool } from "../sparkySilentTools.ts";
 import { currentAuthSessionId } from "../ProviderExecutionContext.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
 import {
-  CLAUDE_SPARKY_PLUGIN_FILES,
+  CLAUDE_SPARKY_SKILL_PATH,
+  buildClaudeSparkyPluginFiles,
   claudeProviderMessageText,
   claudeSparkyArgs,
   sparkyToolNameOf,
   splitClaudeAppendSystemPrompt,
+  syncSparkyCommanderMemory,
 } from "./claudeCodeSparky.ts";
 import {
   asClaudeJson,
@@ -202,11 +204,34 @@ function requestError(method: string, detail: string) {
   return new ProviderAdapterRequestError({ provider: CLAUDE_CODE_DRIVER, method, detail });
 }
 
+/**
+ * Writes Sparky's Claude Code plugin into `dir`. The installed skill is compared
+ * with the freshly rendered one, so a new Sparky version (different version
+ * hash) or a different userdata folder rewrites the whole plugin on the next
+ * start. An identical installed copy is left alone.
+ */
+async function installSparkyPlugin(
+  dir: string,
+  files: Readonly<Record<string, string>>,
+): Promise<void> {
+  const installedSkill = await readFile(resolve(dir, CLAUDE_SPARKY_SKILL_PATH), "utf8").catch(
+    () => undefined,
+  );
+  if (installedSkill === files[CLAUDE_SPARKY_SKILL_PATH]) return;
+  for (const [relativePath, content] of Object.entries(files)) {
+    const filePath = resolve(dir, relativePath);
+    await mkdir(resolve(filePath, ".."), { recursive: true });
+    await writeFile(filePath, content, "utf8");
+  }
+}
+
 export const makeClaudeCodeAdapter = (
   options: ClaudeExecutable & {
     readonly instanceId: ProviderInstanceId;
     readonly attachmentsDir: string;
     readonly privateWorkspaceDir: string;
+    /** Sparky userdata folder; the Commander memory path in the skill is resolved from it. */
+    readonly userDataDir?: string | undefined;
     readonly launchArgs?: ReadonlyArray<string>;
     /** Replaces `child_process.spawn`. Tests inject a fake process. */
     readonly spawnProcess?: ClaudeSpawn;
@@ -214,13 +239,15 @@ export const makeClaudeCodeAdapter = (
 ) =>
   Effect.gen(function* () {
     const sparkyPluginDir = resolve(options.privateWorkspaceDir, "sparky-plugin");
+    const sparkyPluginFiles = buildClaudeSparkyPluginFiles({
+      userDataDir: options.userDataDir,
+    });
     yield* Effect.tryPromise({
       try: async () => {
-        for (const [relativePath, content] of Object.entries(CLAUDE_SPARKY_PLUGIN_FILES)) {
-          const filePath = resolve(sparkyPluginDir, relativePath);
-          await mkdir(resolve(filePath, ".."), { recursive: true });
-          await writeFile(filePath, content, "utf8");
-        }
+        await installSparkyPlugin(sparkyPluginDir, sparkyPluginFiles);
+        // Runs on every start, so it covers both a fresh install and an update.
+        // It only creates missing Commander memory files.
+        if (options.userDataDir) await syncSparkyCommanderMemory(options.userDataDir);
       },
       catch: (error) => requestError("installSparkySkill", String(error)),
     });

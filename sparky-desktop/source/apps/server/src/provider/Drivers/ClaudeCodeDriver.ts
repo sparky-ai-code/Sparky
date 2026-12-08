@@ -328,6 +328,7 @@ export const ClaudeCodeDriver: ProviderDriver<typeof configSchema.Type, ServerCo
         instanceId: input.instanceId,
         attachmentsDir: server.attachmentsDir,
         privateWorkspaceDir: resolve(server.stateDir, "claude-code-chats"),
+        userDataDir: server.stateDir,
         launchArgs,
       }).pipe(
         Effect.mapError(

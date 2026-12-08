@@ -1,5 +1,5 @@
 import { it as effectIt } from "@effect/vitest";
-import { EnvironmentId } from "@sparky/contracts";
+import { DesktopPreviewWebviewConfigSchema, EnvironmentId } from "@sparky/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -48,13 +48,16 @@ describe("preview IPC methods", () => {
     });
     const getBrowserPartition = vi.fn(() => Effect.succeed("persist:t3code-preview-default"));
 
+    // The IPC handler is the wire-level method, so its result is decoded back into
+    // the typed contract before the assertions read its fields.
+    const decodeConfig = Schema.decodeUnknownEffect(DesktopPreviewWebviewConfigSchema);
     return Effect.gen(function* () {
-      const first = yield* PreviewIpc.getPreviewConfig.handler({
-        environmentId: EnvironmentId.make("environment-a"),
-      });
-      const second = yield* PreviewIpc.getPreviewConfig.handler({
-        environmentId: EnvironmentId.make("environment-b"),
-      });
+      const first = yield* PreviewIpc.getPreviewConfig
+        .handler({ environmentId: EnvironmentId.make("environment-a") })
+        .pipe(Effect.flatMap(decodeConfig));
+      const second = yield* PreviewIpc.getPreviewConfig
+        .handler({ environmentId: EnvironmentId.make("environment-b") })
+        .pipe(Effect.flatMap(decodeConfig));
 
       expect(first.partition).toBe(second.partition);
       expect(first.temporaryPartition).toBe(second.temporaryPartition);

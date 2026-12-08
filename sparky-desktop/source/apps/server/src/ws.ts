@@ -63,7 +63,12 @@ import {
   WsRpcGroup,
 } from "@sparky/contracts";
 import { clamp } from "effect/Number";
-import { HttpRouter, HttpServerRequest, HttpServerRespondable } from "effect/unstable/http";
+import {
+  HttpClient,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerRespondable,
+} from "effect/unstable/http";
 import { RpcSerialization, RpcServer } from "effect/unstable/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
@@ -501,6 +506,7 @@ const makeWsRpcLayer = (
       const config = yield* ServerConfig.ServerConfig;
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const httpClient = yield* HttpClient.HttpClient;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -1666,11 +1672,11 @@ const makeWsRpcLayer = (
               return yield* Effect.forEach(
                 configs,
                 (config) =>
-                  Effect.tryPromise({
-                    try: () => listExternalMcpTools(config),
-                    catch: () =>
-                      new McpServerUnavailableError({ message: "MCP server is unavailable." }),
-                  }).pipe(
+                  listExternalMcpTools(config).pipe(
+                    Effect.mapError(
+                      () =>
+                        new McpServerUnavailableError({ message: "MCP server is unavailable." }),
+                    ),
                     Effect.flatMap((tools) =>
                       Clock.currentTimeMillis.pipe(
                         Effect.map((checkedAt) => ({
@@ -1693,7 +1699,7 @@ const makeWsRpcLayer = (
                     ),
                   ),
                 { concurrency: 4 },
-              );
+              ).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
             }),
             { "rpc.aggregate": "server" },
           ),

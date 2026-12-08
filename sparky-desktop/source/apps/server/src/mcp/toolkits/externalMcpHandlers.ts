@@ -1,6 +1,7 @@
 import * as Crypto from "effect/Crypto";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import { HttpClient } from "effect/unstable/http";
 
 import * as ServerSettings from "../../serverSettings.ts";
 import type { McpServerConfig } from "@sparky/contracts";
@@ -25,6 +26,7 @@ export const ExternalMcpToolkitHandlersLive = ExternalMcpToolkit.toLayer(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     const crypto = yield* Crypto.Crypto;
+    const httpClient = yield* HttpClient.HttpClient;
 
     return {
       sparky_mcp_setup_server: (input) =>
@@ -61,10 +63,10 @@ export const ExternalMcpToolkitHandlersLive = ExternalMcpToolkit.toLayer(
             authorizationTokenRedacted: false,
             enabled: true,
           };
-          const tools = yield* Effect.tryPromise({
-            try: () => listExternalMcpTools(server),
-            catch: fixedCallError("MCP connection failed."),
-          }).pipe(Effect.catch((error) => Effect.succeed({ error: error.message })));
+          const tools = yield* listExternalMcpTools(server).pipe(
+            Effect.mapError(fixedCallError("MCP connection failed.")),
+            Effect.catch((error) => Effect.succeed({ error: error.message })),
+          );
           if (!Array.isArray(tools)) return tools;
           yield* settings.updateSettings({ mcpServers: [...current.mcpServers, server] });
           return {
@@ -77,7 +79,7 @@ export const ExternalMcpToolkitHandlersLive = ExternalMcpToolkit.toLayer(
                 : "(unnamed tool)",
             ),
           };
-        }).pipe(Effect.orDie),
+        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.orDie),
       sparky_mcp_list_tools: (input) =>
         Effect.gen(function* () {
           const configured = (yield* settings.getSettings).mcpServers.filter(
@@ -89,10 +91,8 @@ export const ExternalMcpToolkitHandlersLive = ExternalMcpToolkit.toLayer(
           return yield* Effect.forEach(
             selected,
             (server) =>
-              Effect.tryPromise({
-                try: () => listExternalMcpTools(server),
-                catch: causeCallError,
-              }).pipe(
+              listExternalMcpTools(server).pipe(
+                Effect.mapError(causeCallError),
                 Effect.map((tools) => ({ serverName: server.name, tools })),
                 Effect.catch((error) =>
                   Effect.succeed({
@@ -103,7 +103,7 @@ export const ExternalMcpToolkitHandlersLive = ExternalMcpToolkit.toLayer(
               ),
             { concurrency: 4 },
           );
-        }).pipe(Effect.orDie),
+        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.orDie),
       sparky_mcp_call_tool: (input) =>
         Effect.gen(function* () {
           const server = (yield* settings.getSettings).mcpServers.find(
@@ -111,11 +111,11 @@ export const ExternalMcpToolkitHandlersLive = ExternalMcpToolkit.toLayer(
           );
           if (!server)
             return { error: `MCP server '${input.serverName}' is not configured or enabled.` };
-          return yield* Effect.tryPromise({
-            try: () => callExternalMcpTool(server, input.toolName, input.arguments),
-            catch: causeCallError,
-          }).pipe(Effect.catch((error) => Effect.succeed({ error: error.message })));
-        }).pipe(Effect.orDie),
+          return yield* callExternalMcpTool(server, input.toolName, input.arguments).pipe(
+            Effect.mapError(causeCallError),
+            Effect.catch((error) => Effect.succeed({ error: error.message })),
+          );
+        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient), Effect.orDie),
     };
   }),
 );

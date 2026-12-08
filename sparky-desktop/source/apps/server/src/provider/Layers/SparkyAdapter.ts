@@ -2147,12 +2147,23 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               detail: "Sparky approval process is no longer available.",
             });
           }
+          const approvalLine = yield* Schema.encodeUnknownEffect(Schema.UnknownFromJsonString)({
+            type: "approval.respond",
+            requestId: String(requestId),
+            decision,
+          }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "respondToRequest",
+                  detail: `Unable to deliver Sparky approval response: ${String(cause)}`,
+                }),
+            ),
+          );
           yield* Effect.try({
             try: () => {
-              child.stdin.write(
-                `${Schema.encodeUnknownSync(Schema.UnknownFromJsonString)({ type: "approval.respond", requestId: String(requestId), decision })}\n`,
-                "utf8",
-              );
+              child.stdin.write(`${approvalLine}\n`, "utf8");
             },
             catch: (cause) =>
               new ProviderAdapterRequestError({

@@ -18,6 +18,7 @@ import {
   updatePreviewServerSnapshot,
   useThreadPreviewState,
 } from "~/previewStateStore";
+import { recordRecentSite, setRecentSiteTitle } from "~/browser/browserRecents";
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useEnvironment, useEnvironmentHttpBaseUrl } from "~/state/environments";
 import { previewEnvironment } from "~/state/preview";
@@ -120,6 +121,7 @@ export function PreviewView({ threadRef, tabId: requestedTabId, configuredUrls, 
         // resolved URL back to the server so other clients stay in sync.
         await previewBridge.navigate(tabId, resolvedUrl);
         rememberPreviewUrl(threadRef, resolvedUrl);
+        recordRecentSite(resolvedUrl);
       } else {
         await openPreviewSession({
           openPreview: open,
@@ -546,6 +548,12 @@ export function PreviewView({ threadRef, tabId: requestedTabId, configuredUrls, 
     };
   }, [tabId]);
 
+  // Keep the Recents title in sync with the page title the browser reports.
+  const navTitle = navStatus._tag === "Idle" ? "" : navStatus.title;
+  useEffect(() => {
+    if (url) setRecentSiteTitle(url, navTitle);
+  }, [url, navTitle]);
+
   // Subscribe only while visible; `toggle-panel` is owned by ChatView's
   // URL-aware handler regardless of whether the panel is currently mounted.
   useEffect(() => {
@@ -568,6 +576,7 @@ export function PreviewView({ threadRef, tabId: requestedTabId, configuredUrls, 
           handleResetZoom();
           return;
         case "toggle-panel":
+        case "open-panel":
           return;
       }
     });

@@ -3497,8 +3497,10 @@ function ChatViewContent(props: ChatViewProps) {
     () =>
       subscribePreviewAction((action) => {
         if (action === "toggle-panel") togglePreviewPanel();
+        // Opens the browser without closing it when it is already showing.
+        if (action === "open-panel" && !previewPanelOpen) togglePreviewPanel();
       }),
-    [togglePreviewPanel],
+    [previewPanelOpen, togglePreviewPanel],
   );
   const persistThreadSettingsForNextTurn = useCallback(
     async (input: {

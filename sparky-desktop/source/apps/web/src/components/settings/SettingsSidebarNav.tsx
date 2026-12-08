@@ -17,6 +17,7 @@ import {
 import { useCanGoBack, useNavigate } from "@tanstack/react-router";
 
 import { isElectron } from "../../env";
+import { isFlashDroppedSettingsPath } from "../../flash";
 import { useClientSettings } from "../../hooks/useSettings";
 import { translate } from "../../language";
 import { McpIcon } from "./McpIcon";
@@ -99,6 +100,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const filteredItems = SETTINGS_NAV_ITEMS.filter(
     (item) =>
       (isElectron || item.to !== "/settings/computer-use") &&
+      !isFlashDroppedSettingsPath(item.to) &&
       matchesSettingsNavSearch(item.label, search, language),
   );
   const handleSectionClick = useCallback(

@@ -39,12 +39,13 @@ import {
   clampCollapsedComposerCursor,
   type ComposerTrigger,
   collapseExpandedComposerCursor,
-  detectComposerTrigger,
+  detectComposerTrigger as detectComposerTriggerBase,
   expandCollapsedComposerCursor,
   replaceTextRange,
   shouldOpenComposerMenu,
   shouldSubmitComposerOnEnter,
 } from "../../composer-logic";
+import { isFlash } from "../../flash";
 import { deriveComposerSendState, readFileAsDataUrl } from "../ChatView.logic";
 import {
   dataTransferHasComposerMention,
@@ -144,6 +145,13 @@ import { formatProviderSkillDisplayName } from "../../providerSkillPresentation"
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
+
+// Flash has no skills menu, so a "$" token never opens the composer menu there.
+function detectComposerTrigger(text: string, cursor: number): ComposerTrigger | null {
+  const trigger = detectComposerTriggerBase(text, cursor);
+  if (isFlash && trigger?.kind === "skill") return null;
+  return trigger;
+}
 
 const IMAGE_SIZE_LIMIT_LABEL = `${Math.round(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES / (1024 * 1024))}MB`;
 

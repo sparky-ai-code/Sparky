@@ -79,6 +79,11 @@ export class ServerConfig extends Context.Service<
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
+    /**
+     * Sparky Flash: the lighter build (see FLASH.md). Set by `SPARKY_FLASH=1`
+     * or `--flash`. When true the server skips the features Flash drops.
+     */
+    readonly flash: boolean;
   }
 >()("t3/config/ServerConfig") {
   /** @deprecated Import and use `layerTest` from this module. */
@@ -182,6 +187,7 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
     logWebSocketEvents: false,
     tailscaleServeEnabled: false,
     tailscaleServePort: 443,
+    flash: false,
     port: 0,
     host: undefined,
     desktopBootstrapToken: undefined,

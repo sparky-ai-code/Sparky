@@ -401,7 +401,9 @@ export const makeServerLayer = Layer.unwrap(
         () => clearPersistedServerRuntimeState(config.serverRuntimeStatePath),
       ),
     );
-    const tailscaleServeLayer = config.tailscaleServeEnabled
+    // Sparky Flash does not expose the backend over Tailscale Serve.
+    const tailscaleServeLayer =
+      config.tailscaleServeEnabled && !config.flash
       ? Layer.effectDiscard(
           Effect.acquireRelease(
             Effect.gen(function* () {

@@ -3,7 +3,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
@@ -11,9 +10,6 @@ import { McpSchema, McpServer, Tool } from "effect/unstable/ai";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 
 import packageJson from "../../package.json" with { type: "json" };
-import * as ProcessRunner from "../processRunner.ts";
-import * as GitWorkflowService from "../git/GitWorkflowService.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
@@ -25,8 +21,6 @@ import { UiCustomizationToolkitHandlersLive } from "./toolkits/uiCustomizationHa
 import { UiCustomizationToolkit } from "./toolkits/uiCustomizationTools.ts";
 import { PluginToolkitHandlersLive } from "./toolkits/plugins/handlers.ts";
 import { PluginToolkit } from "./toolkits/plugins/tools.ts";
-import { reviewPullRequest } from "./toolkits/pullRequestReview/handlers.ts";
-import { ReviewPullRequestTool } from "./toolkits/pullRequestReview/tools.ts";
 import {
   PreviewSnapshotToolkitHandlersLive,
   PreviewStandardToolkitHandlersLive,
@@ -228,78 +222,6 @@ export const PluginToolkitRegistrationLive = McpServer.toolkit(PluginToolkit).pi
   Layer.provide(PluginToolkitHandlersLive),
 );
 
-const registerPullRequestReview = Effect.fn("McpHttpServer.registerPullRequestReview")(
-  function* () {
-    const server = yield* McpServer.McpServer;
-    const processRunner = yield* ProcessRunner.ProcessRunner;
-    const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
-    const serverSettings = yield* ServerSettings.ServerSettingsService;
-    const tool = ReviewPullRequestTool;
-    yield* server.addTool({
-      tool: new McpSchema.Tool({
-        name: tool.name,
-        description: Tool.getDescription(tool),
-        inputSchema: Tool.getJsonSchema(tool),
-        annotations: {
-          ...Context.getOption(tool.annotations, Tool.Title).pipe(
-            Option.map((title) => ({ title })),
-            Option.getOrUndefined,
-          ),
-          readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
-          destructiveHint: Context.get(tool.annotations, Tool.Destructive),
-          idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
-          openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
-        },
-      }),
-      annotations: tool.annotations,
-      handle: (payload) =>
-        Effect.withFiber((fiber) => {
-          const invocation = Context.getUnsafe(
-            fiber.context,
-            McpInvocationContext.McpInvocationContext,
-          );
-          return Effect.gen(function* () {
-            const input = yield* Schema.decodeUnknownEffect(tool.parametersSchema)(payload);
-            const result = yield* reviewPullRequest(
-              processRunner,
-              gitWorkflow,
-              serverSettings,
-              invocation,
-              input,
-            );
-            const text = yield* Schema.encodeUnknownEffect(Schema.UnknownFromJsonString)(result);
-            return new McpSchema.CallToolResult({
-              isError: typeof result.error === "string",
-              structuredContent: result,
-              content: [{ type: "text", text }],
-            });
-          }).pipe(
-            Effect.catch((cause) =>
-              Effect.succeed(
-                new McpSchema.CallToolResult({
-                  isError: true,
-                  structuredContent: {
-                    error: cause instanceof Error ? cause.message : String(cause),
-                  },
-                  content: [
-                    {
-                      type: "text",
-                      text: cause instanceof Error ? cause.message : String(cause),
-                    },
-                  ],
-                }),
-              ),
-            ),
-          );
-        }),
-    });
-  },
-);
-
-export const PullRequestReviewToolkitRegistrationLive = Layer.effectDiscard(
-  registerPullRequestReview(),
-);
-
 const ExternalMcpToolkitRegistrationLive = McpServer.toolkit(ExternalMcpToolkit).pipe(
   Layer.provide(ExternalMcpToolkitHandlersLive),
 );
@@ -326,7 +248,6 @@ const ToolkitRegistrationLive = Layer.mergeAll(
   UiCustomizationToolkitRegistrationLive,
   ComputerUseToolkitRegistrationLive,
   PluginToolkitRegistrationLive,
-  PullRequestReviewToolkitRegistrationLive,
 );
 
 const McpTransportLive = McpServer.layerHttp({

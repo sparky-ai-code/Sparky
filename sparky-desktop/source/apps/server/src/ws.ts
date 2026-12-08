@@ -90,6 +90,7 @@ import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
+import { listWorkspaceClaudeSkills } from "./workspace/ClaudeSkills.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
@@ -384,6 +385,7 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.projectsListEntries, AuthOrchestrationReadScope],
   [WS_METHODS.projectsReadFile, AuthOrchestrationReadScope],
   [WS_METHODS.projectsSearchEntries, AuthOrchestrationReadScope],
+  [WS_METHODS.projectsListSkills, AuthOrchestrationReadScope],
   [WS_METHODS.projectsWriteFile, AuthOrchestrationOperateScope],
   [WS_METHODS.shellOpenInEditor, AuthOrchestrationOperateScope],
   [WS_METHODS.filesystemBrowse, AuthOrchestrationReadScope],
@@ -495,6 +497,7 @@ const makeWsRpcLayer = (
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+      const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       const projectSetupScriptRunner = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
       const repositoryIdentityResolver =
@@ -908,11 +911,15 @@ const makeWsRpcLayer = (
           return output;
         });
 
-      const coalesceShellLiveStream = <E, R>(
-        stream: Stream.Stream<ShellLiveInput, E, R>,
-      ): Stream.Stream<OrchestrationShellStreamItem, E, R> =>
-        stream.pipe(
-          Stream.groupedWithin(SHELL_COALESCE_MAX_CHUNK, SHELL_COALESCE_WINDOW),
+      // Live shell input is drained with Queue.takeAll: it blocks only until one
+      // input is queued, then takes everything already queued. There is no timer,
+      // so a turn-completion event is never held back waiting for a coalescing
+      // window to fill. Bursts still collapse when they pile up faster than they
+      // are processed.
+      const coalesceShellLiveQueue = (
+        queue: Queue.Dequeue<ShellLiveInput>,
+      ): Stream.Stream<OrchestrationShellStreamItem> =>
+        Stream.fromEffectRepeat(Queue.takeAll(queue)).pipe(
           Stream.mapEffect(coalesceShellLiveInputs),
           Stream.flatMap((items) => Stream.fromIterable(items)),
         );
@@ -1370,7 +1377,7 @@ const makeWsRpcLayer = (
                 ),
                 { startImmediately: true },
               );
-              const bufferedLiveStream = coalesceShellLiveStream(Stream.fromQueue(liveBuffer));
+              const bufferedLiveStream = coalesceShellLiveQueue(liveBuffer);
 
               const loadSnapshot = projectionSnapshotQuery.getShellSnapshot().pipe(
                 Effect.tapError((cause) =>
@@ -1479,20 +1486,29 @@ const makeWsRpcLayer = (
                 event.aggregateId === input.threadId &&
                 isThreadDetailEvent(event);
 
-              const liveStream = coalesceThreadDetailStream(
-                orchestrationEngine.streamDomainEvents.pipe(Stream.filter(isThisThreadDetailEvent)),
-              ).pipe(
-                Stream.map((event) => ({
-                  kind: "event" as const,
-                  event,
-                })),
-              );
-
               // Attach live delivery before reading either replay or snapshot state.
               // Otherwise an event published while the snapshot is loading is lost.
+              // Live events are drained with Queue.takeAll (no timer), so a
+              // turn-completion event is never held back by a coalescing window.
+              // Adjacent assistant deltas that are already queued still merge.
               const liveBuffer = yield* Queue.unbounded<OrchestrationThreadStreamItem>();
+              const rawLiveEvents = yield* Queue.unbounded<OrchestrationEvent>();
               yield* Effect.forkScoped(
-                liveStream.pipe(Stream.runForEach((item) => Queue.offer(liveBuffer, item))),
+                orchestrationEngine.streamDomainEvents.pipe(
+                  Stream.filter(isThisThreadDetailEvent),
+                  Stream.runForEach((event) => Queue.offer(rawLiveEvents, event)),
+                ),
+              );
+              yield* Effect.forkScoped(
+                Stream.fromEffectRepeat(Queue.takeAll(rawLiveEvents)).pipe(
+                  Stream.map(coalesceThreadDetailEvents),
+                  Stream.runForEach((events) =>
+                    Queue.offerAll(
+                      liveBuffer,
+                      events.map((event) => ({ kind: "event" as const, event })),
+                    ),
+                  ),
+                ),
               );
               const bufferedLiveStream = Stream.fromQueue(liveBuffer);
 
@@ -1794,6 +1810,14 @@ const makeWsRpcLayer = (
                     cause,
                   }),
               ),
+            ),
+            { "rpc.aggregate": "workspace" },
+          ),
+        [WS_METHODS.projectsListSkills]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.projectsListSkills,
+            listWorkspaceClaudeSkills(workspacePaths, input.cwd).pipe(
+              Effect.map((skills) => ({ skills })),
             ),
             { "rpc.aggregate": "workspace" },
           ),

@@ -73,7 +73,6 @@ export const ClientSettingsSchema = Schema.Struct({
   profileName: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed("Your profile"))),
   profileImage: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   autoOpenPlanSidebar: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  focusMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   persistentBrowserProfileEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -826,7 +825,6 @@ export const ClientSettingsPatch = Schema.Struct({
       }),
     ),
   ),
-  focusMode: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),

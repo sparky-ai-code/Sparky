@@ -273,7 +273,6 @@ describe("MessagesTimeline", () => {
       { name: "find", iconClass: "lucide-folder-search" },
       { name: "write", iconClass: "lucide-file-plus-corner" },
       { name: "edit", iconClass: "lucide-file-pen-line" },
-      { name: "review_pull_request", iconClass: "lucide-git-pull-request" },
     ] as const;
 
     const iconNames = tools.map(({ name }) => resolveWorkEntryToolIconName(name));
@@ -285,9 +284,8 @@ describe("MessagesTimeline", () => {
       "folder-search",
       "file-plus-2",
       "file-pen-line",
-      "git-pull-request",
     ]);
-    expect(new Set(iconNames).size).toBe(7);
+    expect(new Set(iconNames).size).toBe(6);
 
     for (const { name, iconClass } of tools) {
       const markup = renderToStaticMarkup(

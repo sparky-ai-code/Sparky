@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   EventId,
@@ -28,6 +28,8 @@ import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { currentAuthSessionId } from "../ProviderExecutionContext.ts";
 import type { ProviderAdapterShape } from "../Services/ProviderAdapter.ts";
 import {
+  CLAUDE_SPARKY_PLUGIN_FILES,
+  claudeProviderMessageText,
   claudeSparkyArgs,
   sparkyToolNameOf,
   splitClaudeAppendSystemPrompt,
@@ -206,6 +208,17 @@ export const makeClaudeCodeAdapter = (
   },
 ) =>
   Effect.gen(function* () {
+    const sparkyPluginDir = resolve(options.privateWorkspaceDir, "sparky-plugin");
+    yield* Effect.tryPromise({
+      try: async () => {
+        for (const [relativePath, content] of Object.entries(CLAUDE_SPARKY_PLUGIN_FILES)) {
+          const filePath = resolve(sparkyPluginDir, relativePath);
+          await mkdir(resolve(filePath, ".."), { recursive: true });
+          await writeFile(filePath, content, "utf8");
+        }
+      },
+      catch: (error) => requestError("installSparkySkill", String(error)),
+    });
     const events = yield* PubSub.unbounded<ProviderRuntimeEvent>();
     const sessions = new Map<ThreadId, SessionState>();
     const stamp = (threadId: ThreadId, turnId: TurnId) => ({
@@ -657,7 +670,11 @@ export const makeClaudeCodeAdapter = (
           }
           const content = yield* Effect.tryPromise({
             try: () =>
-              loadClaudeInput(input.input ?? "", input.attachments ?? [], options.attachmentsDir),
+              loadClaudeInput(
+                claudeProviderMessageText(input.input ?? ""),
+                input.attachments ?? [],
+                options.attachmentsDir,
+              ),
             catch: (error) => requestError("sendTurn", String(error)),
           });
           if (content.length === 0)
@@ -717,7 +734,11 @@ export const makeClaudeCodeAdapter = (
                   ? "acceptEdits"
                   : "default",
             ...(state.session.workspaceContext === "none" ? CLAUDE_NO_WORKSPACE_ARGS : []),
-            ...claudeSparkyArgs({ mcp: mcpSession, userPrompt: userLaunchArgs.prompt }),
+            ...claudeSparkyArgs({
+              mcp: mcpSession,
+              pluginDir: sparkyPluginDir,
+              userPrompt: userLaunchArgs.prompt,
+            }),
           ];
           // Model, effort, workspace and permission mode are fixed when the
           // process starts. A signature that differs from the live process's

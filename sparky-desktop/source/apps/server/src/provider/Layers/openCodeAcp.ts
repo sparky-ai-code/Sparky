@@ -29,8 +29,10 @@ export interface AcpJsonRpcError {
 
 export class AcpRequestError extends Error {
   readonly rpcError: AcpJsonRpcError;
-  constructor(readonly method: string, rpcError: AcpJsonRpcError) {
+  readonly method: string;
+  constructor(method: string, rpcError: AcpJsonRpcError) {
     super(`${method} failed: ${rpcError.message}`);
+    this.method = method;
     this.rpcError = rpcError;
   }
 }

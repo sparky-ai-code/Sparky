@@ -16,7 +16,9 @@ import {
   resolveTimelineMinimapHitStripWidth,
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapInteractiveWidth,
+  resolveTimelineMinimapTickOffsetPx,
   resolveTimelineMinimapTopPercent,
+  resolveTimelineMinimapTrackHeightPx,
 } from "./MessagesTimeline.logic";
 
 vi.mock("@legendapp/list/react", async () => {
@@ -618,6 +620,10 @@ describe("MessagesTimeline", () => {
     expect(resolveTimelineIsAtEnd(undefined)).toBeUndefined();
 
     expect(resolveTimelineMinimapHeightStyle(5)).toBe("min(32px, calc(100vh - 18rem))");
+    // Long threads keep 8px per tick in the track; the visible rail is capped and scrolls.
+    expect(resolveTimelineMinimapTrackHeightPx(200)).toBe(1592);
+    expect(resolveTimelineMinimapHeightStyle(200)).toBe("min(1592px, calc(100vh - 18rem))");
+    expect(resolveTimelineMinimapTickOffsetPx(2)).toBe(16);
     expect(resolveTimelineMinimapTopPercent(2, 5)).toBe(50);
     expect(
       resolveTimelineMinimapIndexFromPointer({

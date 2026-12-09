@@ -26,6 +26,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { notifyHiddenThreadCreated } from "../../../commander/hiddenThreadCreated.ts";
 import { drainAgentInbox, enqueueAgentInboxMessage } from "../../../persistence/AgentInbox.ts";
 import {
   CheckInboxTool,
@@ -627,6 +628,24 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
             : Effect.fail(error),
         ),
       );
+
+      // Hidden threads report their creator so a Commander's agents become its background
+      // threads. Notify before the first turn starts, so that turn's finish can be tagged.
+      if (input.hidden) {
+        yield* Effect.promise(() =>
+          notifyHiddenThreadCreated({
+            threadId: String(threadId),
+            creatorThreadId: String(scope.threadId),
+          }),
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("hidden thread creation listener failed", {
+              threadId: String(threadId),
+              cause: Cause.pretty(cause),
+            }),
+          ),
+        );
+      }
 
       if (input.initialMessage) {
         const messageId = MessageId.make(randomUUID());

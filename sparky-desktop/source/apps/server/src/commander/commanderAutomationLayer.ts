@@ -22,8 +22,16 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import {
+  enqueueAgentInboxMessage,
+  forgetQueuedMessages,
+  takeQueuedMessage,
+} from "../persistence/AgentInbox.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -31,6 +39,8 @@ import { CommanderStoreService, layer as commanderStoreLayer } from "./commander
 import { makeCommanderAutomation, startCommanderAutomation } from "./commanderAutomation.ts";
 import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
+import { makeFinishedTagReporter } from "./finishedTag.ts";
+import { addHiddenThreadCreatedListener } from "./hiddenThreadCreated.ts";
 import { makeOutputJudge } from "./outputJudge.ts";
 import type { CommanderJudge } from "./commanderAutomation.ts";
 import { resolveSparkyBinaryPath } from "./sparkyBinaryPath.ts";
@@ -48,6 +58,53 @@ export const commanderAutomationProgram = Effect.gen(function* () {
   const serverSettings = yield* ServerSettingsService;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const commanderStore = yield* CommanderStoreService;
+  const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+  const sql = yield* SqlClient.SqlClient;
+  const triggers = createTriggerStore({
+    rootDir: NodePath.join(serverConfig.stateDir, "commanders"),
+  });
+
+  // A Commander starts its agents as hidden threads. Record each one as a background thread
+  // of that Commander, so it is tagged when it finishes a turn and so un-command can clean it up.
+  addHiddenThreadCreatedListener(async ({ threadId, creatorThreadId }) => {
+    const records = await commanderStore.list();
+    const creatorIsCommander = records.some(
+      (record) => record.threadId === creatorThreadId && record.active,
+    );
+    if (creatorIsCommander) {
+      await triggers.registerBackgroundThread(threadId, creatorThreadId);
+    }
+  });
+
+  // Posts "Thread <id> finished" to the Commander's hidden inbox at the end of each
+  // background turn, so a finish is not lost when the agent never messages back.
+  const finishedTag = makeFinishedTagReporter({
+    ownerOf: (threadId) => triggers.backgroundOwner(threadId),
+    enqueue: async ({ commanderId, threadId, text }) => {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const environmentId = yield* serverEnvironment.getEnvironmentId;
+          yield* enqueueAgentInboxMessage({
+            recipientThreadId: commanderId,
+            inboxId: NodeCrypto.randomUUID(),
+            sourceThreadId: threadId,
+            sourceEnvironmentId: String(environmentId),
+            message: text,
+            createdAt: new Date().toISOString(),
+          });
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      );
+    },
+    takeQueuedMessage,
+    forgetQueuedMessages,
+    onError: (cause) => {
+      void Effect.runPromise(
+        Effect.logWarning("commander finished tag failed", {
+          cause: cause instanceof Error ? cause.message : String(cause),
+        }),
+      );
+    },
+  });
 
   /** Model and workspace of one Commander, read from the live read model. */
   const lookupCommander = (commanderId: string) =>
@@ -102,7 +159,7 @@ export const commanderAutomationProgram = Effect.gen(function* () {
   };
 
   const automation = makeCommanderAutomation({
-    triggers: createTriggerStore({ rootDir: NodePath.join(serverConfig.stateDir, "commanders") }),
+    triggers,
     activityLog: {
       appendActivity: (commanderId, entry) => commanderStore.appendActivity(commanderId, entry),
     },
@@ -120,7 +177,14 @@ export const commanderAutomationProgram = Effect.gen(function* () {
 
   yield* startCommanderAutomation({
     automation,
-    events: engine.streamDomainEvents,
+    // The finished tag runs before the automation sees each event, in the same order.
+    events: engine.streamDomainEvents.pipe(
+      Stream.mapEffect((event) =>
+        Effect.promise(() => finishedTag.handleOrchestrationEvent(event)).pipe(
+          Effect.map(() => event),
+        ),
+      ),
+    ),
     registerHooks: registerCommanderLifecycleHooks,
     onError: (cause, event) => {
       void Effect.runPromise(

@@ -20,6 +20,32 @@ export const AgentInboxMessage = Schema.Struct({
 });
 export type AgentInboxMessage = typeof AgentInboxMessage.Type;
 
+/**
+ * Recipients each source thread has queued a message for since its last turn
+ * started. The finished tag reads it so it does not repeat a report the agent
+ * already sent. Process-local: it resets when the server restarts.
+ */
+const queuedRecipientsBySource = new Map<string, Set<string>>();
+
+export const rememberQueuedMessage = (sourceThreadId: string, recipientThreadId: string): void => {
+  const recipients = queuedRecipientsBySource.get(sourceThreadId) ?? new Set<string>();
+  recipients.add(recipientThreadId);
+  queuedRecipientsBySource.set(sourceThreadId, recipients);
+};
+
+/** True once when `sourceThreadId` queued a message for `recipientThreadId`; clears the record. */
+export const takeQueuedMessage = (sourceThreadId: string, recipientThreadId: string): boolean => {
+  const recipients = queuedRecipientsBySource.get(sourceThreadId);
+  if (!recipients || !recipients.delete(recipientThreadId)) return false;
+  if (recipients.size === 0) queuedRecipientsBySource.delete(sourceThreadId);
+  return true;
+};
+
+/** Clears the queued-message record for a thread. Called when it starts a new turn. */
+export const forgetQueuedMessages = (sourceThreadId: string): void => {
+  queuedRecipientsBySource.delete(sourceThreadId);
+};
+
 export const enqueueAgentInboxMessage = (
   input: AgentInboxMessage & { readonly recipientThreadId: string },
 ) =>
@@ -43,6 +69,7 @@ export const enqueueAgentInboxMessage = (
         ${input.createdAt}
       )
     `;
+    rememberQueuedMessage(input.sourceThreadId, input.recipientThreadId);
   }).pipe(Effect.orDie);
 
 /**

@@ -7,7 +7,10 @@ import { FileTree, useFileTree } from "@pierre/trees/react";
 import { serializeComposerFileLink } from "@sparky/shared/composerTrigger";
 import { FileText, LoaderCircle, Plus, Presentation, RefreshCw, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isAtomCommandInterrupted, squashAtomCommandFailure } from "@sparky/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@sparky/client-runtime/state/runtime";
 
 import { toastManager } from "~/components/ui/toast";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -269,7 +272,7 @@ export default function FileBrowserPanel({
         </div>
         <Menu>
           <MenuTrigger
-            className="rounded-md p-1.5 text-muted-foreground"
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
             aria-label="New document or presentation"
             disabled={creatingArtifact}
           >
@@ -283,14 +286,17 @@ export default function FileBrowserPanel({
             <MenuItem disabled={creatingArtifact} onClick={() => void createArtifact("document")}>
               <FileText /> New document
             </MenuItem>
-            <MenuItem disabled={creatingArtifact} onClick={() => void createArtifact("presentation")}>
+            <MenuItem
+              disabled={creatingArtifact}
+              onClick={() => void createArtifact("presentation")}
+            >
               <Presentation /> New presentation
             </MenuItem>
           </MenuPopup>
         </Menu>
         <button
           type="button"
-          className="rounded-md p-1.5 text-muted-foreground"
+          className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
           aria-label="Search workspace files"
           onClick={() => model.openSearch()}
         >
@@ -298,7 +304,7 @@ export default function FileBrowserPanel({
         </button>
         <button
           type="button"
-          className="rounded-md p-1.5 text-muted-foreground"
+          className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
           aria-label="Refresh workspace files"
           onClick={entriesQuery.refresh}
         >

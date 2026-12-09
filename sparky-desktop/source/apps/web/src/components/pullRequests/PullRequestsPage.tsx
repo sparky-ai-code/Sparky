@@ -328,7 +328,7 @@ function GitHubConnectionCard({
         <GitHubIcon className="size-16 text-foreground" aria-hidden="true" />
         <Button
           variant="outline"
-          className="h-10 min-w-[190px] rounded-lg border border-border bg-background px-6 text-sm font-medium text-foreground shadow-none"
+          className="h-10 min-w-[190px] rounded-lg border border-border bg-background px-6 text-sm font-medium text-foreground shadow-none hover:bg-muted"
           onClick={onSignIn}
           disabled={isBusy || (status.auth === "unknown" && !canRetry)}
           aria-label={canRetry ? "Retry GitHub connection" : "Connect GitHub"}
@@ -1059,7 +1059,8 @@ export function PullRequestsPage() {
         !currentPullRequest ||
         currentPullRequest.state.toUpperCase() !== "OPEN" ||
         (action !== "close" && currentPullRequest.isDraft)
-      ) return;
+      )
+        return;
 
       const number = currentPullRequest.number;
       const key = pullRequestCacheKey(repository, number);
@@ -1107,7 +1108,14 @@ export function PullRequestsPage() {
         }
       });
     },
-    [loadPullRequests, pullRequests, scope, selectedNumber, selectedPullRequest, selectedRepository],
+    [
+      loadPullRequests,
+      pullRequests,
+      scope,
+      selectedNumber,
+      selectedPullRequest,
+      selectedRepository,
+    ],
   );
 
   const handlePullRequestReview = useCallback(() => {
@@ -1124,7 +1132,8 @@ export function PullRequestsPage() {
       !currentPullRequest ||
       !reviewProject ||
       currentPullRequest.state.toUpperCase() !== "OPEN"
-    ) return;
+    )
+      return;
 
     const reviewKey = pullRequestCacheKey(repository, currentPullRequest.number);
     if (getPullRequestActionSnapshot().busyByKey.has(reviewKey)) return;
@@ -1220,7 +1229,6 @@ export function PullRequestsPage() {
         throw new Error(message, { cause });
       }
     });
-
   }, [
     loadPullRequests,
     markAuthRequired,
@@ -1324,7 +1332,7 @@ export function PullRequestsPage() {
                     "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                     scope === value
                       ? "bg-muted text-foreground shadow-sm"
-                      : "text-muted-foreground",
+                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                   )}
                   onClick={() => setScope(value)}
                 >
@@ -1409,14 +1417,14 @@ export function PullRequestsPage() {
               </Button>
             </div>
           </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
-               <span>{visiblePullRequests.length} pull requests</span>
-               {selectedRepository ? (
-                 <span className="ml-auto truncate pl-3">{selectedRepository}</span>
-               ) : null}
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+              <span>{visiblePullRequests.length} pull requests</span>
+              {selectedRepository ? (
+                <span className="ml-auto truncate pl-3">{selectedRepository}</span>
+              ) : null}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {!selectedRepository ? (
                 <div className="px-4 py-12 text-center text-sm text-muted-foreground">
                   Select a repository to view its pull requests.
@@ -1513,7 +1521,7 @@ export function PullRequestsPage() {
                       "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors",
                       view === "summary"
                         ? "bg-muted font-medium text-foreground"
-                        : "text-muted-foreground",
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     )}
                     onClick={() => setView("summary")}
                   >
@@ -1525,7 +1533,7 @@ export function PullRequestsPage() {
                       "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors",
                       view === "code"
                         ? "bg-muted font-medium text-foreground"
-                        : "text-muted-foreground",
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                     )}
                     onClick={() => setView("code")}
                   >
@@ -1626,9 +1634,7 @@ export function PullRequestsPage() {
                           ) : null}
                           <Button
                             size="sm"
-                            disabled={
-                              selectedActionBlocked || displayedPullRequest.isDraft
-                            }
+                            disabled={selectedActionBlocked || displayedPullRequest.isDraft}
                             onClick={() => void handlePullRequestAction("merge")}
                           >
                             {selectedActionBusy === "merge" ? (
@@ -1639,9 +1645,7 @@ export function PullRequestsPage() {
                           <Button
                             variant="outline"
                             size="sm"
-                            disabled={
-                              selectedActionBlocked || displayedPullRequest.isDraft
-                            }
+                            disabled={selectedActionBlocked || displayedPullRequest.isDraft}
                             onClick={() => void handlePullRequestAction("squash")}
                           >
                             {selectedActionBusy === "squash" ? (

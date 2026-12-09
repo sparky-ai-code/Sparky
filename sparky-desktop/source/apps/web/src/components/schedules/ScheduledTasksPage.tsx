@@ -588,7 +588,7 @@ export function ScheduledTasksPage() {
             <button
               type="button"
               data-testid="schedules-create-button"
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 self-start rounded-[10px] bg-foreground px-3 text-sm font-normal text-background shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 self-start rounded-[10px] bg-foreground px-3 text-sm font-normal text-background shadow-sm transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
               onClick={() => openCreateDialog()}
             >
               <PlusIcon className="size-3.5" />
@@ -621,7 +621,7 @@ export function ScheduledTasksPage() {
                     "rounded-lg px-2.5 py-1 text-sm leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
                     isSelected
                       ? "bg-muted text-foreground"
-                      : "text-muted-foreground",
+                      : "text-muted-foreground hover:bg-accent hover:text-foreground",
                   )}
                   onClick={() => setFilter(option.value)}
                 >
@@ -646,7 +646,7 @@ export function ScheduledTasksPage() {
                     <button
                       type="button"
                       aria-label={task.active ? `Pause ${task.title}` : `Resume ${task.title}`}
-                      className="mt-0.5 inline-flex size-4 items-center justify-center rounded-full text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                      className="mt-0.5 inline-flex size-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                       onClick={() => toggleTask(task.id)}
                     >
                       <CircleIcon className="size-4 stroke-[1.7]" />
@@ -689,7 +689,7 @@ export function ScheduledTasksPage() {
                     key={suggestion.title}
                     type="button"
                     className={cn(
-                      "grid w-full grid-cols-[18px_minmax(0,1fr)] gap-2 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                      "grid w-full grid-cols-[18px_minmax(0,1fr)] gap-2 px-3 py-2.5 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
                       index > 0 && "mt-2",
                     )}
                     onClick={() => openCreateDialog(suggestion.draft)}
@@ -934,7 +934,7 @@ export function ScheduledTasksPage() {
               {editingTask ? (
                 <button
                   type="button"
-                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
                   onClick={deleteEditingTask}
                 >
                   <Trash2Icon className="size-4" />
@@ -946,14 +946,14 @@ export function ScheduledTasksPage() {
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  className="inline-flex h-8 items-center justify-center rounded-lg px-2.5 text-[13px] text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="inline-flex h-8 items-center justify-center rounded-lg px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                   onClick={() => setDialogOpen(false)}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex h-8 items-center justify-center rounded-lg bg-foreground px-3 text-[13px] font-medium text-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="inline-flex h-8 items-center justify-center rounded-lg bg-foreground px-3 text-[13px] font-medium text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   {editingTask ? "Save changes" : "Schedule task"}
                 </button>

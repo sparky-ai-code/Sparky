@@ -80,7 +80,7 @@ export function ComposerPluginDock(props: {
         type="button"
         size="icon-xs"
         variant="ghost"
-        className="size-6 shrink-0 rounded-full text-muted-foreground/75"
+        className="size-6 shrink-0 rounded-full text-muted-foreground/75 hover:text-foreground"
         aria-label="Open plugins"
         title="Add a plugin"
         onClick={() => void navigate({ to: "/plugins" })}

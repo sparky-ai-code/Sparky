@@ -60,7 +60,7 @@ function SliderThumb({ className, ...props }: SliderPrimitive.Thumb.Props) {
   return (
     <SliderPrimitive.Thumb
       className={cn(
-        "relative z-10 size-9 cursor-grab rounded-full border border-white/70 bg-white shadow-[0_3px_12px_rgb(0_0_0/0.2)] outline-none transition-[transform,box-shadow,scale] duration-200 ease-out motion-reduce:transition-none hover:scale-105 hover:shadow-[0_4px_18px_rgb(0_0_0/0.22)] focus-visible:scale-102 focus-visible:ring-2 focus-visible:ring-ring/70 data-[dragging]:scale-105 data-[dragging]:cursor-grabbing data-[dragging]:shadow-[0_4px_18px_rgb(0_0_0/0.22)] [&_input]:cursor-grab [&_input:active]:cursor-grabbing",
+        "relative z-10 size-9 cursor-grab rounded-full border border-white/70 bg-white shadow-[0_3px_12px_rgb(0_0_0/0.2)] outline-none transition-[transform,box-shadow,scale] duration-200 ease-out motion-reduce:transition-none hover:shadow-[0_4px_18px_rgb(0_0_0/0.22)] focus-visible:scale-102 focus-visible:ring-2 focus-visible:ring-ring/70 data-[dragging]:scale-105 data-[dragging]:cursor-grabbing data-[dragging]:shadow-[0_4px_18px_rgb(0_0_0/0.22)] [&_input]:cursor-grab [&_input:active]:cursor-grabbing",
         className,
       )}
       data-slot="slider-thumb"

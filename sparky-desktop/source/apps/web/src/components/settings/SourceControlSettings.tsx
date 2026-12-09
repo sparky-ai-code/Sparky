@@ -262,7 +262,7 @@ function DiscoveryItemRow({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-7 px-2 text-xs text-muted-foreground"
+                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                 onClick={() => setIsExpanded((open) => !open)}
                 aria-expanded={isExpanded}
                 aria-label={`Toggle ${item.label} details`}
@@ -463,7 +463,7 @@ export function SourceControlSettingsPanel() {
           <Button
             size="icon-xs"
             variant="ghost"
-            className="size-5 rounded-sm p-0 text-muted-foreground"
+            className="size-5 rounded-sm p-0 text-muted-foreground hover:text-foreground"
             onClick={handleScan}
             disabled={discovery.isPending}
             aria-label="Rescan server environment"

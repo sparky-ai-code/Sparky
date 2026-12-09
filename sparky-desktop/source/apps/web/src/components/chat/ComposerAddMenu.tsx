@@ -26,7 +26,7 @@ export const ComposerAddMenu = memo(function ComposerAddMenu(props: {
       disabled={props.disabled}
       aria-label="Add context"
       data-composer-add-menu-trigger="true"
-      className="shrink-0 rounded-full text-muted-foreground/75 [&+[data-slot=separator]]:hidden"
+      className="shrink-0 rounded-full text-muted-foreground/75 hover:text-foreground [&+[data-slot=separator]]:hidden"
       onPointerDown={(event) => {
         // Keep the editor selection/caret stable so the shared picker opens
         // exactly where the user was already typing.

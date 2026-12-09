@@ -12,10 +12,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import "./composerPlanModeChip.css";
-import {
-  getRuntimeModeGroupLabel,
-  getRuntimeModePresentation,
-} from "./runtimeModePresentation";
+import { getRuntimeModeGroupLabel, getRuntimeModePresentation } from "./runtimeModePresentation";
 
 export const CompactComposerControlsMenu = memo(function CompactComposerControlsMenu(props: {
   activePlan: boolean;
@@ -50,7 +47,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             <Button
               size="sm"
               variant="ghost"
-              className="shrink-0 px-2 text-muted-foreground/70"
+              className="shrink-0 px-2 text-muted-foreground/70 hover:text-foreground/80"
               aria-label="More composer controls"
             />
           }
@@ -91,9 +88,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
               if (
                 nextMode === "full-access" &&
                 props.runtimeMode !== "full-access" &&
-                !window.confirm(
-                  getRuntimeModePresentation(nextMode, props.provider).confirmation,
-                )
+                !window.confirm(getRuntimeModePresentation(nextMode, props.provider).confirmation)
               ) {
                 return;
               }

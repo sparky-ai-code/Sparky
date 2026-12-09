@@ -269,7 +269,7 @@ function createButton(label: string, title: string): HTMLButtonElement {
   button.textContent = label;
   button.title = title;
   button.className =
-    "inline-flex h-7 cursor-pointer items-center justify-center rounded-md border border-transparent px-2 font-sans text-xs font-medium text-foreground outline-none disabled:pointer-events-none disabled:opacity-60";
+    "inline-flex h-7 cursor-pointer items-center justify-center rounded-md border border-transparent px-2 font-sans text-xs font-medium text-foreground outline-none hover:bg-accent disabled:pointer-events-none disabled:opacity-60";
   return button;
 }
 
@@ -406,7 +406,7 @@ function startAnnotation(): void {
   adjust.setAttribute("aria-label", "Expand annotation editor");
   adjust.setAttribute("aria-expanded", "false");
   adjust.className +=
-    " h-8 w-8 shrink-0 bg-muted p-0 text-muted-foreground";
+    " h-8 w-8 shrink-0 bg-muted p-0 text-muted-foreground hover:bg-accent hover:text-accent-foreground";
   adjust.innerHTML =
     '<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12M7 3v4M13 8v4M9 13v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
   composerRow.appendChild(adjust);
@@ -428,7 +428,7 @@ function startAnnotation(): void {
 
   const submit = createButton("Attach", "Attach annotation and screenshot");
   submit.className +=
-    " h-8 shrink-0 border-primary bg-primary px-3 text-primary-foreground shadow-sm";
+    " h-8 shrink-0 border-primary bg-primary px-3 text-primary-foreground shadow-sm hover:bg-primary/90";
   composerRow.appendChild(submit);
   editor.appendChild(composerRow);
 

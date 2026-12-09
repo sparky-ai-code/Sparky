@@ -225,6 +225,7 @@ import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
+import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
@@ -1444,22 +1445,32 @@ function ChatViewContent(props: ChatViewProps) {
   // Commander-internal turns (inbox messages, silent retries) are hidden from the
   // chat. Their messages and their tool activity are removed here, so every
   // chat view reads the visible thread only.
+  // Long threads load only their newest messages; older pages are fetched as
+  // the user scrolls up and are merged in front of the live window here.
+  const olderThreadMessages = useOlderThreadMessages({
+    thread:
+      serverThread === null
+        ? null
+        : { environmentId: serverThread.environmentId, threadId: serverThread.id },
+    windowMessages: serverThread?.messages ?? null,
+  });
   const visibleServerThread = useMemo(() => {
     if (serverThread === null) return null;
+    const messages = prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages);
     const hiddenTurnIds = new Set<string>();
-    for (const message of serverThread.messages) {
+    for (const message of messages) {
       if (message.hidden === true && message.turnId !== null) {
         hiddenTurnIds.add(message.turnId);
       }
     }
     return {
       ...serverThread,
-      messages: serverThread.messages.filter((message) => message.hidden !== true),
+      messages: messages.filter((message) => message.hidden !== true),
       activities: serverThread.activities.filter(
         (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),
       ),
     };
-  }, [serverThread]);
+  }, [olderThreadMessages.olderMessages, serverThread]);
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? visibleServerThread : localDraftThread;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
@@ -5680,6 +5691,7 @@ function ChatViewContent(props: ChatViewProps) {
                 anchorMessageId={timelineAnchorMessageId}
                 onAnchorReady={onTimelineAnchorReady}
                 onAnchorSizeChanged={onTimelineAnchorSizeChanged}
+                onStartReached={olderThreadMessages.loadOlderMessages}
                 contentInsetEndAdjustment={composerOverlayHeight}
                 onIsAtEndChange={onIsAtEndChange}
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}

@@ -2,6 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  THREAD_MESSAGE_WINDOW_SIZE,
 } from "@sparky/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -60,7 +61,9 @@ export const orchestrationHttpApiLayer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           const snapshot = yield* projectionSnapshotQuery
-            .getThreadDetailSnapshot(args.params.threadId)
+            .getThreadDetailSnapshot(args.params.threadId, {
+              messageLimit: args.query.messageLimit,
+            })
             .pipe(
               Effect.catch((cause) =>
                 failEnvironmentInternal("orchestration_thread_snapshot_failed", cause),
@@ -70,6 +73,27 @@ export const orchestrationHttpApiLayer = HttpApiBuilder.group(
             return yield* failEnvironmentNotFound("thread_not_found");
           }
           return snapshot.value;
+        }),
+      )
+      .handle(
+        "threadMessages",
+        Effect.fn("environment.orchestration.threadMessages")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const page = yield* projectionSnapshotQuery
+            .getThreadMessagePage(args.params.threadId, {
+              beforeMessageId: args.query.beforeMessageId,
+              limit: args.query.limit ?? THREAD_MESSAGE_WINDOW_SIZE,
+            })
+            .pipe(
+              Effect.catch((cause) =>
+                failEnvironmentInternal("orchestration_thread_messages_failed", cause),
+              ),
+            );
+          if (Option.isNone(page)) {
+            return yield* failEnvironmentNotFound("thread_not_found");
+          }
+          return page.value;
         }),
       )
       .handle(

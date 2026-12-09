@@ -7,7 +7,7 @@ tiny-voca speech model and its phonemizer (`tiny-voca.js`, `text.js`,
 
 - Model: n4ze3m/tiny-voca on Hugging Face (about 4.5M parameters, 24 kHz mono, voices F2 and M2).
 - Phonemizer: port of n4ze3m/dizione.
-- License: Apache-2.0 (see `LICENSE` in this folder).
+- License: Apache-2.0 (see `apps/desktop/resources/read-aloud/LICENSE`, the single copy kept in the repo).
 
 The model file (`gguf/tiny-voca-js.gguf`) is bundled with the desktop app in
 `apps/desktop/resources/read-aloud/`. The server serves it to the app from the

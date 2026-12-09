@@ -82,6 +82,7 @@ import {
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { isElectron } from "../env";
+import { isFlash } from "../flash";
 import { APP_STAGE_LABEL } from "../branding";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { isTerminalFocused } from "../lib/terminalFocus";
@@ -3028,7 +3029,7 @@ const SidebarChromeFooter = memo(function SidebarChromeFooter(props: {
 
   return (
     <SidebarFooter className="p-2">
-      <SidebarProviderUpdatePill />
+      {isFlash ? null : <SidebarProviderUpdatePill />}
       <SidebarArm64IntelBuildWarning />
       <SidebarMenu>
         <SidebarMenuItem>
@@ -3609,26 +3610,28 @@ const SidebarIconActions = memo(function SidebarIconActions(props: SidebarIconAc
 
   return (
     <div className="flex items-center gap-1" data-testid={SIDEBAR_ICON_ACTIONS_TESTID}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Open scheduled tasks"
-              aria-current={isSchedulesActive ? "page" : undefined}
-              data-testid="sidebar-schedules-trigger"
-              className={cn(
-                SIDEBAR_HORIZONTAL_ACTION_BUTTON_CLASS,
-                isSchedulesActive && "bg-accent text-foreground",
-              )}
-              onClick={onSchedulesClick}
-            />
-          }
-        >
-          <SidebarScheduleIcon className="size-4" />
-        </TooltipTrigger>
-        <TooltipPopup side="bottom">Schedule</TooltipPopup>
-      </Tooltip>
+      {isFlash ? null : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label="Open scheduled tasks"
+                aria-current={isSchedulesActive ? "page" : undefined}
+                data-testid="sidebar-schedules-trigger"
+                className={cn(
+                  SIDEBAR_HORIZONTAL_ACTION_BUTTON_CLASS,
+                  isSchedulesActive && "bg-accent text-foreground",
+                )}
+                onClick={onSchedulesClick}
+              />
+            }
+          >
+            <SidebarScheduleIcon className="size-4" />
+          </TooltipTrigger>
+          <TooltipPopup side="bottom">Schedule</TooltipPopup>
+        </Tooltip>
+      )}
       <Tooltip>
         {/* The dialog trigger is wrapped so the tooltip never has to merge props into it. */}
         <TooltipTrigger render={<span className="inline-flex" />}>
@@ -3762,19 +3765,21 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
           </SidebarMenuItem>
           {sidebarLayout === "horizontal" ? null : (
             <>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  size="sm"
-                  isActive={pathname === "/schedules"}
-                  className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 focus-visible:ring-0"
-                  data-testid="sidebar-schedules-trigger"
-                  aria-label="Open scheduled tasks"
-                  onClick={handleSchedulesClick}
-                >
-                  <SidebarScheduleIcon className="size-3.5 text-muted-foreground/70" />
-                  <span className="flex-1 truncate text-left text-xs">Schedule</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {isFlash ? null : (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    size="sm"
+                    isActive={pathname === "/schedules"}
+                    className="sidebar-row-action gap-2 px-2 py-1.5 text-muted-foreground/70 focus-visible:ring-0"
+                    data-testid="sidebar-schedules-trigger"
+                    aria-label="Open scheduled tasks"
+                    onClick={handleSchedulesClick}
+                  >
+                    <SidebarScheduleIcon className="size-3.5 text-muted-foreground/70" />
+                    <span className="flex-1 truncate text-left text-xs">Schedule</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
               <SidebarMenuItem>
                 <CommandDialogTrigger
                   render={

@@ -47,10 +47,13 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Switch } from "../ui/switch";
 import { ClaudeCodeSettings } from "./ClaudeCodeSettings";
+import { OpenCodeProviderSettings } from "./OpenCodeSettings";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 
 type Logo = ComponentType<SVGProps<SVGSVGElement>>;
 
+/** How many models the settings list shows before "See more". Search still covers every model. */
+const MODEL_LIST_PREVIEW_COUNT = 5;
 const SPARKY_INSTANCE_ID = ProviderInstanceId.make("sparky");
 const SPARKY_DRIVER = ProviderDriverKind.make("sparky");
 const CODEX_AUTH_PATH = "/api/sparky/codex-auth";
@@ -207,6 +210,7 @@ export function ModelsSettingsPanel() {
   const [deviceLogin, setDeviceLogin] = useState<CodexDeviceLogin | null>(null);
   const loginAttemptRef = useRef(0);
   const [modelQuery, setModelQuery] = useState("");
+  const [showAllModels, setShowAllModels] = useState(false);
   const modelPreferencesRef = useRef(settings.providerModelPreferences);
   const [modelPreferences, setModelPreferences] = useState(settings.providerModelPreferences);
 
@@ -253,6 +257,10 @@ export function ModelsSettingsPanel() {
               .includes(normalizedQuery),
       );
   }, [modelQuery, providerEntries, settings]);
+  // The cap applies after filtering, so search matches come from the whole list.
+  const visibleModels = showAllModels
+    ? searchableModels
+    : searchableModels.slice(0, MODEL_LIST_PREVIEW_COUNT);
 
   useEffect(() => {
     if (!clientSettingsHydrated) return;
@@ -463,7 +471,7 @@ export function ModelsSettingsPanel() {
                 : "No models match your search."}
             </div>
           ) : (
-            searchableModels.map(({ entry, model }) => {
+            visibleModels.map(({ entry, model }) => {
               const preferences = modelPreferences[entry.instanceId] ?? {
                 hiddenModels: [],
                 modelOrder: [],
@@ -508,6 +516,19 @@ export function ModelsSettingsPanel() {
               );
             })
           )}
+          {searchableModels.length > MODEL_LIST_PREVIEW_COUNT ? (
+            <div className="flex justify-center px-5 py-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-expanded={showAllModels}
+                onClick={() => setShowAllModels((current) => !current)}
+              >
+                {showAllModels ? "Show less" : "See more"}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </SettingsSection>
 
@@ -689,6 +710,7 @@ export function ModelsSettingsPanel() {
         </details>
       </SettingsSection>
       <ClaudeCodeSettings />
+      <OpenCodeProviderSettings />
     </SettingsPageContainer>
   );
 }

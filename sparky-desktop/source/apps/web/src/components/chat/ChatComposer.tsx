@@ -964,7 +964,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           description: "Switch this thread back to normal build mode",
         },
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
-      const providerSlashCommandItems = (selectedProviderStatus?.slashCommands ?? []).map(
+      // Sparky's own commands win name clashes, so a provider command with the same name is hidden.
+      const providerSlashCommandItems = (selectedProviderStatus?.slashCommands ?? [])
+        .filter(
+          (command) => !builtInSlashCommandItems.some((item) => item.command === command.name),
+        )
+        .map(
         (command) => ({
           id: `provider-slash-command:${selectedProvider}:${command.name}`,
           type: "provider-slash-command" as const,

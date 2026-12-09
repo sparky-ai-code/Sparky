@@ -1,4 +1,5 @@
 import {
+  type ClientSettings,
   type EnvironmentId,
   type EditorId,
   type ProjectScript,
@@ -7,15 +8,20 @@ import {
 } from "@sparky/contracts";
 import { scopeThreadRef } from "@sparky/client-runtime/environment";
 import { memo } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { EllipsisIcon } from "lucide-react";
 import GitActionsControl from "../GitActionsControl";
 import { type DraftId } from "~/composerDraftStore";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import ProjectScriptsControl, {
   type NewProjectScriptInput,
   type ProjectScriptActionResult,
 } from "../ProjectScriptsControl";
+import { ProjectBadge } from "../ProjectBadge";
 import { OpenInPicker } from "./OpenInPicker";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "~/lib/utils";
 
 interface ChatHeaderProps {
@@ -23,6 +29,7 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   draftId?: DraftId;
   activeThreadTitle: string;
+  activeProjectId: string | undefined;
   activeProjectName: string | undefined;
   openInCwd: string | null;
   activeProjectScripts: ReadonlyArray<ProjectScript> | undefined;
@@ -53,11 +60,14 @@ export function shouldShowOpenInPicker(input: {
   );
 }
 
+const selectProjectIcons = (settings: ClientSettings) => settings.projectIcons;
+
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   draftId,
   activeThreadTitle,
+  activeProjectId,
   activeProjectName,
   openInCwd,
   activeProjectScripts,
@@ -72,6 +82,9 @@ export const ChatHeader = memo(function ChatHeader({
   onDeleteProjectScript,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const navigate = useNavigate();
+  const projectIcons = useClientSettings(selectProjectIcons);
+  const projectIcon = activeProjectId ? projectIcons[activeProjectId] : undefined;
   const showOpenInPicker = shouldShowOpenInPicker({
     activeProjectName,
     activeThreadEnvironmentId,
@@ -79,7 +92,18 @@ export const ChatHeader = memo(function ChatHeader({
   });
   return (
     <div className="@container/header-actions flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:gap-2">
+        {activeProjectName ? (
+          <>
+            <ProjectBadge name={activeProjectName} icon={projectIcon} />
+            <span className="min-w-0 max-w-[40%] shrink truncate text-sm text-muted-foreground">
+              {activeProjectName}
+            </span>
+            <span aria-hidden="true" className="shrink-0 text-sm text-muted-foreground/50">
+              /
+            </span>
+          </>
+        ) : null}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -127,6 +151,35 @@ export const ChatHeader = memo(function ChatHeader({
             {...(draftId ? { draftId } : {})}
           />
         )}
+        {activeProjectName ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label="Thread and project actions"
+                  data-testid="chat-header-more"
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              }
+            >
+              <EllipsisIcon className="size-4" aria-hidden="true" />
+            </MenuTrigger>
+            <MenuPopup align="end" side="bottom">
+              <MenuItem onClick={() => void navigate({ to: "/settings/customization" })}>
+                Edit project name and icon
+              </MenuItem>
+              <MenuItem
+                disabled={!openInCwd}
+                onClick={() => {
+                  if (openInCwd) void navigator.clipboard.writeText(openInCwd);
+                }}
+              >
+                Copy project path
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : null}
       </div>
     </div>
   );

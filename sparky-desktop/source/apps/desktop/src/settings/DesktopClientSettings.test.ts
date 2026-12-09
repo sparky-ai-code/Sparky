@@ -44,6 +44,7 @@ const clientSettings: ClientSettings = {
   pullRequestReviewFocus: "all",
   pullRequestReviewEffort: "thorough",
   wordWrap: true,
+  projectIcons: {},
 };
 
 const decodeClientSettingsJson = Schema.decodeEffect(Schema.fromJsonString(ClientSettingsSchema));

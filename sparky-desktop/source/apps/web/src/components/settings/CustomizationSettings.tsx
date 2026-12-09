@@ -1,10 +1,31 @@
-import { useState } from "react";
-import type { UiDesign } from "@sparky/contracts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  PROJECT_ICON_GLYPH_NAMES,
+  type ClientSettings,
+  type ProjectIcon,
+  type UiDesign,
+} from "@sparky/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@sparky/client-runtime/state/runtime";
 import { ArchiveIcon, ArchiveRestoreIcon, CopyIcon, PencilIcon, Trash2Icon } from "lucide-react";
 
-import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
+import {
+  useClientSettings,
+  usePrimarySettings,
+  useUpdateClientSettings,
+  useUpdatePrimarySettings,
+} from "../../hooks/useSettings";
+import { resizeImageToIconDataUrl } from "../../lib/commanderSidebar";
 import { randomUUID } from "../../lib/utils";
+import { useProjects } from "../../state/entities";
+import { projectEnvironment } from "../../state/projects";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { PROJECT_GLYPH_COMPONENTS, ProjectBadge } from "../ProjectBadge";
+import { PROJECT_ICON_GLYPH_LABELS, normalizeProjectLetters } from "../projectBadge";
 import { Button } from "../ui/button";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import {
   designJsStatus,
@@ -163,6 +184,214 @@ function DesignRow(props: {
   );
 }
 
+const ACCEPTED_PROJECT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const selectProjectIcons = (settings: ClientSettings) => settings.projectIcons;
+
+type ProjectEntry = ReturnType<typeof useProjects>[number];
+
+function projectIconTileClass(active: boolean): string {
+  return `flex size-8 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
+    active
+      ? "bg-accent text-foreground ring-1 ring-border"
+      : "text-muted-foreground hover:bg-accent hover:text-foreground"
+  }`;
+}
+
+function ProjectRow(props: {
+  readonly project: ProjectEntry;
+  readonly icon: ProjectIcon | undefined;
+  readonly onRename: (title: string) => Promise<boolean>;
+  readonly onIconChange: (icon: ProjectIcon | undefined) => void;
+}) {
+  const { project, icon } = props;
+  const [draftName, setDraftName] = useState(project.title);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [iconError, setIconError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const trimmedName = draftName.trim();
+
+  // Show the project's current name when it changes elsewhere, such as in the sidebar.
+  useEffect(() => {
+    setDraftName(project.title);
+  }, [project.title]);
+
+  const saveName = () => {
+    if (!trimmedName || trimmedName === project.title) {
+      setDraftName(project.title);
+      return;
+    }
+    void props.onRename(trimmedName).then((saved) => {
+      if (!saved) setDraftName(project.title);
+    });
+  };
+
+  const uploadImage = async (file: File | undefined) => {
+    if (!file) return;
+    if (!ACCEPTED_PROJECT_IMAGE_TYPES.includes(file.type)) {
+      setIconError("Choose a PNG, JPEG, or WebP image.");
+      return;
+    }
+    try {
+      props.onIconChange({ kind: "image", dataUrl: await resizeImageToIconDataUrl(file) });
+      setIconError(null);
+    } catch (cause) {
+      setIconError(cause instanceof Error ? cause.message : "That image could not be read.");
+    }
+  };
+
+  return (
+    <div className="min-w-0 space-y-2 border-t border-border px-4 py-3 first:border-t-0 sm:px-5">
+      <div className="flex min-w-0 items-center gap-3">
+        <ProjectBadge name={project.title} icon={icon} />
+        <form
+          className="min-w-0 flex-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveName();
+          }}
+        >
+          <input
+            aria-label={`Name for ${project.title}`}
+            value={draftName}
+            onChange={(event) => setDraftName(event.currentTarget.value)}
+            onBlur={saveName}
+            className={NAME_INPUT_CLASS}
+          />
+        </form>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-expanded={pickerOpen}
+          onClick={() => setPickerOpen((open) => !open)}
+          className="shrink-0"
+        >
+          {pickerOpen ? "Done" : "Change icon"}
+        </Button>
+      </div>
+      {pickerOpen ? (
+        <div className="space-y-2 pl-8">
+          <div role="group" aria-label="Icons" className="flex flex-wrap gap-1">
+            {PROJECT_ICON_GLYPH_NAMES.map((name) => {
+              const Glyph = PROJECT_GLYPH_COMPONENTS[name];
+              const active = icon?.kind === "glyph" && icon.name === name;
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  aria-label={PROJECT_ICON_GLYPH_LABELS[name]}
+                  aria-pressed={active}
+                  onClick={() => props.onIconChange({ kind: "glyph", name })}
+                  className={projectIconTileClass(active)}
+                >
+                  <Glyph className="size-4" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Letters"
+              placeholder="Letters"
+              value={icon?.kind === "letters" ? icon.text : ""}
+              onChange={(event) => {
+                const text = normalizeProjectLetters(event.currentTarget.value);
+                props.onIconChange(text ? { kind: "letters", text } : undefined);
+              }}
+              className={`${NAME_INPUT_CLASS} w-24 flex-none`}
+            />
+            <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+              Upload image
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={ACCEPTED_PROJECT_IMAGE_TYPES.join(",")}
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => {
+                void uploadImage(event.currentTarget.files?.[0]);
+                event.currentTarget.value = "";
+              }}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!icon}
+              onClick={() => props.onIconChange(undefined)}
+            >
+              Use initial
+            </Button>
+          </div>
+          {iconError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {iconError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ProjectsSection() {
+  const projects = useProjects();
+  const projectIcons = useClientSettings(selectProjectIcons);
+  const updateClientSettings = useUpdateClientSettings();
+  const renameProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
+  const sortedProjects = useMemo(
+    () => [...projects].sort((left, right) => left.title.localeCompare(right.title)),
+    [projects],
+  );
+
+  const setProjectIcon = (projectId: string, icon: ProjectIcon | undefined) => {
+    const next = { ...projectIcons };
+    if (icon) next[projectId] = icon;
+    else delete next[projectId];
+    updateClientSettings({ projectIcons: next });
+  };
+
+  const rename = async (project: ProjectEntry, title: string): Promise<boolean> => {
+    const result = await renameProject({
+      environmentId: project.environmentId,
+      input: { projectId: project.id, title },
+    });
+    if (result._tag === "Success") return true;
+    if (!isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Failed to rename project",
+          description: error instanceof Error ? error.message : "An error occurred.",
+        }),
+      );
+    }
+    return false;
+  };
+
+  return (
+    <SettingsSection title="Projects" className="space-y-2">
+      {sortedProjects.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
+          No projects yet. Each project you add appears here, where you can name it and choose an
+          icon. Its threads show that icon.
+        </p>
+      ) : (
+        sortedProjects.map((project) => (
+          <ProjectRow
+            key={`${project.environmentId}:${project.id}`}
+            project={project}
+            icon={projectIcons[project.id]}
+            onRename={(title) => rename(project, title)}
+            onIconChange={(icon) => setProjectIcon(project.id, icon)}
+          />
+        ))
+      )}
+    </SettingsSection>
+  );
+}
+
 export function CustomizationSettingsPanel() {
   const ui = usePrimarySettings((settings) => settings.uiCustomization);
   const updateSettings = useUpdatePrimarySettings();
@@ -221,6 +450,7 @@ export function CustomizationSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <ProjectsSection />
       <SettingsSection title="Current design" className="space-y-2">
         <SettingsRow
           title={current ? current.name : hasCustomUi ? "Unsaved customization" : "Default look"}

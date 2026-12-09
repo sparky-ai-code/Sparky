@@ -1,5 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import { Tool } from "effect/unstable/ai";
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { McpSchema, Tool } from "effect/unstable/ai";
 
 import { ExternalMcpToolkit } from "./toolkits/externalMcpTools.ts";
 import { HtmlRenderTool } from "./toolkits/htmlRender.ts";
@@ -37,6 +40,33 @@ it("gives every registered tool a JSON schema with a top-level object type", () 
     expect(schema.type, `schema of ${tool.name}`).toBe("object");
     expect(() => JSON.stringify(schema), `serialising ${tool.name}`).not.toThrow();
   }
+});
+
+// Mirrors how McpHttpServer.registerThreadTools/addTool builds each tool, then
+// encodes the same ListToolsResult that tools/list returns. Any failure here is
+// the failure that makes every Sparky tool disappear at once.
+const toListedTool = (tool: Tool.Any) =>
+  new McpSchema.Tool({
+    name: tool.name,
+    description: Tool.getDescription(tool),
+    inputSchema: Tool.getJsonSchema(tool),
+    annotations: {
+      ...Context.getOption(tool.annotations, Tool.Title).pipe(
+        Option.map((title) => ({ title })),
+        Option.getOrUndefined,
+      ),
+      readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
+      destructiveHint: Context.get(tool.annotations, Tool.Destructive),
+      idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
+      openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
+    },
+  });
+
+it("encodes the full tools/list result for every registered tool", () => {
+  const result = new McpSchema.ListToolsResult({
+    tools: registeredTools().map(toListedTool),
+  });
+  expect(() => Schema.encodeUnknownSync(McpSchema.ListToolsResult)(result)).not.toThrow();
 });
 
 it("includes the Commander thread tools and the UI customization tools", () => {

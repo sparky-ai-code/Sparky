@@ -8,7 +8,10 @@ import { ExternalMcpToolkit } from "./toolkits/externalMcpTools.ts";
 import { HtmlRenderTool } from "./toolkits/htmlRender.ts";
 import { ComputerUseToolkit } from "./toolkits/computerUseTools.ts";
 import { PluginToolkit } from "./toolkits/plugins/tools.ts";
-import { PreviewToolkit, PreviewSnapshotTool } from "./toolkits/preview/tools.ts";
+import {
+  PreviewSnapshotTool,
+  PreviewStandardToolkit,
+} from "./toolkits/preview/tools.ts";
 import { ThreadTools } from "./toolkits/threads/tools.ts";
 import { UiCustomizationToolkit } from "./toolkits/uiCustomizationTools.ts";
 
@@ -20,8 +23,8 @@ const registeredTools = (): ReadonlyArray<Tool.Any> => {
     ExternalMcpToolkit,
     ComputerUseToolkit,
     PluginToolkit,
-    PreviewToolkit,
     UiCustomizationToolkit,
+    PreviewStandardToolkit,
   ]) {
     tools.push(...Object.values(toolkit.tools));
   }

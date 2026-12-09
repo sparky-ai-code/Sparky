@@ -83,16 +83,11 @@ const mergeProviderModels = (
   previousModels: ReadonlyArray<ServerProvider["models"][number]>,
   nextModels: ReadonlyArray<ServerProvider["models"][number]>,
 ): ReadonlyArray<ServerProvider["models"][number]> => {
-  const retainedPreviousModels = previousModels.filter(
-    (model) => !model.slug.startsWith("opencode/"),
-  );
-  if (nextModels.length === 0 && retainedPreviousModels.length > 0) {
-    return retainedPreviousModels;
+  if (nextModels.length === 0 && previousModels.length > 0) {
+    return previousModels;
   }
 
-  const previousBySlug = new Map(
-    retainedPreviousModels.map((model) => [model.slug, model] as const),
-  );
+  const previousBySlug = new Map(previousModels.map((model) => [model.slug, model] as const));
   const mergedModels = nextModels.map((model) => {
     const previousModel = previousBySlug.get(model.slug);
     if (!previousModel) {
@@ -108,16 +103,21 @@ const mergeProviderModels = (
     };
   });
   const nextSlugs = new Set(nextModels.map((model) => model.slug));
-  return [...mergedModels, ...retainedPreviousModels.filter((model) => !nextSlugs.has(model.slug))];
+  return [...mergedModels, ...previousModels.filter((model) => !nextSlugs.has(model.slug))];
 };
 
+/**
+ * Sparky and OpenCode model lists are live, so their snapshots replace the previous one as-is,
+ * including a failed probe. Other drivers keep models that a single probe did not report.
+ */
 export const mergeProviderSnapshot = (
   previousProvider: ServerProvider | undefined,
   nextProvider: ServerProvider,
 ): ServerProvider =>
   !previousProvider ||
   nextProvider.auth.status === "unauthenticated" ||
-  nextProvider.driver === ProviderDriverKind.make("sparky")
+  nextProvider.driver === ProviderDriverKind.make("sparky") ||
+  nextProvider.driver === ProviderDriverKind.make("opencode")
     ? nextProvider
     : {
         ...nextProvider,

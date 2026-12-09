@@ -158,6 +158,34 @@ export function acpModeId(modes: AcpModes | undefined, plan: boolean): string | 
   return plan ? undefined : modes?.currentModeId;
 }
 
+/** A slash command OpenCode advertises, from an ACP `available_commands_update`. */
+export interface AcpAdvertisedCommand {
+  readonly name: string;
+  readonly description?: string;
+  readonly input?: { readonly hint: string };
+}
+
+/** Parses an ACP command list, skipping entries without a usable name. */
+export function acpAdvertisedCommands(value: unknown): AcpAdvertisedCommand[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((command): AcpAdvertisedCommand[] => {
+    if (!command || typeof command !== "object") return [];
+    const entry = command as {
+      name?: unknown;
+      description?: unknown;
+      input?: { hint?: unknown } | null;
+    };
+    if (typeof entry.name !== "string" || !entry.name.trim()) return [];
+    return [
+      {
+        name: entry.name,
+        ...(typeof entry.description === "string" ? { description: entry.description } : {}),
+        ...(typeof entry.input?.hint === "string" ? { input: { hint: entry.input.hint } } : {}),
+      },
+    ];
+  });
+}
+
 interface OpenCodeCursor {
   readonly acpSessionId: string;
   readonly threadId: ThreadId;
@@ -356,21 +384,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
     const handleUpdate = (state: SessionState, update: Record<string, unknown>) => {
       const kind = update.sessionUpdate;
       if (kind === "available_commands_update") {
-        const commands = Array.isArray(update.availableCommands) ? update.availableCommands : [];
-        options.onSlashCommands(
-          commands.flatMap((command) => {
-            if (!command || typeof command !== "object") return [];
-            const entry = command as { name?: unknown; description?: unknown; input?: { hint?: unknown } };
-            if (typeof entry.name !== "string" || !entry.name.trim()) return [];
-            return [
-              {
-                name: entry.name,
-                ...(typeof entry.description === "string" ? { description: entry.description } : {}),
-                ...(typeof entry.input?.hint === "string" ? { input: { hint: entry.input.hint } } : {}),
-              },
-            ];
-          }),
-        );
+        options.onSlashCommands(acpAdvertisedCommands(update.availableCommands));
         return;
       }
       if (kind === "current_mode_update" && typeof update.currentModeId === "string") {
@@ -480,6 +494,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
       threadId: ThreadId,
       cwd: string,
       start: (proc: AcpProcess) => Promise<AcpSessionSetup>,
+      onStarted: (proc: AcpProcess) => void,
     ) =>
       Effect.tryPromise({
         try: async () => {
@@ -509,6 +524,9 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             },
           });
           processRef = proc;
+          // Attach before the handshake so notifications sent during session setup
+          // (such as the slash command list) reach the session.
+          onStarted(proc);
           await proc.request("initialize", {
             protocolVersion: ACP_PROTOCOL_VERSION,
             clientCapabilities: ACP_CLIENT_CAPABILITIES,
@@ -595,14 +613,28 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             turns: [],
           };
           sessions.set(input.threadId, state);
-          const connected = yield* connect(input.threadId, cwd, async (proc) => {
-            if (cursor) {
-              // session/load replays history as updates; the session id stays the one we stored.
-              await proc.request("session/load", { sessionId: cursor.acpSessionId, cwd, mcpServers });
-              return { sessionId: cursor.acpSessionId };
-            }
-            return proc.request<AcpSessionSetup>("session/new", { cwd, mcpServers });
-          }).pipe(Effect.tapError(() => Effect.sync(() => sessions.delete(input.threadId))));
+          const connected = yield* connect(
+            input.threadId,
+            cwd,
+            async (proc) => {
+              if (cursor) {
+                // session/load replays history as updates; the session id stays the one we stored.
+                await proc.request("session/load", { sessionId: cursor.acpSessionId, cwd, mcpServers });
+                return { sessionId: cursor.acpSessionId };
+              }
+              return proc.request<AcpSessionSetup>("session/new", { cwd, mcpServers });
+            },
+            (proc) => {
+              state.process = proc;
+            },
+          ).pipe(
+            Effect.tapError(() =>
+              Effect.sync(() => {
+                killProcess(state);
+                if (sessions.get(input.threadId) === state) sessions.delete(input.threadId);
+              }),
+            ),
+          );
           state.process = connected.proc;
           state.acpSessionId = connected.setup.sessionId;
           state.modes = connected.setup.modes;

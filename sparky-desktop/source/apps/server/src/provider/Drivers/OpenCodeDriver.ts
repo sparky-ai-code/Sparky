@@ -28,9 +28,11 @@ import { mergeProviderInstanceEnvironment } from "../ProviderInstanceEnvironment
 import { makeProviderMaintenanceCapabilities } from "../providerMaintenance.ts";
 import { defaultProviderContinuationIdentity, type ProviderDriver } from "../ProviderDriver.ts";
 import {
+  acpAdvertisedCommands,
   acpModelOption,
   makeOpenCodeAdapter,
   OPENCODE_DRIVER,
+  type AcpAdvertisedCommand,
   type AcpSessionSetup,
 } from "../Layers/OpenCodeAdapter.ts";
 import { ACP_CLIENT_CAPABILITIES, ACP_PROTOCOL_VERSION, acpTextOf, startAcpProcess } from "../Layers/openCodeAcp.ts";
@@ -142,20 +144,39 @@ function probeOpenCodeVersion(binaryPath: string, environment: NodeJS.ProcessEnv
   });
 }
 
+interface SessionUpdateParams {
+  readonly update?: { readonly sessionUpdate?: unknown; readonly availableCommands?: unknown };
+}
+
+type OpenCodeProbe =
+  | {
+      readonly ok: true;
+      readonly models: ReadonlyArray<{ readonly value: string; readonly name: string }>;
+      readonly commands: ReadonlyArray<ServerProviderSlashCommand>;
+    }
+  | { readonly ok: false; readonly detail: string };
+
 /**
- * Opens one short-lived ACP session to read the models OpenCode lists for the
- * signed-in account. Returns an empty list when nothing is available.
+ * Opens one short-lived ACP session to read the models and slash commands
+ * OpenCode reports for the signed-in account. A failure is returned with its
+ * reason, so the caller can tell "no models" apart from "could not ask".
  */
 async function probeOpenCodeModels(
   binaryPath: string,
   environment: NodeJS.ProcessEnv,
   cwd: string,
-): Promise<Array<{ readonly value: string; readonly name: string }>> {
+): Promise<OpenCodeProbe> {
+  let commands: ServerProviderSlashCommand[] = [];
   const proc = startAcpProcess({
     binaryPath,
     cwd,
     environment,
-    onNotification: () => undefined,
+    onNotification: (method, params) => {
+      const update = (params as SessionUpdateParams | undefined)?.update;
+      if (method === "session/update" && update?.sessionUpdate === "available_commands_update") {
+        commands = acpAdvertisedCommands(update.availableCommands).map(toSlashCommand);
+      }
+    },
     onRequest: async () => ({ outcome: { outcome: "cancelled" } }),
     onExit: () => undefined,
   });
@@ -166,13 +187,25 @@ async function probeOpenCodeModels(
       clientCapabilities: ACP_CLIENT_CAPABILITIES,
     });
     const setup = await proc.request<AcpSessionSetup>("session/new", { cwd, mcpServers: [] });
-    return [...(acpModelOption(setup.configOptions)?.models ?? [])];
-  } catch {
-    return [];
+    const option = acpModelOption(setup.configOptions);
+    if (!option) {
+      return { ok: false, detail: "OpenCode did not report a model list." };
+    }
+    return { ok: true, models: option.models, commands };
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {
     clearTimeout(timer);
     proc.kill();
   }
+}
+
+function toSlashCommand(command: AcpAdvertisedCommand): ServerProviderSlashCommand {
+  return {
+    name: command.name,
+    ...(command.description ? { description: command.description } : {}),
+    ...(command.input ? { input: { hint: command.input.hint } } : {}),
+  };
 }
 
 /**
@@ -340,13 +373,20 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
         return slug ? [{ slug, name: slug, isCustom: true, capabilities: createModelCapabilities({ optionDescriptors: [] }) }] : [];
       });
 
-      const buildSnapshot = (slashCommands: ReadonlyArray<ServerProviderSlashCommand>) =>
+      const buildSnapshot = (fallbackCommands: ReadonlyArray<ServerProviderSlashCommand>) =>
         Effect.promise(async (): Promise<ServerProvider> => {
           const version = input.enabled ? await probeOpenCodeVersion(binaryPath, environment) : null;
           const installed = version !== null;
           const outdated = installed && compareSemverVersions(version, MIN_OPENCODE_VERSION) < 0;
-          const discovered = installed && input.enabled ? await probeOpenCodeModels(binaryPath, environment, server.cwd) : [];
-          const noCredentials = installed && input.enabled && discovered.length === 0;
+          const probe =
+            installed && input.enabled
+              ? await probeOpenCodeModels(binaryPath, environment, server.cwd)
+              : undefined;
+          const discovered = probe?.ok ? probe.models : [];
+          const probeFailed = probe !== undefined && !probe.ok;
+          const noModels = probe?.ok === true && discovered.length === 0;
+          const slashCommands =
+            probe?.ok && probe.commands.length > 0 ? probe.commands : fallbackCommands;
           const models = [
             ...discovered.map((model) => ({
               slug: model.value,
@@ -360,12 +400,14 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
           const message = !input.enabled
             ? undefined
             : !installed
-              ? "Install OpenCode on this environment, or set its executable path."
+              ? `OpenCode was not found at "${binaryPath}". Install it on this environment, or set its executable path.`
               : outdated
                 ? `OpenCode ${version} is older than the tested minimum ${MIN_OPENCODE_VERSION}. Update it.`
-                : noCredentials
-                  ? "OpenCode lists no models. Run `opencode auth login` on this environment and refresh."
-                  : undefined;
+                : probe && !probe.ok
+                  ? `OpenCode is installed but did not answer over ACP: ${probe.detail}`
+                  : noModels
+                    ? "OpenCode lists no models. Run `opencode auth login` on this environment, then refresh."
+                    : undefined;
           return {
             instanceId: input.instanceId,
             driver: OPENCODE_DRIVER,
@@ -378,9 +420,9 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
             version,
             status: !input.enabled
               ? "disabled"
-              : !installed
+              : !installed || probeFailed
                 ? "error"
-                : outdated || noCredentials
+                : outdated || noModels
                   ? "warning"
                   : "ready",
             auth: { status: "unknown" },
@@ -411,11 +453,7 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
         privateWorkspaceDir: resolve(server.stateDir, "opencode-chats"),
         onSlashCommands: (commands) => {
           // Runs when OpenCode advertises its commands for a session.
-          const slashCommands: ServerProviderSlashCommand[] = commands.map((command) => ({
-            name: command.name,
-            ...(command.description ? { description: command.description } : {}),
-            ...(command.input ? { input: { hint: command.input.hint } } : {}),
-          }));
+          const slashCommands = commands.map(toSlashCommand);
           Effect.runSync(
             Ref.get(snapshotRef).pipe(
               Effect.flatMap((current) => publishSnapshot({ ...current, slashCommands })),

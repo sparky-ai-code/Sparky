@@ -63,6 +63,7 @@ export const commanderAutomationProgram = Effect.gen(function* () {
   const triggers = createTriggerStore({
     rootDir: NodePath.join(serverConfig.stateDir, "commanders"),
   });
+  const nowIso = (): string => new Date().toISOString();
 
   // A Commander starts its agents as hidden threads. Record each one as a background thread
   // of that Commander, so it is tagged when it finishes a turn and so un-command can clean it up.
@@ -90,7 +91,7 @@ export const commanderAutomationProgram = Effect.gen(function* () {
             sourceThreadId: threadId,
             sourceEnvironmentId: String(environmentId),
             message: text,
-            createdAt: new Date().toISOString(),
+            createdAt: nowIso(),
           });
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       );

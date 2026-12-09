@@ -4,7 +4,6 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { isElectron } from "../env";
-import { isFlash } from "../flash";
 import { getLocalStorageItem } from "../hooks/useLocalStorage";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn, isMacPlatform } from "../lib/utils";
@@ -177,11 +176,11 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         }}
       >
         <ThreadSidebar />
-        {isFlash ? null : <PullRequestsSidebarEntry />}
+        <PullRequestsSidebarEntry />
         <WhiteboardSidebarEntry />
         <SpreadsheetSidebarEntry />
         <DocsSidebarEntry />
-        {isFlash ? null : <PluginsSidebarEntry />}
+        <PluginsSidebarEntry />
         <SidebarRail />
       </Sidebar>
       {children}

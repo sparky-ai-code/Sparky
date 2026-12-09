@@ -63,12 +63,6 @@ export const logWebSocketEventsFlag = Flag.boolean("log-websocket-events").pipe(
   Flag.withAlias("log-ws-events"),
   Flag.optional,
 );
-export const flashFlag = Flag.boolean("flash").pipe(
-  Flag.withDescription(
-    "Run as Sparky Flash, the lighter build with fewer features (equivalent to SPARKY_FLASH).",
-  ),
-  Flag.optional,
-);
 export const tailscaleServeFlag = Flag.boolean("tailscale-serve").pipe(
   Flag.withDescription(
     "Configure Tailscale Serve to expose this backend over HTTPS on the Tailnet.",
@@ -137,7 +131,6 @@ const EnvServerConfig = Config.all({
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
-  flash: Config.boolean("SPARKY_FLASH").pipe(Config.option, Config.map(Option.getOrUndefined)),
 });
 
 export interface CliServerFlags {
@@ -153,7 +146,6 @@ export interface CliServerFlags {
   readonly logWebSocketEvents: Option.Option<boolean>;
   readonly tailscaleServeEnabled: Option.Option<boolean>;
   readonly tailscaleServePort: Option.Option<number>;
-  readonly flash?: Option.Option<boolean>;
 }
 
 export interface CliAuthLocationFlags {
@@ -188,7 +180,6 @@ export const sharedServerCommandFlags = {
   logWebSocketEvents: logWebSocketEventsFlag,
   tailscaleServeEnabled: tailscaleServeFlag,
   tailscaleServePort: tailscaleServePortFlag,
-  flash: flashFlag,
 } as const;
 
 export const authLocationFlags = sharedServerLocationFlags;
@@ -234,7 +225,6 @@ export const resolveServerConfig = (
       logWebSocketEvents: flags.logWebSocketEvents ?? Option.none(),
       tailscaleServeEnabled: flags.tailscaleServeEnabled ?? Option.none(),
       tailscaleServePort: flags.tailscaleServePort ?? Option.none(),
-      flash: flags.flash ?? Option.none(),
     } satisfies CliServerFlags;
     const bootstrapFd = Option.getOrUndefined(normalizedFlags.bootstrapFd) ?? env.bootstrapFd;
     const bootstrapEnvelope =
@@ -338,10 +328,6 @@ export const resolveServerConfig = (
       ),
       () => 443,
     );
-    const flash = Option.getOrElse(
-      resolveOptionPrecedence(normalizedFlags.flash, Option.fromUndefinedOr(env.flash)),
-      () => false,
-    );
     const staticDir = devUrl ? undefined : yield* ServerConfig.resolveStaticDir();
     const host = Option.getOrElse(
       resolveOptionPrecedence(
@@ -386,7 +372,6 @@ export const resolveServerConfig = (
       logWebSocketEvents,
       tailscaleServeEnabled,
       tailscaleServePort,
-      flash,
     };
 
     return config;

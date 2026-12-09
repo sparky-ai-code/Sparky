@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { vi } from "vite-plus/test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -13,7 +12,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import * as RelayClient from "@sparky/shared/relayClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ServerConfig from "../config.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
 
 const relayClientAvailableLayer = Layer.succeed(
@@ -40,9 +38,6 @@ const runtimeDependencies = (
     Layer.mock(ServerSecretStore.ServerSecretStore)({
       get: () => Effect.succeed(Option.none()),
     }),
-    ServerConfig.layerTest(process.cwd(), { prefix: "t3-managed-endpoint-test-" }).pipe(
-      Layer.provide(NodeServices.layer),
-    ),
   );
 
 const buildCloudManagedEndpointRuntime = (

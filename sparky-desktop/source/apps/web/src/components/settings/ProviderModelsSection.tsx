@@ -209,6 +209,9 @@ export function ProviderModelsSection({
           if (descriptors.some((descriptor) => descriptor.id === "thinking")) {
             capLabels.push("Thinking");
           }
+          if (descriptors.some((descriptor) => descriptor.id === "contextWindow")) {
+            capLabels.push("Context window");
+          }
           if (
             descriptors.some(
               (descriptor) =>

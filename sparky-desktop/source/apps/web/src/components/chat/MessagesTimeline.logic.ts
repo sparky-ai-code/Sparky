@@ -57,8 +57,21 @@ export function resolveTimelineIsAtEnd(state: TimelineEndState | undefined): boo
   return state?.isNearEnd ?? state?.isAtEnd;
 }
 
+/**
+ * The rail's track always keeps a fixed spacing per tick, so long threads grow
+ * the track instead of squashing the ticks together. The visible rail is capped
+ * at TIMELINE_MINIMAP_MAX_HEIGHT_CSS and scrolls the track inside it.
+ */
+export function resolveTimelineMinimapTrackHeightPx(itemCount: number): number {
+  return Math.max(1, (itemCount - 1) * TIMELINE_MINIMAP_ITEM_SPACING);
+}
+
+export function resolveTimelineMinimapTickOffsetPx(index: number): number {
+  return Math.max(0, index) * TIMELINE_MINIMAP_ITEM_SPACING;
+}
+
 export function resolveTimelineMinimapHeightStyle(itemCount: number): string {
-  const naturalHeight = Math.max(1, (itemCount - 1) * TIMELINE_MINIMAP_ITEM_SPACING);
+  const naturalHeight = resolveTimelineMinimapTrackHeightPx(itemCount);
   return `min(${naturalHeight}px, ${TIMELINE_MINIMAP_MAX_HEIGHT_CSS})`;
 }
 

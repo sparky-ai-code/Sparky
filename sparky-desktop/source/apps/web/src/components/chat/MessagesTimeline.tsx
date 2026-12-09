@@ -21,6 +21,7 @@ import {
   type MouseEvent,
   type ReactNode,
   type ComponentType,
+  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
@@ -134,8 +135,11 @@ import {
   resolveTimelineMinimapHitStripWidth,
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapInteractiveWidth,
+  resolveTimelineMinimapTickOffsetPx,
   resolveTimelineMinimapTopPercent,
+  resolveTimelineMinimapTrackHeightPx,
   resolveStreamingMarkdownFlushDelay,
+  TIMELINE_MINIMAP_ITEM_SPACING,
   resolveWorkEntryToolKey,
   claudeCodeToolHeading,
   type StableMessagesTimelineRowsState,
@@ -295,6 +299,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
+  const minimapScrollRef = useRef<HTMLDivElement | null>(null);
 
   const onToggleTurnFold = useCallback((turnId: TurnId) => {
     setExpandedTurnIds((existing) => {
@@ -445,6 +450,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     const scrollTop = state.scroll ?? 0;
     const scrollBottom = scrollTop + (state.scrollLength ?? 0);
 
+    let firstInViewStrip: HTMLSpanElement | null = null;
     for (const item of minimapItems) {
       const strip = minimapStripMap.get(item.id);
       if (!strip) {
@@ -459,6 +465,16 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         rowTop + Math.max(1, rowHeight ?? 1) > scrollTop;
 
       strip.dataset.inView = inView ? "true" : "false";
+      if (inView && firstInViewStrip === null) {
+        firstInViewStrip = strip;
+      }
+    }
+
+    // Follow the chat with the rail, but only nudge it when the highlighted tick
+    // leaves the rail's visible area, and never while the pointer is on the rail.
+    const scroller = minimapScrollRef.current;
+    if (firstInViewStrip && scroller && !scroller.matches(":hover")) {
+      keepTimelineMinimapStripVisible(scroller, firstInViewStrip);
     }
   }, [listRef, minimapItems, minimapStripMap, onIsAtEndChange]);
 
@@ -602,6 +618,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             bottomInset={contentInsetEndAdjustment}
             hasPersistentGutter={minimapHasPersistentGutter}
             hitStripWidth={minimapHitStripWidth}
+            scrollRef={minimapScrollRef}
             stripMap={minimapStripMap}
             onSelect={(item) => {
               onManualNavigation();
@@ -697,11 +714,30 @@ function timelineMinimapEventTargetsPreview(target: EventTarget): boolean {
   return target instanceof Element && target.closest("[data-minimap-preview]") !== null;
 }
 
+/**
+ * Scrolls the rail just enough to bring `strip` back inside its visible area,
+ * leaving a small margin so the tick does not sit flush against an edge.
+ */
+function keepTimelineMinimapStripVisible(scroller: HTMLElement, strip: HTMLElement) {
+  const margin = TIMELINE_MINIMAP_ITEM_SPACING * 2;
+  const stripTop = strip.offsetTop;
+  const stripBottom = stripTop + strip.offsetHeight;
+  const visibleTop = scroller.scrollTop;
+  const visibleBottom = visibleTop + scroller.clientHeight;
+
+  if (stripTop < visibleTop + margin) {
+    scroller.scrollTop = Math.max(0, stripTop - margin);
+  } else if (stripBottom > visibleBottom - margin) {
+    scroller.scrollTop = stripBottom - scroller.clientHeight + margin;
+  }
+}
+
 function TimelineMinimap({
   bottomInset,
   hasPersistentGutter,
   hitStripWidth,
   items,
+  scrollRef,
   stripMap,
   onSelect,
 }: {
@@ -709,18 +745,22 @@ function TimelineMinimap({
   hasPersistentGutter: boolean;
   hitStripWidth: number;
   items: ReadonlyArray<TimelineMinimapItem>;
+  scrollRef: RefObject<HTMLDivElement | null>;
   stripMap: Map<string, HTMLSpanElement>;
   onSelect: (item: TimelineMinimapItem) => void;
 }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [railScrollTop, setRailScrollTop] = useState(0);
+  const trackRef = useRef<HTMLDivElement | null>(null);
 
   const resolvedActiveIndex =
     activeIndex !== null && activeIndex < items.length ? activeIndex : null;
   const activeItem = resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null);
-  const activeTopPercent =
+  // Tooltip sits beside the active tick in the visible rail, so subtract the rail's scroll.
+  const activeTickTop =
     resolvedActiveIndex === null
       ? 0
-      : resolveTimelineMinimapTopPercent(resolvedActiveIndex, items.length);
+      : resolveTimelineMinimapTickOffsetPx(resolvedActiveIndex) - railScrollTop;
   const activeTooltipTranslate =
     resolvedActiveIndex === null
       ? "-50%"
@@ -732,7 +772,9 @@ function TimelineMinimap({
 
   const resolveActiveIndexFromPointer = useCallback(
     (event: MouseEvent<HTMLElement>) => {
-      const rect = event.currentTarget.getBoundingClientRect();
+      // Measure the full track, not the visible button, so pointer positions map to
+      // ticks correctly while the rail is scrolled.
+      const rect = (trackRef.current ?? event.currentTarget).getBoundingClientRect();
       return resolveTimelineMinimapIndexFromPointer({
         itemCount: items.length,
         railTop: rect.top,
@@ -835,45 +877,58 @@ function TimelineMinimap({
           }}
           type="button"
         >
-          <div className="absolute top-0 left-3 h-full w-px bg-border/15" />
-          {items.map((item, index) => {
-            const top = `${resolveTimelineMinimapTopPercent(index, items.length)}%`;
-            const activeDistance =
-              resolvedActiveIndex === null ? null : Math.abs(index - resolvedActiveIndex);
-            return (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "pointer-events-none absolute left-0 h-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/35 transition-[background-color,width] duration-150 data-[in-view=true]:bg-foreground/90",
-                  activeDistance === 0
-                    ? "w-6 bg-muted-foreground/75"
-                    : activeDistance === 1
-                      ? "w-4"
-                      : activeDistance === 2
-                        ? "w-2.5"
-                        : "w-2",
-                )}
-                data-in-view="false"
-                data-minimap-strip
-                key={item.id}
-                ref={(node) => {
-                  if (node) {
-                    stripMap.set(item.id, node);
-                  } else {
-                    stripMap.delete(item.id);
-                  }
-                }}
-                style={{ top }}
-              />
-            );
-          })}
+          <div
+            className="absolute top-0 bottom-0 left-0 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            onScroll={(event) => setRailScrollTop(event.currentTarget.scrollTop)}
+            ref={scrollRef}
+            style={{ width: "max(100%, 1.5rem)" }}
+          >
+            <div
+              className="relative w-full"
+              ref={trackRef}
+              style={{ height: resolveTimelineMinimapTrackHeightPx(items.length) }}
+            >
+              <div className="absolute top-0 left-3 h-full w-px bg-border/15" />
+              {items.map((item, index) => {
+                const top = `${resolveTimelineMinimapTopPercent(index, items.length)}%`;
+                const activeDistance =
+                  resolvedActiveIndex === null ? null : Math.abs(index - resolvedActiveIndex);
+                return (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute left-0 h-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/35 transition-[background-color,width] duration-150 data-[in-view=true]:bg-foreground/90",
+                      activeDistance === 0
+                        ? "w-6 bg-muted-foreground/75"
+                        : activeDistance === 1
+                          ? "w-4"
+                          : activeDistance === 2
+                            ? "w-2.5"
+                            : "w-2",
+                    )}
+                    data-in-view="false"
+                    data-minimap-strip
+                    key={item.id}
+                    ref={(node) => {
+                      if (node) {
+                        stripMap.set(item.id, node);
+                      } else {
+                        stripMap.delete(item.id);
+                      }
+                    }}
+                    style={{ top }}
+                  />
+                );
+              })}
+            </div>
+          </div>
           {activeItem ? (
             <span
               className="pointer-events-auto absolute left-8 w-80 cursor-text select-text"
               data-minimap-preview
               onMouseMove={(event) => event.stopPropagation()}
               style={{
-                top: `${activeTopPercent}%`,
+                top: `${activeTickTop}px`,
                 transform: `translateY(${activeTooltipTranslate})`,
               }}
             >

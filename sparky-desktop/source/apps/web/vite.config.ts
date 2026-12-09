@@ -40,9 +40,6 @@ const configuredHostedAppUrl = (() => {
   }
   return undefined;
 })();
-const flashEnv = process.env.SPARKY_FLASH?.trim().toLowerCase();
-// Sparky Flash: a lighter build with fewer features (see FLASH.md).
-const flashBuild = flashEnv === "1" || flashEnv === "true";
 const sourcemapEnv = process.env.T3CODE_WEB_SOURCEMAP?.trim().toLowerCase();
 
 // Vite 8.1's experimental bundled dev mode: serves rolldown-bundled chunks in
@@ -149,7 +146,6 @@ export default defineConfig(({ mode }) => {
       "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(
         demoBuild ? "latest" : configuredHostedAppChannel,
       ),
-      "import.meta.env.VITE_SPARKY_FLASH": JSON.stringify(flashBuild ? "true" : "false"),
       "import.meta.env.VITE_SPARKY_DEMO": JSON.stringify(demoBuild ? "true" : "false"),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
     },

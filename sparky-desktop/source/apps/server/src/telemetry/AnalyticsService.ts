@@ -181,15 +181,6 @@ export const make = Effect.gen(function* () {
   return AnalyticsService.of({ record, flush });
 });
 
-/**
- * Sparky Flash drops analytics entirely: no identifier lookup, no buffer, no
- * flush fiber, and no network calls. Callers keep using `record` as before.
- */
-export const layer = Layer.unwrap(
-  Effect.gen(function* () {
-    const { flash } = yield* ServerConfig.ServerConfig;
-    return flash ? AnalyticsService.layerTest : Layer.effect(AnalyticsService, make);
-  }),
-);
+export const layer = Layer.effect(AnalyticsService, make);
 
 export const layerTest = AnalyticsService.layerTest;

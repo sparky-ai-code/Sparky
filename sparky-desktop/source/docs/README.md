@@ -1,7 +1,6 @@
 # Documentation
 
 - [Getting started](./getting-started/quick-start.md)
-- [Sparky Flash](./getting-started/sparky-flash.md)
 - [Architecture](./architecture/overview.md)
 - [Sparky Cloud](./cloud/sparky-connect-neon-auth.md)
 - [Integrations](./integrations/source-control-providers.md)

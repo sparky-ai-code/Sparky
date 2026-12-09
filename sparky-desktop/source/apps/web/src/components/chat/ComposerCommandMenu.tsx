@@ -10,7 +10,6 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
 import { formatProviderSkillInstallSource } from "~/providerSkillPresentation";
-import { isFlash } from "~/flash";
 import { cn } from "~/lib/utils";
 import { PluginLogo } from "../plugins/PluginLogo";
 import { searchPlugins, type PluginDefinition } from "../plugins/pluginCatalog";
@@ -179,11 +178,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       ),
     [props.items],
   );
-  // Flash ships without plugins, so the composer menu never suggests them.
-  const pluginItems = useMemo(
-    () => (isFlash ? [] : searchPlugins(props.pluginQuery)),
-    [props.pluginQuery],
-  );
+  const pluginItems = useMemo(() => searchPlugins(props.pluginQuery), [props.pluginQuery]);
   const pathPicker = props.triggerKind === "path";
 
   useEffect(() => {

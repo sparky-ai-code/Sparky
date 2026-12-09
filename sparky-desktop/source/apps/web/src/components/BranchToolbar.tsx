@@ -12,7 +12,6 @@ import {
 import { memo, useMemo } from "react";
 
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
-import { isFlash } from "../flash";
 import { useProject, useThread } from "../state/entities";
 import { useIsMobile } from "../hooks/useMediaQuery";
 import {
@@ -312,9 +311,7 @@ export const BranchToolbar = memo(function BranchToolbar({
         />
       </div>
 
-      {isFlash ? null : (
-        <ComposerPluginDock {...(onPluginSelect ? { onPluginSelect } : {})} />
-      )}
+      <ComposerPluginDock {...(onPluginSelect ? { onPluginSelect } : {})} />
     </div>
   );
 });

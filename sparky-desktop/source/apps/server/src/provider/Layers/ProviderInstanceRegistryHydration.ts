@@ -51,15 +51,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
-import {
-  BUILT_IN_DRIVERS,
-  builtInDriversFor,
-  FLASH_DRIVERS,
-  type BuiltInDriversEnv,
-} from "../builtInDrivers.ts";
-import type { AnyProviderDriver } from "../ProviderDriver.ts";
+import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "../builtInDrivers.ts";
 import { ProviderInstanceRegistry } from "../Services/ProviderInstanceRegistry.ts";
 import { ProviderInstanceRegistryMutator } from "../Services/ProviderInstanceRegistryMutator.ts";
 import { ProviderInstanceRegistryMutableLayer } from "./ProviderInstanceRegistryLive.ts";
@@ -73,32 +66,19 @@ import { ProviderInstanceRegistryMutableLayer } from "./ProviderInstanceRegistry
  *      is *not* already in the explicit map, synthesize an entry from the
  *      matching legacy `settings.providers.<kind>` blob.
  *
- * In Sparky Flash (`drivers === FLASH_DRIVERS`) explicit entries for
- * drivers Flash does not ship are dropped instead of surfacing as
- * "unavailable" providers.
- *
  * The returned map is the input the registry consumes; pure & exported
  * separately so the hydration logic can be exercised by unit tests
  * without layering.
  */
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
-  drivers: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = BUILT_IN_DRIVERS,
 ): ProviderInstanceConfigMap => {
   const configMap: Record<string, ProviderInstanceConfig> = {
     ...settings.providerInstances,
   };
-  if (drivers === FLASH_DRIVERS) {
-    const shipped = new Set(drivers.map((driver) => String(driver.driverKind)));
-    for (const [instanceId, entry] of Object.entries(configMap)) {
-      if (!shipped.has(String(entry.driver))) {
-        delete configMap[instanceId];
-      }
-    }
-  }
   const legacyProviders = settings.providers as unknown as Record<string, unknown>;
 
-  for (const driver of drivers) {
+  for (const driver of BUILT_IN_DRIVERS) {
     const instanceId = defaultInstanceIdForDriver(driver.driverKind);
     if (configMap[instanceId] !== undefined) {
       continue;
@@ -136,28 +116,27 @@ export const deriveProviderInstanceConfigMap = (
  * configs, so the only way the watcher could fail is a settings stream
  * tear-down, which logs and exits cleanly.
  */
-const makeSettingsWatcher = (drivers: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>>) =>
-  Layer.effectDiscard(
-    Effect.gen(function* () {
-      const mutator = yield* ProviderInstanceRegistryMutator;
-      const serverSettings = yield* ServerSettingsService;
-      const settingsChanges = serverSettings.subscribeChanges
-        ? Stream.fromSubscription(yield* serverSettings.subscribeChanges)
-        : serverSettings.streamChanges;
-      yield* settingsChanges.pipe(
-        Stream.runForEach((next) =>
-          mutator
-            .reconcile(deriveProviderInstanceConfigMap(next, drivers))
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logError("ProviderInstanceRegistry reconcile failed", cause),
-              ),
+const SettingsWatcherLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const mutator = yield* ProviderInstanceRegistryMutator;
+    const serverSettings = yield* ServerSettingsService;
+    const settingsChanges = serverSettings.subscribeChanges
+      ? Stream.fromSubscription(yield* serverSettings.subscribeChanges)
+      : serverSettings.streamChanges;
+    yield* settingsChanges.pipe(
+      Stream.runForEach((next) =>
+        mutator
+          .reconcile(deriveProviderInstanceConfigMap(next))
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError("ProviderInstanceRegistry reconcile failed", cause),
             ),
-        ),
-        Effect.forkScoped,
-      );
-    }),
-  );
+          ),
+      ),
+      Effect.forkScoped,
+    );
+  }),
+);
 
 /**
  * Hydrate `ProviderInstanceRegistry` from `ServerSettings` and keep it in
@@ -181,8 +160,6 @@ export const ProviderInstanceRegistryHydrationLive: Layer.Layer<
   BuiltInDriversEnv | ServerSettingsService
 > = Layer.unwrap(
   Effect.gen(function* () {
-    const { flash } = yield* ServerConfig;
-    const drivers = builtInDriversFor(flash);
     const serverSettings = yield* ServerSettingsService;
     const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
       Effect.orElseSucceed(() => undefined),
@@ -190,13 +167,13 @@ export const ProviderInstanceRegistryHydrationLive: Layer.Layer<
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings, drivers);
+        : deriveProviderInstanceConfigMap(initialSettings);
 
     const mutableLayer = ProviderInstanceRegistryMutableLayer({
-      drivers,
+      drivers: BUILT_IN_DRIVERS,
       configMap: initialConfigMap,
     });
 
-    return makeSettingsWatcher(drivers).pipe(Layer.provideMerge(mutableLayer));
+    return SettingsWatcherLive.pipe(Layer.provideMerge(mutableLayer));
   }),
 ) as Layer.Layer<ProviderInstanceRegistry, never, BuiltInDriversEnv | ServerSettingsService>;

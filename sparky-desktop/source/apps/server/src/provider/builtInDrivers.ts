@@ -41,15 +41,3 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   SparkyDriver,
   ClaudeCodeDriver,
 ];
-
-/**
- * Sparky Flash ships one provider: the built-in Sparky driver. Claude Code
- * and any other driver are not registered, so their instances never start.
- */
-export const FLASH_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [SparkyDriver];
-
-/** The driver set for this build: all built-ins, or Flash's single driver. */
-export const builtInDriversFor = (
-  flash: boolean,
-): ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> =>
-  flash ? FLASH_DRIVERS : BUILT_IN_DRIVERS;

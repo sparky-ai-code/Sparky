@@ -4,6 +4,9 @@ import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useClientSettings } from "~/hooks/useSettings";
+import { usePrimaryEnvironment } from "../../state/environments";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import {
   findOrCreateSidebarEntryHost,
   SIDEBAR_HORIZONTAL_ACTION_BUTTON_CLASS,
@@ -19,8 +22,20 @@ export function SpreadsheetSidebarEntry() {
   const { isMobile, setOpenMobile } = useSidebar();
   const horizontal = useClientSettings((settings) => settings.sidebarLayout) === "horizontal";
   const [host, setHost] = useState<HTMLElement | null>(null);
+  // Show this entry only while the thread has at least one spreadsheet artifact.
+  const environmentId = usePrimaryEnvironment()?.environmentId ?? null;
+  const listQuery = useEnvironmentQuery(
+    environmentId === null ? null : serverEnvironment.spreadsheetList({ environmentId, input: {} }),
+  );
+  const { refresh: refreshList } = listQuery;
+  const hasItems = (listQuery.data?.spreadsheets.length ?? 0) > 0;
+  // Artifacts are often created from other pages, so re-check the list whenever the route changes.
+  useEffect(() => {
+    refreshList();
+  }, [pathname, refreshList]);
 
   useEffect(() => {
+    if (!hasItems) return;
     let currentHost: HTMLElement | null = null;
     const attach = () => {
       const nextHost = findOrCreateSidebarEntryHost({ hostAttribute: HOST_ATTRIBUTE, horizontal });
@@ -38,14 +53,14 @@ export function SpreadsheetSidebarEntry() {
       currentHost?.remove();
       setHost(null);
     };
-  }, [horizontal]);
+  }, [horizontal, hasItems]);
 
   const handleClick = useCallback(() => {
     if (isMobile) setOpenMobile(false);
     void navigate({ to: "/spreadsheets" });
   }, [isMobile, navigate, setOpenMobile]);
 
-  if (!host) return null;
+  if (!host || !hasItems) return null;
 
   const isActive = pathname === "/spreadsheets";
 

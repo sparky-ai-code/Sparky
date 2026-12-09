@@ -151,7 +151,7 @@ export function PluginsSettingsPanel() {
                     size="sm"
                     variant="outline"
                     disabled={busyPluginId !== null}
-                    className="shrink-0 text-destructive"
+                    className="shrink-0 text-destructive hover:text-destructive"
                     onClick={() => void remove(plugin.id)}
                   >
                     {busy ? (

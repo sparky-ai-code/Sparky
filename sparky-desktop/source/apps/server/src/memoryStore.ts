@@ -141,9 +141,7 @@ const make = Effect.gen(function* () {
 });
 
 const flashUnavailable = (operation: string) =>
-  Effect.fail(
-    new MemoryError({ operation, message: "Memory is not available in Sparky Flash." }),
-  );
+  Effect.fail(new MemoryError({ operation, message: "Memory is not available in Sparky Flash." }));
 
 /**
  * Sparky Flash drops memory: listing returns nothing and writes are refused,

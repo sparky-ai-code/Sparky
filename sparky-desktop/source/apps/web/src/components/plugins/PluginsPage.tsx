@@ -51,8 +51,9 @@ function PluginTile({
         onClick={() => (connected ? onDisconnect(plugin.id) : onConnect(plugin.id))}
         className={cn(
           "h-5 min-w-[58px] rounded-[5px] border border-border/75 bg-background/55 px-2 text-[9px] text-foreground/80 backdrop-blur-xl transition",
-          "disabled:cursor-wait disabled:opacity-45",
-          connected && "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100",
+          "hover:bg-accent/65 hover:text-foreground disabled:cursor-wait disabled:opacity-45",
+          connected &&
+            "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100",
         )}
       >
         {busy ? "…" : connected ? "Disconnect" : "Connect"}

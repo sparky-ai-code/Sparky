@@ -89,7 +89,7 @@ function SidebarControl() {
                 "pointer-events-auto",
                 isSidebarVisible &&
                   stageBackdropVariant &&
-                  "[&_svg]:text-white/85!",
+                  "hover:bg-white/15 [&_svg]:text-white/85! [&_svg]:hover:text-white!",
               )}
               aria-label="Toggle main sidebar"
             />

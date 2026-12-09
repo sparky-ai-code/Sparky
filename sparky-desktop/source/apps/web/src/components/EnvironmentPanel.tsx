@@ -88,7 +88,7 @@ function Section(props: {
         {props.count > MAX_VISIBLE_ITEMS ? (
           <button
             type="button"
-            className="text-[11px] text-muted-foreground/60"
+            className="text-[11px] text-muted-foreground/60 hover:text-foreground"
             onClick={props.onToggle}
           >
             {props.expanded ? "Show less" : "Show all"}

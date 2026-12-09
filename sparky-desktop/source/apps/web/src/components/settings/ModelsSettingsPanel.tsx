@@ -547,7 +547,7 @@ export function ModelsSettingsPanel() {
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70 transition-colors disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground/70 transition-colors hover:text-foreground disabled:opacity-50"
                                 disabled={codexAuthBusy || codexAuth?.authenticated === true}
                                 onClick={() => void updateCodexAuthentication("login")}
                               >
@@ -567,7 +567,7 @@ export function ModelsSettingsPanel() {
                                     <button
                                       type="button"
                                       aria-label="ChatGPT device-code sign-in requirements"
-                                      className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground/60 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                      className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                                     >
                                       <InfoIcon className="size-3.5" aria-hidden />
                                     </button>
@@ -601,7 +601,7 @@ export function ModelsSettingsPanel() {
                               {codexAuth?.authenticated ? (
                                 <button
                                   type="button"
-                                  className="text-xs text-muted-foreground/60 disabled:opacity-50"
+                                  className="text-xs text-muted-foreground/60 hover:text-foreground disabled:opacity-50"
                                   disabled={codexAuthBusy}
                                   onClick={() => void updateCodexAuthentication("logout")}
                                 >
@@ -673,7 +673,7 @@ export function ModelsSettingsPanel() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="h-9 shrink-0 gap-1.5 text-destructive"
+                            className="h-9 shrink-0 gap-1.5 text-destructive hover:text-destructive"
                             onClick={() => commitProviderKey(api, "")}
                           >
                             <Trash2Icon className="size-3.5" /> Remove

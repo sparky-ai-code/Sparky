@@ -1415,10 +1415,7 @@ const makeWsRpcLayer = (
                     toDispatchCommandError(cause, "Could not read the target thread."),
                   ),
                 );
-              if (
-                Option.isNone(thread) ||
-                thread.value.archivedAt !== null
-              ) {
+              if (Option.isNone(thread) || thread.value.archivedAt !== null) {
                 return yield* Effect.fail(
                   new OrchestrationDispatchCommandError({
                     message: "The target thread was not found or is archived.",
@@ -1685,7 +1682,7 @@ const makeWsRpcLayer = (
               }
 
               const snapshot = yield* projectionSnapshotQuery
-                .getThreadDetailSnapshot(input.threadId)
+                .getThreadDetailSnapshot(input.threadId, { messageLimit: input.messageLimit })
                 .pipe(
                   Effect.mapError(
                     (cause) =>
@@ -1903,7 +1900,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.commanderList]: () =>
           observeRpcEffect(
             WS_METHODS.commanderList,
-            CommanderService.commanderCall("list", () => commanders.list().then((commanderList) => ({ commanders: commanderList }))),
+            CommanderService.commanderCall("list", () =>
+              commanders.list().then((commanderList) => ({ commanders: commanderList })),
+            ),
             { "rpc.aggregate": "commander" },
           ),
         [WS_METHODS.commanderPromote]: (input) =>
@@ -1915,7 +1914,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.commanderSetIcon]: (input) =>
           observeRpcEffect(
             WS_METHODS.commanderSetIcon,
-            CommanderService.commanderCall("setIcon", () => commanders.setIcon(input.threadId, input.icon)),
+            CommanderService.commanderCall("setIcon", () =>
+              commanders.setIcon(input.threadId, input.icon),
+            ),
             { "rpc.aggregate": "commander" },
           ),
         [WS_METHODS.commanderUncommand]: (input) =>
@@ -1933,7 +1934,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.commanderMemoryRead]: (input) =>
           observeRpcEffect(
             WS_METHODS.commanderMemoryRead,
-            CommanderService.commanderCall("memory.read", () => commanders.readMemory(input.threadId)),
+            CommanderService.commanderCall("memory.read", () =>
+              commanders.readMemory(input.threadId),
+            ),
             { "rpc.aggregate": "commander" },
           ),
         [WS_METHODS.commanderMemoryWrite]: (input) =>

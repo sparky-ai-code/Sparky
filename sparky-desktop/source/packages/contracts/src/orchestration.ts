@@ -15,6 +15,7 @@ import {
   IsoDateTime,
   MessageId,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ProviderItemId,
   ThreadId,
@@ -506,6 +507,12 @@ export const OrchestrationSubscribeThreadInput = Schema.Struct({
    * snapshot or catch-up replay and before it begins emitting live events.
    */
   requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+  /**
+   * When provided, a thread with more than THREAD_MESSAGE_WINDOW_THRESHOLD
+   * messages returns only its most recent `messageLimit` messages in the
+   * snapshot. Shorter threads are returned in full. Omitted means full history.
+   */
+  messageLimit: Schema.optionalKey(PositiveInt),
 });
 export type OrchestrationSubscribeThreadInput = typeof OrchestrationSubscribeThreadInput.Type;
 
@@ -514,6 +521,20 @@ export const OrchestrationThreadDetailSnapshot = Schema.Struct({
   thread: OrchestrationThread,
 });
 export type OrchestrationThreadDetailSnapshot = typeof OrchestrationThreadDetailSnapshot.Type;
+
+/**
+ * Long threads open with a window of recent messages. Threads with at most
+ * THREAD_MESSAGE_WINDOW_THRESHOLD messages are always loaded in full; longer
+ * threads load THREAD_MESSAGE_WINDOW_SIZE messages at a time.
+ */
+export const THREAD_MESSAGE_WINDOW_THRESHOLD = 200;
+export const THREAD_MESSAGE_WINDOW_SIZE = 100;
+
+export const OrchestrationThreadMessagePage = Schema.Struct({
+  messages: Schema.Array(OrchestrationMessage),
+  hasOlderMessages: Schema.Boolean,
+});
+export type OrchestrationThreadMessagePage = typeof OrchestrationThreadMessagePage.Type;
 
 export const ProjectCreateCommand = Schema.Struct({
   type: Schema.Literal("project.create"),
@@ -1309,13 +1330,15 @@ export const OrchestrationEnqueueAgentMessageInput = Schema.Struct({
   message: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
 });
-export type OrchestrationEnqueueAgentMessageInput = typeof OrchestrationEnqueueAgentMessageInput.Type;
+export type OrchestrationEnqueueAgentMessageInput =
+  typeof OrchestrationEnqueueAgentMessageInput.Type;
 
 export const OrchestrationEnqueueAgentMessageResult = Schema.Struct({
   inboxId: TrimmedNonEmptyString,
   status: Schema.Literal("queued"),
 });
-export type OrchestrationEnqueueAgentMessageResult = typeof OrchestrationEnqueueAgentMessageResult.Type;
+export type OrchestrationEnqueueAgentMessageResult =
+  typeof OrchestrationEnqueueAgentMessageResult.Type;
 
 export const OrchestrationRpcSchemas = {
   dispatchCommand: {

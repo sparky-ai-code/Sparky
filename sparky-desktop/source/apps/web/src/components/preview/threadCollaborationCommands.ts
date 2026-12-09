@@ -21,7 +21,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 class ThreadRelayError extends Data.TaggedError("ThreadRelayError")<{ readonly message: string }> {}
 const invalid = (message: string) => new ThreadRelayError({ message });
 
-const requirePreparedConnection = Effect.gen(function* () {
+export const requirePreparedConnection = Effect.gen(function* () {
   const supervisor = yield* EnvironmentSupervisor;
   const connection = yield* SubscriptionRef.get(supervisor.state);
   const prepared = yield* SubscriptionRef.get(supervisor.prepared);

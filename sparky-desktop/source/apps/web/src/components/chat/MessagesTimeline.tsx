@@ -251,6 +251,8 @@ interface MessagesTimelineProps {
   onManualNavigation: () => void;
   autoScrollThreads?: boolean;
   hideEmptyPlaceholder?: boolean;
+  /** Called when the user scrolls near the top; loads the next page of older messages. */
+  onStartReached?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -288,6 +290,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onManualNavigation,
   autoScrollThreads = true,
   hideEmptyPlaceholder = false,
+  onStartReached,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -394,9 +397,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   );
   const rowsForDisplay = useMemo(
     () =>
-      workspaceContextEnabled
-        ? rawRows
-        : rawRows.filter((row) => row.kind !== "work-activity"),
+      workspaceContextEnabled ? rawRows : rawRows.filter((row) => row.kind !== "work-activity"),
     [rawRows, workspaceContextEnabled],
   );
   const rows = useStableRows(rowsForDisplay);
@@ -590,6 +591,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
               size: false,
             }}
             onScroll={handleScroll}
+            onStartReached={onStartReached}
+            onStartReachedThreshold={0.5}
             className="scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain px-3 [overflow-anchor:none] sm:px-5"
             ListHeaderComponent={TIMELINE_LIST_HEADER}
             ListFooterComponent={TIMELINE_LIST_FOOTER}

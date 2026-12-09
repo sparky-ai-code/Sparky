@@ -9,14 +9,14 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as SchedulesRouteImport } from './routes/schedules'
-import { Route as DocsRouteImport } from './routes/docs'
-import { Route as PullRequestsRouteImport } from './routes/pull-requests'
 import { Route as WhiteboardsRouteImport } from './routes/whiteboards'
 import { Route as SpreadsheetsRouteImport } from './routes/spreadsheets'
+import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SchedulesRouteImport } from './routes/schedules'
+import { Route as PullRequestsRouteImport } from './routes/pull-requests'
 import { Route as PluginsRouteImport } from './routes/plugins'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as DocsRouteImport } from './routes/docs'
 import { Route as ChatRouteImport } from './routes/_chat'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as SettingsSourceControlRouteImport } from './routes/settings.source-control'
@@ -25,8 +25,8 @@ import { Route as SettingsPersonalizeRouteImport } from './routes/settings.perso
 import { Route as SettingsModelsRouteImport } from './routes/settings.models'
 import { Route as SettingsMemoryRouteImport } from './routes/settings.memory'
 import { Route as SettingsMcpRouteImport } from './routes/settings.mcp'
-import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
 import { Route as SettingsLanguageRouteImport } from './routes/settings.language'
+import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
 import { Route as SettingsInstructionsRouteImport } from './routes/settings.instructions'
 import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
 import { Route as SettingsDiagnosticsRouteImport } from './routes/settings.diagnostics'
@@ -38,26 +38,6 @@ import { Route as SettingsAnalyticsRouteImport } from './routes/settings.analyti
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 
-const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SchedulesRoute = SchedulesRouteImport.update({
-  id: '/schedules',
-  path: '/schedules',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DocsRoute = DocsRouteImport.update({
-  id: '/docs',
-  path: '/docs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PullRequestsRoute = PullRequestsRouteImport.update({
-  id: '/pull-requests',
-  path: '/pull-requests',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const WhiteboardsRoute = WhiteboardsRouteImport.update({
   id: '/whiteboards',
   path: '/whiteboards',
@@ -68,6 +48,21 @@ const SpreadsheetsRoute = SpreadsheetsRouteImport.update({
   path: '/spreadsheets',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SchedulesRoute = SchedulesRouteImport.update({
+  id: '/schedules',
+  path: '/schedules',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PullRequestsRoute = PullRequestsRouteImport.update({
+  id: '/pull-requests',
+  path: '/pull-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PluginsRoute = PluginsRouteImport.update({
   id: '/plugins',
   path: '/plugins',
@@ -76,6 +71,11 @@ const PluginsRoute = PluginsRouteImport.update({
 const OnboardingRoute = OnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocsRoute = DocsRouteImport.update({
+  id: '/docs',
+  path: '/docs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChatRoute = ChatRouteImport.update({
@@ -117,14 +117,14 @@ const SettingsMcpRoute = SettingsMcpRouteImport.update({
   path: '/mcp',
   getParentRoute: () => SettingsRoute,
 } as any)
-const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
-  id: '/keybindings',
-  path: '/keybindings',
-  getParentRoute: () => SettingsRoute,
-} as any)
 const SettingsLanguageRoute = SettingsLanguageRouteImport.update({
   id: '/language',
   path: '/language',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
+  id: '/keybindings',
+  path: '/keybindings',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsInstructionsRoute = SettingsInstructionsRouteImport.update({
@@ -181,14 +181,14 @@ const ChatEnvironmentIdThreadIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
+  '/docs': typeof DocsRoute
   '/onboarding': typeof OnboardingRoute
   '/plugins': typeof PluginsRoute
   '/pull-requests': typeof PullRequestsRoute
-  '/whiteboards': typeof WhiteboardsRoute
-  '/spreadsheets': typeof SpreadsheetsRoute
   '/schedules': typeof SchedulesRoute
-  '/docs': typeof DocsRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/spreadsheets': typeof SpreadsheetsRoute
+  '/whiteboards': typeof WhiteboardsRoute
   '/settings/analytics': typeof SettingsAnalyticsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -209,14 +209,14 @@ export interface FileRoutesByFullPath {
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
 }
 export interface FileRoutesByTo {
+  '/docs': typeof DocsRoute
   '/onboarding': typeof OnboardingRoute
   '/plugins': typeof PluginsRoute
   '/pull-requests': typeof PullRequestsRoute
-  '/whiteboards': typeof WhiteboardsRoute
-  '/spreadsheets': typeof SpreadsheetsRoute
   '/schedules': typeof SchedulesRoute
-  '/docs': typeof DocsRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/spreadsheets': typeof SpreadsheetsRoute
+  '/whiteboards': typeof WhiteboardsRoute
   '/settings/analytics': typeof SettingsAnalyticsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -240,14 +240,14 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_chat': typeof ChatRouteWithChildren
+  '/docs': typeof DocsRoute
   '/onboarding': typeof OnboardingRoute
   '/plugins': typeof PluginsRoute
   '/pull-requests': typeof PullRequestsRoute
-  '/whiteboards': typeof WhiteboardsRoute
-  '/spreadsheets': typeof SpreadsheetsRoute
   '/schedules': typeof SchedulesRoute
-  '/docs': typeof DocsRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/spreadsheets': typeof SpreadsheetsRoute
+  '/whiteboards': typeof WhiteboardsRoute
   '/settings/analytics': typeof SettingsAnalyticsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
   '/settings/archived': typeof SettingsArchivedRoute
@@ -272,14 +272,14 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/docs'
     | '/onboarding'
     | '/plugins'
     | '/pull-requests'
-    | '/whiteboards'
-    | '/spreadsheets'
     | '/schedules'
-    | '/docs'
     | '/settings'
+    | '/spreadsheets'
+    | '/whiteboards'
     | '/settings/analytics'
     | '/settings/appearance'
     | '/settings/archived'
@@ -300,14 +300,14 @@ export interface FileRouteTypes {
     | '/draft/$draftId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/docs'
     | '/onboarding'
     | '/plugins'
     | '/pull-requests'
-    | '/whiteboards'
-    | '/spreadsheets'
     | '/schedules'
-    | '/docs'
     | '/settings'
+    | '/spreadsheets'
+    | '/whiteboards'
     | '/settings/analytics'
     | '/settings/appearance'
     | '/settings/archived'
@@ -330,14 +330,14 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_chat'
+    | '/docs'
     | '/onboarding'
     | '/plugins'
     | '/pull-requests'
-    | '/whiteboards'
-    | '/spreadsheets'
     | '/schedules'
-    | '/docs'
     | '/settings'
+    | '/spreadsheets'
+    | '/whiteboards'
     | '/settings/analytics'
     | '/settings/appearance'
     | '/settings/archived'
@@ -361,46 +361,18 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   ChatRoute: typeof ChatRouteWithChildren
+  DocsRoute: typeof DocsRoute
   OnboardingRoute: typeof OnboardingRoute
   PluginsRoute: typeof PluginsRoute
   PullRequestsRoute: typeof PullRequestsRoute
-  WhiteboardsRoute: typeof WhiteboardsRoute
-  SpreadsheetsRoute: typeof SpreadsheetsRoute
   SchedulesRoute: typeof SchedulesRoute
-  DocsRoute: typeof DocsRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  SpreadsheetsRoute: typeof SpreadsheetsRoute
+  WhiteboardsRoute: typeof WhiteboardsRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/schedules': {
-      id: '/schedules'
-      path: '/schedules'
-      fullPath: '/schedules'
-      preLoaderRoute: typeof SchedulesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/docs': {
-      id: '/docs'
-      path: '/docs'
-      fullPath: '/docs'
-      preLoaderRoute: typeof DocsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pull-requests': {
-      id: '/pull-requests'
-      path: '/pull-requests'
-      fullPath: '/pull-requests'
-      preLoaderRoute: typeof PullRequestsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/whiteboards': {
       id: '/whiteboards'
       path: '/whiteboards'
@@ -415,6 +387,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SpreadsheetsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/schedules': {
+      id: '/schedules'
+      path: '/schedules'
+      fullPath: '/schedules'
+      preLoaderRoute: typeof SchedulesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pull-requests': {
+      id: '/pull-requests'
+      path: '/pull-requests'
+      fullPath: '/pull-requests'
+      preLoaderRoute: typeof PullRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/plugins': {
       id: '/plugins'
       path: '/plugins'
@@ -427,6 +420,13 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof OnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/docs': {
+      id: '/docs'
+      path: '/docs'
+      fullPath: '/docs'
+      preLoaderRoute: typeof DocsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_chat': {
@@ -485,18 +485,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsMcpRouteImport
       parentRoute: typeof SettingsRoute
     }
-    '/settings/keybindings': {
-      id: '/settings/keybindings'
-      path: '/keybindings'
-      fullPath: '/settings/keybindings'
-      preLoaderRoute: typeof SettingsKeybindingsRouteImport
-      parentRoute: typeof SettingsRoute
-    }
     '/settings/language': {
       id: '/settings/language'
       path: '/language'
       fullPath: '/settings/language'
       preLoaderRoute: typeof SettingsLanguageRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/keybindings': {
+      id: '/settings/keybindings'
+      path: '/keybindings'
+      fullPath: '/settings/keybindings'
+      preLoaderRoute: typeof SettingsKeybindingsRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/instructions': {
@@ -630,14 +630,14 @@ const SettingsRouteWithChildren = SettingsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRouteWithChildren,
+  DocsRoute: DocsRoute,
   OnboardingRoute: OnboardingRoute,
   PluginsRoute: PluginsRoute,
   PullRequestsRoute: PullRequestsRoute,
-  WhiteboardsRoute: WhiteboardsRoute,
-  SpreadsheetsRoute: SpreadsheetsRoute,
   SchedulesRoute: SchedulesRoute,
-  DocsRoute: DocsRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  SpreadsheetsRoute: SpreadsheetsRoute,
+  WhiteboardsRoute: WhiteboardsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

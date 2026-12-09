@@ -470,36 +470,6 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.subscribeAuthAccess, AuthAccessReadScope],
 ]);
 
-/**
- * RPCs that Sparky Flash does not serve. In Flash they fail fast with an
- * authorization error instead of reaching the services behind them.
- */
-export const FLASH_DROPPED_WS_METHODS: ReadonlySet<string> = new Set<string>([
-  // MCP server checks
-  WS_METHODS.serverCheckMcpServers,
-  // Process and trace diagnostics
-  WS_METHODS.serverGetTraceDiagnostics,
-  WS_METHODS.serverGetProcessDiagnostics,
-  WS_METHODS.serverGetProcessResourceHistory,
-  WS_METHODS.serverSignalProcess,
-  // Cloud relay
-  WS_METHODS.cloudGetRelayClientStatus,
-  WS_METHODS.cloudInstallRelayClient,
-  // Source-control clone and publish
-  WS_METHODS.sourceControlCloneRepository,
-  WS_METHODS.sourceControlPublishRepository,
-  // Pull-request review and stacked git actions
-  WS_METHODS.gitRunStackedAction,
-  WS_METHODS.gitResolvePullRequest,
-  WS_METHODS.gitReviewPullRequest,
-  WS_METHODS.gitPreparePullRequestThread,
-  WS_METHODS.reviewGetDiffPreview,
-  // Preview automation (the side-panel preview itself stays)
-  WS_METHODS.previewAutomationConnect,
-  WS_METHODS.previewAutomationRespond,
-  WS_METHODS.previewAutomationFocusHost,
-]);
-
 function toAuthAccessStreamEvent(
   change: PairingGrantStore.BootstrapCredentialChange | SessionStore.SessionCredentialChange,
   revision: number,
@@ -615,23 +585,6 @@ const makeWsRpcLayer = (
         currentSession.scopes.includes(requiredScope)
           ? stream
           : Stream.fail(authorizationError(requiredScope));
-      const isFlashDroppedMethod = (method: string) =>
-        config.flash && FLASH_DROPPED_WS_METHODS.has(method);
-      const flashUnavailableError = (method: string) =>
-        new EnvironmentAuthorizationError({
-          message: `${method} is not available in Sparky Flash.`,
-          requiredScope: requiredScopeForMethod(method),
-        });
-      const flashGateEffect = <A, E, R>(
-        method: string,
-        effect: Effect.Effect<A, E, R>,
-      ): Effect.Effect<A, E | EnvironmentAuthorizationError, R> =>
-        isFlashDroppedMethod(method) ? Effect.fail(flashUnavailableError(method)) : effect;
-      const flashGateStream = <A, E, R>(
-        method: string,
-        stream: Stream.Stream<A, E, R>,
-      ): Stream.Stream<A, E | EnvironmentAuthorizationError, R> =>
-        isFlashDroppedMethod(method) ? Stream.fail(flashUnavailableError(method)) : stream;
       const requiredScopeForMethod = (method: string): AuthEnvironmentScope => {
         const requiredScope = RPC_REQUIRED_SCOPE.get(method);
         if (requiredScope === undefined) {
@@ -646,7 +599,7 @@ const makeWsRpcLayer = (
       ) =>
         instrumentRpcEffect(
           method,
-          authorizeEffect(requiredScopeForMethod(method), flashGateEffect(method, effect)),
+          authorizeEffect(requiredScopeForMethod(method), effect),
           traceAttributes,
         );
       const observeRpcStream = <A, E, R>(
@@ -656,7 +609,7 @@ const makeWsRpcLayer = (
       ) =>
         instrumentRpcStream(
           method,
-          authorizeStream(requiredScopeForMethod(method), flashGateStream(method, stream)),
+          authorizeStream(requiredScopeForMethod(method), stream),
           traceAttributes,
         );
       const observeRpcStreamEffect = <A, StreamError, StreamContext, EffectError, EffectContext>(
@@ -670,7 +623,7 @@ const makeWsRpcLayer = (
       ) =>
         instrumentRpcStreamEffect(
           method,
-          authorizeEffect(requiredScopeForMethod(method), flashGateEffect(method, effect)),
+          authorizeEffect(requiredScopeForMethod(method), effect),
           traceAttributes,
         );
       const toDispatchCommandError = (cause: unknown, fallbackMessage: string) =>
@@ -1415,10 +1368,7 @@ const makeWsRpcLayer = (
                     toDispatchCommandError(cause, "Could not read the target thread."),
                   ),
                 );
-              if (
-                Option.isNone(thread) ||
-                thread.value.archivedAt !== null
-              ) {
+              if (Option.isNone(thread) || thread.value.archivedAt !== null) {
                 return yield* Effect.fail(
                   new OrchestrationDispatchCommandError({
                     message: "The target thread was not found or is archived.",
@@ -1903,7 +1853,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.commanderList]: () =>
           observeRpcEffect(
             WS_METHODS.commanderList,
-            CommanderService.commanderCall("list", () => commanders.list().then((commanderList) => ({ commanders: commanderList }))),
+            CommanderService.commanderCall("list", () =>
+              commanders.list().then((commanderList) => ({ commanders: commanderList })),
+            ),
             { "rpc.aggregate": "commander" },
           ),
         [WS_METHODS.commanderPromote]: (input) =>
@@ -1915,7 +1867,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.commanderSetIcon]: (input) =>
           observeRpcEffect(
             WS_METHODS.commanderSetIcon,
-            CommanderService.commanderCall("setIcon", () => commanders.setIcon(input.threadId, input.icon)),
+            CommanderService.commanderCall("setIcon", () =>
+              commanders.setIcon(input.threadId, input.icon),
+            ),
             { "rpc.aggregate": "commander" },
           ),
         [WS_METHODS.commanderUncommand]: (input) =>
@@ -1933,7 +1887,9 @@ const makeWsRpcLayer = (
         [WS_METHODS.commanderMemoryRead]: (input) =>
           observeRpcEffect(
             WS_METHODS.commanderMemoryRead,
-            CommanderService.commanderCall("memory.read", () => commanders.readMemory(input.threadId)),
+            CommanderService.commanderCall("memory.read", () =>
+              commanders.readMemory(input.threadId),
+            ),
             { "rpc.aggregate": "commander" },
           ),
         [WS_METHODS.commanderMemoryWrite]: (input) =>

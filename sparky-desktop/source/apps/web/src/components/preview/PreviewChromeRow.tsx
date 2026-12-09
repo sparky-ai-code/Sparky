@@ -18,7 +18,6 @@ import {
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { isFlash } from "~/flash";
 import { cn } from "~/lib/utils";
 
 interface Props {
@@ -257,7 +256,7 @@ export function PreviewChromeRow({
                 <Button
                   variant={recording ? "secondary" : "ghost"}
                   size="icon-xs"
-                  onClick={(event) => onCapture(!isFlash && event.shiftKey)}
+                  onClick={(event) => onCapture(event.shiftKey)}
                   aria-label={recording ? "Stop recording" : "Capture screenshot"}
                   type="button"
                   className="relative"
@@ -271,11 +270,7 @@ export function PreviewChromeRow({
               ) : null}
             </TooltipTrigger>
             <TooltipPopup>
-              {recording
-                ? "Stop recording"
-                : isFlash
-                  ? "Screenshot"
-                  : "Screenshot · Shift-click to record"}
+              {recording ? "Stop recording" : "Screenshot · Shift-click to record"}
             </TooltipPopup>
           </Tooltip>
         ) : null}

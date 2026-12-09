@@ -383,7 +383,6 @@ const buildAppUnderTest = (options?: {
       logWebSocketEvents: false,
       tailscaleServeEnabled: false,
       tailscaleServePort: 443,
-      flash: false,
       ...options?.config,
     };
     const layerConfig = ServerConfig.layer(config);
@@ -5735,7 +5734,10 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
       );
 
       assert.equal(items[0]?.kind, "snapshot");
-      assert.equal(items[0]?.kind === "snapshot" ? items[0].snapshot.snapshotSequence : null, 10_050);
+      assert.equal(
+        items[0]?.kind === "snapshot" ? items[0].snapshot.snapshotSequence : null,
+        10_050,
+      );
       assert.deepEqual(items[1], { kind: "synchronized" });
       assert.equal(replayCalls, 0);
     }).pipe(Effect.provide(NodeHttpServer.layerTest)),

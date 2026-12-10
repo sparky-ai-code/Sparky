@@ -11,7 +11,7 @@ import {
   UNSCOPED_CHAT_PROJECT_ID,
 } from "@sparky/contracts";
 import { type ChatMessage, type SessionPhase, type Thread } from "../types";
-import { type ComposerImageAttachment, type DraftThreadState } from "../composerDraftStore";
+import { type ComposerAttachment, type DraftThreadState } from "../composerDraftStore";
 import * as Schema from "effect/Schema";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadDetails } from "../state/threads";
@@ -243,19 +243,21 @@ export function resolveSendEnvMode(input: {
   return input.isGitRepo ? input.requestedEnvMode : "local";
 }
 
-export function cloneComposerImageForRetry(
-  image: ComposerImageAttachment,
-): ComposerImageAttachment {
-  if (typeof URL === "undefined" || !image.previewUrl.startsWith("blob:")) {
-    return image;
+export function cloneComposerImageForRetry(attachment: ComposerAttachment): ComposerAttachment {
+  // Only images carry a blob preview URL; files and folders are retried as-is.
+  if (attachment.type !== "image") {
+    return attachment;
+  }
+  if (typeof URL === "undefined" || !attachment.previewUrl.startsWith("blob:")) {
+    return attachment;
   }
   try {
     return {
-      ...image,
-      previewUrl: URL.createObjectURL(image.file),
+      ...attachment,
+      previewUrl: URL.createObjectURL(attachment.file),
     };
   } catch {
-    return image;
+    return attachment;
   }
 }
 

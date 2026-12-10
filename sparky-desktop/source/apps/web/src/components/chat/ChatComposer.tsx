@@ -16,6 +16,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@sparky/contracts";
 import {
@@ -52,6 +53,7 @@ import {
   makeComposerMentionDragHandlers,
 } from "./composerMentionDrag";
 import {
+  type ComposerAttachment,
   type ComposerImageAttachment,
   type DraftId,
   type PersistedComposerImageAttachment,
@@ -79,7 +81,12 @@ import {
 import { type ComposerPromptEditorHandle, ComposerPromptEditor } from "../ComposerPromptEditor";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { ComposerAddMenu } from "./ComposerAddMenu";
-import { type ComposerCommandItem, ComposerCommandMenu } from "./ComposerCommandMenu";
+import {
+  type ComposerCommandItem,
+  type ComposerDesktopBridge,
+  ComposerCommandMenu,
+} from "./ComposerCommandMenu";
+import { ComposerPendingAttachmentChip } from "./ComposerPendingAttachmentChips";
 import {
   searchPlugins,
   serializePluginToken,
@@ -439,7 +446,7 @@ export interface ChatComposerHandle {
   addTerminalContext: (selection: TerminalContextSelection) => void;
   getSendContext: () => {
     prompt: string;
-    images: ComposerImageAttachment[];
+    images: ComposerAttachment[];
     terminalContexts: TerminalContextDraft[];
     elementContexts: ElementContextDraft[];
     previewAnnotations: PreviewAnnotationPayload[];
@@ -509,7 +516,7 @@ export interface ChatComposerProps {
   gitCwd: string | null;
   workspaceContextEnabled: boolean;
   promptRef: React.RefObject<string>;
-  composerImagesRef: React.RefObject<ComposerImageAttachment[]>;
+  composerImagesRef: React.RefObject<ComposerAttachment[]>;
   composerTerminalContextsRef: React.RefObject<TerminalContextDraft[]>;
   composerElementContextsRef: React.RefObject<ElementContextDraft[]>;
   composerRef: React.RefObject<ChatComposerHandle | null>;
@@ -1165,13 +1172,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
 
   const addComposerImage = useCallback(
-    (image: ComposerImageAttachment) => {
+    (image: ComposerAttachment) => {
       addComposerDraftImage(composerDraftTarget, image);
     },
     [composerDraftTarget, addComposerDraftImage],
   );
   const addComposerImagesToDraft = useCallback(
-    (images: ComposerImageAttachment[]) => {
+    (images: ComposerAttachment[]) => {
       addComposerDraftImages(composerDraftTarget, images);
     },
     [composerDraftTarget, addComposerDraftImages],
@@ -1341,6 +1348,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const stagedAttachmentById = new Map<string, PersistedComposerImageAttachment>();
         for (const image of composerImages) {
           if (cancelled) return;
+          // Only images are persisted to local storage; files and folders stay in memory.
+          if (image.type !== "image") continue;
           try {
             const dataUrl = await readFileAsDataUrl(image.file);
             stagedAttachmentById.set(image.id, {
@@ -1764,43 +1773,97 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return false;
   };
 
-  const addComposerImages = (files: File[]) => {
+  const composerFileInputRef = useRef<HTMLInputElement>(null);
+
+  const addComposerFiles = (files: File[]) => {
     if (!activeThreadId || files.length === 0) return;
     if (pendingUserInputs.length > 0) {
-      toastManager.add({ type: "error", title: "Attach images after answering plan questions." });
+      toastManager.add({ type: "error", title: "Attach files after answering plan questions." });
       return;
     }
-    const nextImages: ComposerImageAttachment[] = [];
-    let nextImageCount = composerImagesRef.current.length;
+    const nextAttachments: ComposerAttachment[] = [];
+    let nextAttachmentCount = composerImagesRef.current.length;
     let error: string | null = null;
     for (const file of files) {
-      if (!file.type.startsWith("image/")) {
-        error = `Unsupported file type for '${file.name}'. Please attach image files only.`;
-        continue;
-      }
-      if (file.size > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+      const isImage = file.type.startsWith("image/");
+      const sizeLimit = isImage
+        ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
+        : PROVIDER_SEND_TURN_MAX_FILE_BYTES;
+      if (file.size > sizeLimit) {
         error = `'${file.name}' exceeds the ${IMAGE_SIZE_LIMIT_LABEL} attachment limit.`;
         continue;
       }
-      if (nextImageCount >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-        error = `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} images per message.`;
+      if (nextAttachmentCount >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+        error = `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`;
         break;
       }
-      const previewUrl = URL.createObjectURL(file);
-      nextImages.push({
-        type: "image",
-        id: randomUUID(),
-        name: file.name || "image",
-        mimeType: file.type,
-        sizeBytes: file.size,
-        previewUrl,
-        file,
-      });
-      nextImageCount += 1;
+      const id = randomUUID();
+      const mimeType = file.type || "application/octet-stream";
+      if (isImage) {
+        nextAttachments.push({
+          type: "image",
+          id,
+          name: file.name || "image",
+          mimeType,
+          sizeBytes: file.size,
+          previewUrl: URL.createObjectURL(file),
+          file,
+        });
+      } else {
+        nextAttachments.push({
+          type: "file",
+          id,
+          name: file.name || "file",
+          mimeType,
+          sizeBytes: file.size,
+          file,
+        });
+      }
+      nextAttachmentCount += 1;
     }
-    if (nextImages.length === 1 && nextImages[0]) addComposerImage(nextImages[0]);
-    else if (nextImages.length > 1) addComposerImagesToDraft(nextImages);
+    if (nextAttachments.length === 1 && nextAttachments[0]) addComposerImage(nextAttachments[0]);
+    else if (nextAttachments.length > 1) addComposerImagesToDraft(nextAttachments);
     setThreadError(activeThreadId, error);
+  };
+
+  const addComposerFolder = (folderPath: string) => {
+    const path = folderPath.trim();
+    if (!activeThreadId || path.length === 0) return;
+    if (pendingUserInputs.length > 0) {
+      toastManager.add({ type: "error", title: "Attach files after answering plan questions." });
+      return;
+    }
+    if (composerImagesRef.current.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+      setThreadError(
+        activeThreadId,
+        `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`,
+      );
+      return;
+    }
+    addComposerImage({
+      type: "folder",
+      id: randomUUID(),
+      name: basenameOfPath(path) || path,
+      path,
+    });
+  };
+
+  const onComposerFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    addComposerFiles(files);
+    focusComposer();
+  };
+
+  const openComposerFilePicker = () => {
+    composerFileInputRef.current?.click();
+  };
+
+  const openComposerFolderPicker = async () => {
+    const bridge = window.desktopBridge as ComposerDesktopBridge | undefined;
+    if (!bridge?.pickFileOrFolder) return;
+    const selectedPath = await bridge.pickFileOrFolder({ kind: "folder" });
+    if (selectedPath) addComposerFolder(selectedPath);
   };
 
   const removeComposerImage = (imageId: string) => removeComposerImageFromDraft(imageId);
@@ -1808,10 +1871,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerPaste = (event: React.ClipboardEvent<HTMLElement>) => {
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;
-    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
-    if (imageFiles.length === 0) return;
     event.preventDefault();
-    addComposerImages(imageFiles);
+    addComposerFiles(files);
   };
   const onComposerDragEnter = (event: React.DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes("Files")) return;
@@ -1838,7 +1899,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event.preventDefault();
     dragDepthRef.current = 0;
     setIsDragOverComposer(false);
-    addComposerImages(Array.from(event.dataTransfer.files));
+    // Directories arrive in dataTransfer.files too. Their webkitGetAsEntry()
+    // reports isDirectory, and webUtils gives the absolute path we need for the chip.
+    const bridge = window.desktopBridge as ComposerDesktopBridge | undefined;
+    const fileItems = Array.from(event.dataTransfer.items).filter((item) => item.kind === "file");
+    const files: File[] = [];
+    for (const [index, file] of Array.from(event.dataTransfer.files).entries()) {
+      const isDirectory = fileItems[index]?.webkitGetAsEntry()?.isDirectory === true;
+      if (!isDirectory) {
+        files.push(file);
+        continue;
+      }
+      const folderPath = bridge?.getPathForFile?.(file) ?? "";
+      if (folderPath) addComposerFolder(folderPath);
+    }
+    addComposerFiles(files);
     focusComposer();
   };
 
@@ -2259,6 +2334,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   onHighlightedItemChange={onComposerMenuItemHighlighted}
                   onSelect={onSelectComposerItem}
                   onPluginSelect={onSelectComposerPlugin}
+                  onUploadFiles={openComposerFilePicker}
+                  onUploadFolder={() => void openComposerFolderPicker()}
                 />
               </div>
             )}
@@ -2312,12 +2389,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               pendingUserInputs.length === 0 &&
               composerImages.some(
                 (image) =>
+                  image.type === "image" &&
                   !composerPreviewAnnotations.some((annotation) => annotation.id === image.id),
               ) && (
                 <div className="mb-3 flex flex-wrap gap-2">
                   {composerImages
                     .filter(
-                      (image) =>
+                      (image): image is ComposerImageAttachment =>
+                        image.type === "image" &&
                         !composerPreviewAnnotations.some(
                           (annotation) => annotation.id === image.id,
                         ),
@@ -2385,6 +2464,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 </div>
               )}
 
+            {!isComposerCollapsedMobile &&
+              !isComposerApprovalState &&
+              pendingUserInputs.length === 0 &&
+              composerImages.some((attachment) => attachment.type !== "image") && (
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  {composerImages.flatMap((attachment) =>
+                    attachment.type === "image"
+                      ? []
+                      : [
+                          <ComposerPendingAttachmentChip
+                            key={attachment.id}
+                            attachment={attachment}
+                            theme={resolvedTheme}
+                            onRemove={removeComposerImage}
+                          />,
+                        ],
+                  )}
+                </div>
+              )}
+
+            <input
+              ref={composerFileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+              onChange={onComposerFileInputChange}
+            />
             <div className="relative">
               <ComposerPromptEditor
                 editorRef={composerEditorRef}

@@ -28,6 +28,13 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
 import { deriveTimelineEntries } from "../../session-logic";
 import { type TurnDiffSummary } from "../../types";
+import {
+  CHAT_INLINE_CHIP_CLASS_NAME,
+  CHAT_INLINE_CHIP_LABEL_CLASS_NAME,
+  COMPOSER_INLINE_CHIP_ICON_CLASS_NAME,
+} from "../composerInlineChip";
+import { formatAttachmentSize } from "./ComposerPendingAttachmentChips";
+import { PierreEntryIcon } from "./PierreEntryIcon";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
   getRenderablePatch,
@@ -1020,10 +1027,21 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const elementContexts = ctx.workspaceContextEnabled
     ? [...displayedUserMessage.elementContexts, ...elementContextState.contexts]
     : [];
+  type UserAttachment = NonNullable<TimelineMessage["attachments"]>[number];
+  const userImageAttachments = userImages.filter(
+    (attachment): attachment is Extract<UserAttachment, { type: "image" }> =>
+      attachment.type === "image",
+  );
+  const userFileAttachments = userImages.filter(
+    (attachment): attachment is Exclude<UserAttachment, { type: "image" }> =>
+      attachment.type !== "image",
+  );
   const previewImages = ctx.workspaceContextEnabled
-    ? userImages.filter((image) => image.name.startsWith("preview-annotation-"))
+    ? userImageAttachments.filter((image) => image.name.startsWith("preview-annotation-"))
     : [];
-  const regularImages = userImages.filter((image) => !image.name.startsWith("preview-annotation-"));
+  const regularImages = userImageAttachments.filter(
+    (image) => !image.name.startsWith("preview-annotation-"),
+  );
   const canRevertAgentWork = ctx.workspaceContextEnabled && typeof row.revertTurnCount === "number";
 
   return (
@@ -1076,6 +1094,34 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 )}
               </div>
             ))}
+          </div>
+        )}
+        {userFileAttachments.length > 0 && (
+          <div className="mb-2 flex max-w-[420px] flex-wrap gap-1.5">
+            {userFileAttachments.map((attachment) => {
+              const isFolder = attachment.type === "folder";
+              const label = isFolder ? attachment.path : attachment.name;
+              return (
+                <span
+                  key={attachment.id}
+                  className={`${CHAT_INLINE_CHIP_CLASS_NAME} max-w-full`}
+                  title={
+                    isFolder
+                      ? attachment.path
+                      : `${attachment.name} (${formatAttachmentSize(attachment.sizeBytes)})`
+                  }
+                  data-chat-attachment-kind={attachment.type}
+                >
+                  <PierreEntryIcon
+                    pathValue={label}
+                    kind={isFolder ? "directory" : "file"}
+                    theme={ctx.resolvedTheme}
+                    className={COMPOSER_INLINE_CHIP_ICON_CLASS_NAME}
+                  />
+                  <span className={CHAT_INLINE_CHIP_LABEL_CLASS_NAME}>{label}</span>
+                </span>
+              );
+            })}
           </div>
         )}
         {previewAnnotations.map((annotation, index) => (

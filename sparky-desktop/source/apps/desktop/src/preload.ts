@@ -5,7 +5,7 @@ import type {
   DesktopPreviewTabState,
   PickFolderOptions,
 } from "@sparky/contracts";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
 
@@ -116,6 +116,8 @@ type GitHubPluginSyncResult = {
 
 type ExtendedDesktopBridge = DesktopBridge & {
   pickFileOrFolder: (options: PickFileOrFolderOptions) => Promise<string | null>;
+  /** Absolute local path for a File dropped into the renderer (Electron webUtils). */
+  getPathForFile: (file: File) => string;
   getGitHubCliStatus: () => Promise<GitHubCliStatus>;
   installGitHubCli: () => Promise<GitHubCliStatus>;
   startGitHubCliAuth: () => Promise<GitHubCliStatus>;
@@ -265,6 +267,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
   pickFileOrFolder: (options) =>
     ipcRenderer.invoke(IpcChannels.PICK_FILE_OR_FOLDER_CHANNEL, options),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
   confirm: (message) => ipcRenderer.invoke(IpcChannels.CONFIRM_CHANNEL, message),
   setTheme: (theme) => ipcRenderer.invoke(IpcChannels.SET_THEME_CHANNEL, theme),
   showContextMenu: (items, position) =>

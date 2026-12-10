@@ -1928,6 +1928,8 @@ export function useGitActionsControl({
       </Dialog>
 
       <PublishRepositoryDialog
+        // Keyed by git scope so its repository path and wizard step reset with the scope.
+        key={gitScopeKey ?? ""}
         open={isPublishDialogOpen}
         onOpenChange={setIsPublishDialogOpen}
         environmentId={activeEnvironmentId}

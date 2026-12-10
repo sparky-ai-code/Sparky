@@ -791,7 +791,12 @@ function OpenCommandPaletteDialog(props: {
     ]);
   }, []);
   const messageSearchHits = useMemo(() => {
-    if (debouncedMessageSearchQuery !== messageSearchCandidate) {
+    // An ineligible query leaves both values empty and unmounts the runners, so
+    // stale hits from an earlier query must not be shown for it.
+    if (
+      messageSearchCandidate.length === 0 ||
+      debouncedMessageSearchQuery !== messageSearchCandidate
+    ) {
       return [];
     }
     const knownEnvironmentIds = new Set<EnvironmentId>(messageSearchEnvironmentIds);

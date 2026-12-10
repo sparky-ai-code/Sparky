@@ -44,12 +44,17 @@ function escapeRegExp(value: string): string {
 const SNIPPET_CONTEXT_CHARS = 60;
 const SNIPPET_LENGTH_CHARS = 160;
 
-const SearchProjectionThreadMessageRowsInput = Schema.Struct({
+const SearchProjectionThreadMessageFirstPageInput = Schema.Struct({
   /** LIKE pattern for prefilterable queries; null means no SQL prefilter. */
   likePattern: Schema.NullOr(Schema.String),
+  pageSize: Schema.Number,
+});
+
+const SearchProjectionThreadMessageCursorInput = Schema.Struct({
+  likePattern: Schema.NullOr(Schema.String),
   /** Keyset cursor: rows strictly after (createdAt, messageId) in newest-first order. */
-  cursorCreatedAt: Schema.NullOr(Schema.String),
-  cursorMessageId: Schema.NullOr(Schema.String),
+  cursorCreatedAt: Schema.String,
+  cursorMessageId: Schema.String,
   pageSize: Schema.Number,
 });
 
@@ -277,8 +282,37 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
   // or hidden threads are not openable from the palette, so they are dropped
   // before the page is taken. Messages without a thread row (LEFT JOIN miss)
   // are kept. Pages follow created_at DESC, the same order the palette shows.
-  const searchProjectionThreadMessageRows = SqlSchema.findAll({
-    Request: SearchProjectionThreadMessageRowsInput,
+  //
+  // The first page and the cursor pages are separate statements. A nullable
+  // `? IS NULL OR ...` cursor predicate would stop SQLite from seeking into
+  // idx_projection_thread_messages_created_message. The cursor uses a row-value
+  // comparison, which is the strict (createdAt, messageId) tie-breaker and can
+  // also seek into that index.
+  const searchProjectionThreadMessageFirstPageRows = SqlSchema.findAll({
+    Request: SearchProjectionThreadMessageFirstPageInput,
+    Result: SearchProjectionThreadMessageRow,
+    execute: ({ likePattern, pageSize }) =>
+      sql`
+        SELECT
+          m.thread_id AS "threadId",
+          m.message_id AS "messageId",
+          m.text AS "text",
+          m.created_at AS "createdAt"
+        FROM projection_thread_messages AS m
+        LEFT JOIN projection_threads AS t ON t.thread_id = m.thread_id
+        WHERE m.hidden = 0
+          AND (
+            t.thread_id IS NULL
+            OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
+          )
+          AND (${likePattern} IS NULL OR m.text LIKE ${likePattern} ESCAPE '\\')
+        ORDER BY m.created_at DESC, m.message_id DESC
+        LIMIT ${pageSize}
+      `,
+  });
+
+  const searchProjectionThreadMessageCursorRows = SqlSchema.findAll({
+    Request: SearchProjectionThreadMessageCursorInput,
     Result: SearchProjectionThreadMessageRow,
     execute: ({ likePattern, cursorCreatedAt, cursorMessageId, pageSize }) =>
       sql`
@@ -295,11 +329,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
             OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
           )
           AND (${likePattern} IS NULL OR m.text LIKE ${likePattern} ESCAPE '\\')
-          AND (
-            ${cursorCreatedAt} IS NULL
-            OR m.created_at < ${cursorCreatedAt}
-            OR (m.created_at = ${cursorCreatedAt} AND m.message_id < ${cursorMessageId})
-          )
+          AND (m.created_at, m.message_id) < (${cursorCreatedAt}, ${cursorMessageId})
         ORDER BY m.created_at DESC, m.message_id DESC
         LIMIT ${pageSize}
       `,
@@ -316,12 +346,18 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
     cursor: SearchCursor | null,
     hits: ReadonlyArray<ProjectionThreadMessageSearchHit>,
   ): Effect.Effect<ReadonlyArray<ProjectionThreadMessageSearchHit>, ProjectionRepositoryError> =>
-    searchProjectionThreadMessageRows({
-      likePattern,
-      cursorCreatedAt: cursor?.createdAt ?? null,
-      cursorMessageId: cursor?.messageId ?? null,
-      pageSize: SEARCH_PAGE_SIZE,
-    }).pipe(
+    (cursor === null
+      ? searchProjectionThreadMessageFirstPageRows({
+          likePattern,
+          pageSize: SEARCH_PAGE_SIZE,
+        })
+      : searchProjectionThreadMessageCursorRows({
+          likePattern,
+          cursorCreatedAt: cursor.createdAt,
+          cursorMessageId: cursor.messageId,
+          pageSize: SEARCH_PAGE_SIZE,
+        })
+    ).pipe(
       Effect.mapError(toPersistenceSqlError("ProjectionThreadMessageRepository.searchByText:query")),
       Effect.flatMap((rows) => {
         const combined = [...hits, ...toSearchHits(rows, query, limit - hits.length)];

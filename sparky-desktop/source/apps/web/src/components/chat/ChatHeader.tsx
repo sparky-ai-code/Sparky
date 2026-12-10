@@ -24,9 +24,6 @@ import { OpenInPicker } from "./OpenInPicker";
 import { ThreadUsageChip } from "./ThreadUsageChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
-import { EllipsisIcon } from "../Hugeicons";
-import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 interface ChatHeaderProps {
   /** Workspace-scoped environment; undefined disables Git, editor and script actions. */

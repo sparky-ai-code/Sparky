@@ -291,6 +291,58 @@ describe("resolveAssistantMessageCopyState", () => {
 });
 
 describe("deriveMessagesTimelineRows", () => {
+  it("gives a background agent status its own row, outside any tool group", () => {
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        {
+          id: "tool-1-entry",
+          kind: "work",
+          createdAt: "2026-01-01T00:00:00Z",
+          entry: { id: "tool-1", createdAt: "2026-01-01T00:00:00Z", label: "Ran a command", tone: "tool", command: "ls" },
+        },
+        {
+          id: "agent-status-entry",
+          kind: "work",
+          createdAt: "2026-01-01T00:00:01Z",
+          entry: {
+            id: "agent-status-1",
+            createdAt: "2026-01-01T00:00:01Z",
+            label: "Agent 1a2b3c4d is blocked: It is waiting for your approval.",
+            detail: "Approve the change to continue.",
+            tone: "info",
+            sourceActivityKind: "commander.agent.status",
+          },
+        },
+        {
+          id: "tool-2-entry",
+          kind: "work",
+          createdAt: "2026-01-01T00:00:02Z",
+          entry: { id: "tool-2", createdAt: "2026-01-01T00:00:02Z", label: "Read a file", tone: "tool", requestKind: "file-read" },
+        },
+      ],
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    });
+
+    const statusRows = rows.filter((row) => row.kind === "agent-status");
+    expect(statusRows).toEqual([
+      {
+        kind: "agent-status",
+        id: "agent-status:agent-status-entry",
+        createdAt: "2026-01-01T00:00:01Z",
+        label: "Agent 1a2b3c4d is blocked: It is waiting for your approval.",
+        detail: "Approve the change to continue.",
+        tone: "info",
+      },
+    ]);
+    const groupedIds = rows.flatMap((row) =>
+      row.kind === "work-activity" ? row.groupedEntries.map((entry) => entry.id) : [],
+    );
+    expect(groupedIds).not.toContain("agent-status-1");
+  });
+
   it("only enables assistant copy for the terminal assistant message in a turn", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [

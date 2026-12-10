@@ -8,7 +8,7 @@ import * as NodeSqliteClient from "../NodeSqliteClient.ts";
 
 const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
 
-layer("040_ThreadHeartbeats", (it) => {
+layer("041_ThreadHeartbeats", (it) => {
   it.effect("creates thread_heartbeats with a due-scan index and records the migration", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -35,7 +35,7 @@ layer("040_ThreadHeartbeats", (it) => {
       assert.isTrue(indexes.some((index) => index.name === "idx_thread_heartbeats_due"));
 
       const migrations = yield* sql<{ readonly name: string }>`
-        SELECT name FROM effect_sql_migrations WHERE migration_id = 40
+        SELECT name FROM effect_sql_migrations WHERE migration_id = 41
       `;
       assert.deepStrictEqual(migrations, [{ name: "ThreadHeartbeats" }]);
     }),

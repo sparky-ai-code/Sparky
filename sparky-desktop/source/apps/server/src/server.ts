@@ -10,6 +10,7 @@ import {
   assetRouteLayer,
   serverEnvironmentHttpApiLayer,
   sparkyCodexAuthRouteLayer,
+  sparkyReadAloudModelRouteLayer,
   staticAndDevRouteLayer,
   browserApiCorsLayer,
 } from "./http.ts";
@@ -359,6 +360,7 @@ export const makeRoutesLayer = Layer.mergeAll(
     ),
     otlpTracesProxyRouteLayer,
     sparkyCodexAuthRouteLayer,
+    sparkyReadAloudModelRouteLayer,
     assetRouteLayer,
     staticAndDevRouteLayer,
     websocketRpcRouteLayer,

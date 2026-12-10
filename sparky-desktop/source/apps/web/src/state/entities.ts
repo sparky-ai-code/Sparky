@@ -21,7 +21,7 @@ import { useArchivedProjects } from "../archivedProjectsState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom } from "./server";
-import { allEnvironmentShellsBootstrappedAtom } from "./shell";
+import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "./shell";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
 
 const EMPTY_PROJECT_REFS: ReadonlyArray<ScopedProjectRef> = Object.freeze([]);
@@ -145,6 +145,11 @@ export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
 
 export function useAllEnvironmentShellsBootstrapped(): boolean {
   return useAtomValue(allEnvironmentShellsBootstrappedAtom);
+}
+
+/** True once the environment's shell is synced with the server, not just cached. */
+export function useEnvironmentShellLive(environmentId: EnvironmentId): boolean {
+  return useAtomValue(environmentShell.stateValueAtom(environmentId)).status === "live";
 }
 
 export function useThreadShellsForProjectRefs(

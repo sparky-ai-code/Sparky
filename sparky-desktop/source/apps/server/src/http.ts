@@ -39,6 +39,7 @@ import {
 } from "./auth/http.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import { browserApiCorsAllowedHeaders, browserApiCorsAllowedMethods } from "./httpCors.ts";
+import { resolveBundledTinyVocaModel } from "./readAloud/bundledTinyVocaModel.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -50,6 +51,7 @@ const DESKTOP_RENDERER_ORIGINS = [
 ];
 const SPARKY_CODEX_AUTH_ROUTE = "/api/sparky/codex-auth";
 const SPARKY_CODEX_USAGE_ROUTE = "/api/sparky/codex-usage";
+const SPARKY_READ_ALOUD_MODEL_ROUTE = "/api/sparky/read-aloud/model";
 const CODEX_AUTH_STATUS_TIMEOUT_MS = 20_000;
 const CODEX_AUTH_DEVICE_TIMEOUT_MS = 5 * 60_000;
 // Leave enough time for manual browser approval and slow-network token exchange.
@@ -258,6 +260,34 @@ export const sparkyCodexAuthRouteLayer = Layer.mergeAll(
       return yield* sparkyCodexAuthResponse("--codex-logout");
     }),
   ),
+);
+
+class ReadAloudModelResolveError extends Data.TaggedError("ReadAloudModelResolveError")<{
+  readonly cause: unknown;
+}> {}
+
+export const sparkyReadAloudModelRouteLayer = HttpRouter.add(
+  "GET",
+  SPARKY_READ_ALOUD_MODEL_ROUTE,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const modelPath = yield* Effect.tryPromise({
+      try: () => resolveBundledTinyVocaModel(),
+      catch: (cause) => new ReadAloudModelResolveError({ cause }),
+    }).pipe(Effect.orElseSucceed(() => undefined));
+    if (modelPath === undefined) {
+      return HttpServerResponse.text("The speech model is unavailable.", { status: 503 });
+    }
+    return yield* HttpServerResponse.file(modelPath, {
+      status: 200,
+      headers: {
+        "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+      },
+    }).pipe(
+      Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),
+    );
+  }),
 );
 
 export const serverEnvironmentHttpApiLayer = HttpApiBuilder.group(

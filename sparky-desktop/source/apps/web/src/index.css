@@ -1621,3 +1621,14 @@ label:has(> select#reasoning-effort) select {
     transform: translateY(2px);
   }
 }
+
+/* Find in thread: matches first, active match last so it wins on overlap. */
+::highlight(thread-find) {
+  background-color: color-mix(in oklab, var(--color-amber-300, #fcd34d) 45%, transparent);
+  color: inherit;
+}
+
+::highlight(thread-find-active) {
+  background-color: var(--color-amber-400, #fbbf24);
+  color: #000;
+}

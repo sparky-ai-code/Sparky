@@ -66,6 +66,7 @@ const STATIC_KEYBINDING_COMMANDS = [
   "commandPalette.toggle",
   "chat.new",
   "chat.newLocal",
+  "thread.find",
   "chat.queue",
   "editor.openFavorite",
   ...MODEL_PICKER_KEYBINDING_COMMANDS,

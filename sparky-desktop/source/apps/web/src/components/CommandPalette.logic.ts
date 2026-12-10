@@ -457,3 +457,30 @@ export function getCommandPaletteInputPlaceholder(mode: CommandPaletteMode): str
       return "Enter path (e.g. ~/projects/my-app)";
   }
 }
+
+/** Palette actions for the active thread's Markdown export (copy and save-as). */
+export function buildThreadMarkdownActionItems(input: {
+  readonly copy: () => Promise<void>;
+  readonly save: () => Promise<void>;
+  readonly copyIcon: ReactNode;
+  readonly saveIcon: ReactNode;
+}): CommandPaletteActionItem[] {
+  return [
+    {
+      kind: "action",
+      value: "action:copy-thread-markdown",
+      searchTerms: ["copy thread as markdown", "copy", "markdown", "transcript", "export", "thread"],
+      title: "Copy thread as Markdown",
+      icon: input.copyIcon,
+      run: input.copy,
+    },
+    {
+      kind: "action",
+      value: "action:save-thread-markdown",
+      searchTerms: ["save thread as md", "save", "markdown", "md", "export", "download", "thread"],
+      title: "Save as .md…",
+      icon: input.saveIcon,
+      run: input.save,
+    },
+  ];
+}

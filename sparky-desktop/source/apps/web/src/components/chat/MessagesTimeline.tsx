@@ -14,6 +14,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -37,9 +38,18 @@ import {
 } from "../../lib/diffRendering";
 import ChatMarkdown from "../ChatMarkdown";
 import {
+  applyThreadFindHighlights,
+  clearThreadFindHighlights,
+  collectThreadFindRanges,
+  revealThreadFindRange,
+  type ThreadFindActive,
+} from "./threadFind.logic";
+import {
   ArchiveIcon,
   BookmarkIcon,
   BookmarkPlusIcon,
+  BotIcon,
+  BrainIcon,
   CircleDotIcon,
   CornerDownRightIcon,
   CalendarClockIcon,
@@ -193,6 +203,12 @@ import {
 // components (WorkingTimer, LiveElapsed) handle it.
 // ---------------------------------------------------------------------------
 
+/** Expansion record for a user body the find bar revealed, keyed by message id. */
+interface FindUserBodyState {
+  hitKey: string;
+  expanded: boolean;
+}
+
 interface TimelineRowSharedState {
   timestampFormat: TimestampFormat;
   routeThreadKey: string;
@@ -210,6 +226,9 @@ interface TimelineRowSharedState {
   onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
   onToggleTurnFold: (turnId: TurnId) => void;
   onToggleWorkGroup: (groupId: string, anchorElement?: HTMLElement) => void;
+  findActiveMessageId: string | null;
+  findRevealKey: string | null;
+  findBodyStates: Map<string, FindUserBodyState>;
 }
 
 interface TimelineRowActivityState {
@@ -267,6 +286,10 @@ interface MessagesTimelineProps {
   onManualNavigation: () => void;
   autoScrollThreads?: boolean;
   hideEmptyPlaceholder?: boolean;
+  threadFindQuery?: string;
+  threadFindActive?: ThreadFindActive | null;
+  /** Bumped on each explicit find Next/Previous so a repeated hit is revealed again. */
+  threadFindRevealToken?: number;
   /** Called when the user scrolls near the top; loads the next page of older messages. */
   onStartReached?: () => void;
   /** Search hit to jump to and highlight once its row is in `rows`. */
@@ -309,6 +332,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onManualNavigation,
   autoScrollThreads = true,
   hideEmptyPlaceholder = false,
+  threadFindQuery = "",
+  threadFindActive = null,
+  threadFindRevealToken = 0,
   onStartReached,
   focusRequest,
 }: MessagesTimelineProps) {
@@ -471,6 +497,130 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
+
+  const findHighlightOwner = useId();
+  const findActiveMessageId = threadFindActive?.messageId ?? null;
+  const findActiveOccurrence = threadFindActive?.occurrence ?? 0;
+  // Identifies one navigation to one hit. Streaming and repaints keep it stable;
+  // Next/Previous bump the reveal token so a repeated hit is revealed again.
+  const findRevealKey =
+    threadFindQuery.trim().length > 0 && findActiveMessageId !== null
+      ? `${threadFindQuery}|${findActiveMessageId}|${findActiveOccurrence}|${threadFindRevealToken}`
+      : null;
+  const findScrollKeyRef = useRef<string | null>(null);
+  const findRevealKeyRef = useRef<string | null>(null);
+  const findExpandKeyRef = useRef<string | null>(null);
+  // Per-message expansion record for user bodies the find bar revealed. Lives
+  // here (not in the row) so it survives LegendList unmounting the row.
+  const [findBodyStates] = useState(() => new Map<string, FindUserBodyState>());
+
+  // A match inside a folded turn has no row to scroll to, so expand its turn
+  // once per navigation. Keyed on the hit so a later manual collapse sticks.
+  useEffect(() => {
+    if (findRevealKey === null) {
+      findExpandKeyRef.current = null;
+      return;
+    }
+    if (findExpandKeyRef.current === findRevealKey) return;
+    findExpandKeyRef.current = findRevealKey;
+    if (rows.some((row) => row.kind === "message" && row.message.id === findActiveMessageId)) {
+      return;
+    }
+    const entry = timelineEntries.find(
+      (candidate) => candidate.kind === "message" && candidate.message.id === findActiveMessageId,
+    );
+    const turnId = entry?.kind === "message" ? entry.message.turnId : null;
+    if (!turnId) return;
+    setExpandedTurnIds((existing) => {
+      if (existing.has(turnId)) return existing;
+      return new Set(existing).add(turnId);
+    });
+  }, [findActiveMessageId, findRevealKey, rows, timelineEntries]);
+
+  // Scroll the hit's message into the list. Keyed on query + hit + navigation
+  // token so streaming row updates do not yank the viewport back while the
+  // user is reading, but an explicit Next/Previous always re-reveals the hit.
+  useEffect(() => {
+    if (findRevealKey === null) {
+      findScrollKeyRef.current = null;
+      return;
+    }
+    if (findScrollKeyRef.current === findRevealKey) return;
+    const index = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === findActiveMessageId,
+    );
+    if (index === -1) return;
+    findScrollKeyRef.current = findRevealKey;
+    onManualNavigation();
+    void listRef.current?.scrollToIndex({ index, animated: false, viewOffset: 24 });
+  }, [findActiveMessageId, findRevealKey, rows, listRef, onManualNavigation]);
+
+  // Paint highlights over whatever rows are mounted. LegendList mounts rows as
+  // the user scrolls and as streaming grows the list, so repaint on any DOM
+  // mutation inside the viewport, coalesced to one frame. Painting never
+  // scrolls; the active hit is revealed only when the query or hit changes, so
+  // streaming updates and manual scrolling are not overridden.
+  useEffect(() => {
+    if (!timelineViewportElement) return;
+    if (threadFindQuery.trim().length === 0) {
+      findRevealKeyRef.current = null;
+      findBodyStates.clear();
+      clearThreadFindHighlights(findHighlightOwner);
+      return;
+    }
+    let frame: number | null = null;
+    const paint = () => {
+      frame = null;
+      const allRanges: Range[] = [];
+      let activeRange: Range | null = null;
+      let activeInCollapsedBody = false;
+      for (const element of timelineViewportElement.querySelectorAll<HTMLElement>(
+        "[data-message-id]",
+      )) {
+        const ranges = collectThreadFindRanges(element, threadFindQuery);
+        allRanges.push(...ranges);
+        if (element.dataset.messageId === findActiveMessageId) {
+          activeRange = ranges[findActiveOccurrence] ?? null;
+          activeInCollapsedBody =
+            element.querySelector('[data-user-message-collapsed="true"]') !== null;
+        }
+      }
+      applyThreadFindHighlights(findHighlightOwner, allRanges, activeRange);
+      // A match inside a clipped user body has no visible position yet. Skip the
+      // reveal; the body's expansion flips its attribute, which repaints and reveals.
+      if (activeRange && !activeInCollapsedBody && findRevealKey !== null) {
+        if (findRevealKeyRef.current !== findRevealKey) {
+          findRevealKeyRef.current = findRevealKey;
+          revealThreadFindRange(activeRange);
+        }
+      }
+    };
+    const schedulePaint = () => {
+      if (frame === null) frame = window.requestAnimationFrame(paint);
+    };
+    schedulePaint();
+    const observer = new MutationObserver(schedulePaint);
+    observer.observe(timelineViewportElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-user-message-collapsed"],
+    });
+    return () => {
+      observer.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [
+    timelineViewportElement,
+    threadFindQuery,
+    findActiveMessageId,
+    findActiveOccurrence,
+    findRevealKey,
+    findHighlightOwner,
+    findBodyStates,
+  ]);
+
+  useEffect(() => () => clearThreadFindHighlights(findHighlightOwner), [findHighlightOwner]);
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);
   const [minimapHitStripWidth, setMinimapHitStripWidth] = useState(0);
   const handleAnchorReady = useCallback(
@@ -587,6 +737,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onOpenTurnDiff,
       onToggleTurnFold,
       onToggleWorkGroup,
+      findActiveMessageId,
+      findRevealKey,
+      findBodyStates,
     }),
     [
       timestampFormat,
@@ -604,6 +757,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onOpenTurnDiff,
       onToggleTurnFold,
       onToggleWorkGroup,
+      findActiveMessageId,
+      findRevealKey,
+      findBodyStates,
     ],
   );
   const activityState = useMemo<TimelineRowActivityState>(
@@ -1164,6 +1320,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           terminalContexts={terminalContexts}
           skills={ctx.skills}
           markdownCwd={ctx.markdownCwd}
+          findExpandKey={ctx.findActiveMessageId === row.message.id ? ctx.findRevealKey : null}
+          findExpandMessageId={row.message.id}
+          findBodyStates={ctx.findBodyStates}
         />
       </div>
       <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100">
@@ -1747,8 +1906,35 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   skills: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
   markdownCwd: string | undefined;
   footer?: ReactNode;
+  /** Set while a find hit lives in this body; expands it once per hit. */
+  findExpandKey?: string | null;
+  findExpandMessageId?: string;
+  /** Timeline-owned expansion record; survives this row unmounting. */
+  findBodyStates?: Map<string, FindUserBodyState>;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const { findExpandKey, findExpandMessageId, findBodyStates } = props;
+  // A remounted row restores its recorded state, so a manual collapse made on
+  // the current hit sticks. A new hit has a new key and expands once.
+  const [expanded, setExpandedState] = useState(() => {
+    if (!findExpandKey || findExpandMessageId === undefined || !findBodyStates) return false;
+    const recorded = findBodyStates.get(findExpandMessageId);
+    return recorded?.hitKey === findExpandKey ? recorded.expanded : false;
+  });
+  const setExpanded = useCallback(
+    (next: boolean) => {
+      setExpandedState(next);
+      if (findExpandMessageId === undefined || !findBodyStates) return;
+      const recorded = findBodyStates.get(findExpandMessageId);
+      if (recorded) findBodyStates.set(findExpandMessageId, { ...recorded, expanded: next });
+    },
+    [findBodyStates, findExpandMessageId],
+  );
+  useEffect(() => {
+    if (!findExpandKey || findExpandMessageId === undefined || !findBodyStates) return;
+    if (findBodyStates.get(findExpandMessageId)?.hitKey === findExpandKey) return;
+    findBodyStates.set(findExpandMessageId, { hitKey: findExpandKey, expanded: true });
+    setExpandedState(true);
+  }, [findExpandKey, findExpandMessageId, findBodyStates]);
   const hasVisibleBody = props.text.trim().length > 0 || props.terminalContexts.length > 0;
   const canCollapse = hasVisibleBody && shouldCollapseUserMessage(props.text);
   const isCollapsed = canCollapse && !expanded;
@@ -1794,7 +1980,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               variant="ghost"
               aria-expanded={expanded}
               data-scroll-anchor-ignore
-              onClick={() => setExpanded((value) => !value)}
+              onClick={() => setExpanded(!expanded)}
               className="-ml-1 h-6 rounded-md px-1.5 text-xs text-muted-foreground/72 hover:bg-muted/55 hover:text-foreground/85"
             >
               {expanded ? "Show less" : "Show full message"}

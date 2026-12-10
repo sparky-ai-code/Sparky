@@ -222,10 +222,20 @@ import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline, type MessageFocusRequest } from "./chat/MessagesTimeline";
+import { ThreadFindBar } from "./chat/ThreadFindBar";
+import {
+  findThreadFindMatches,
+  formatThreadFindCounter,
+  stepThreadFindIndex,
+} from "./chat/threadFind.logic";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
+import {
+  markThreadPendingUserMessage,
+  unmarkThreadPendingUserMessage,
+} from "~/threadMarkdownActions";
 import { ContinuedFromChip } from "./chat/ContinuedFromChip";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
@@ -1237,6 +1247,10 @@ function ChatViewContent(props: ChatViewProps) {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [optimisticUserMessages, setOptimisticUserMessages] = useState<ChatMessage[]>([]);
+  // Optimistic sends that failed to start. They stay in the timeline but will never be
+  // acknowledged, so they must not keep the thread export disabled.
+  const [failedOptimisticMessageIds, setFailedOptimisticMessageIds] =
+    useState<ReadonlySet<string>>(() => new Set());
   const [steeredMessageIds, setSteeredMessageIds] = useState<ReadonlySet<string>>(() => new Set());
   const [steeringStartedAt, setSteeringStartedAt] = useState<string | null>(null);
   const optimisticUserMessagesRef = useRef(optimisticUserMessages);
@@ -1250,6 +1264,12 @@ function ChatViewContent(props: ChatViewProps) {
   >({});
   const [isConnecting, _setIsConnecting] = useState(false);
   const [isRevertingCheckpoint, setIsRevertingCheckpoint] = useState(false);
+  const [threadFindOpen, setThreadFindOpen] = useState(false);
+  const [threadFindQuery, setThreadFindQuery] = useState("");
+  const [threadFindIndex, setThreadFindIndex] = useState(0);
+  const [threadFindFocusToken, setThreadFindFocusToken] = useState(0);
+  const [threadFindRevealToken, setThreadFindRevealToken] = useState(0);
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
   // Holds the composer locked from the edit's confirm through its prefill, so
   // text typed meanwhile cannot be overwritten by the restored message.
   const [isEditingUserMessage, setIsEditingUserMessage] = useState(false);
@@ -2362,6 +2382,51 @@ function ChatViewContent(props: ChatViewProps) {
     displayServerMessages,
     optimisticUserMessages,
   ]);
+  // Optimistic sends live only in this view's state, so the server-backed thread export cannot
+  // include them until the server acknowledges the message.
+  const pendingUserMessageIds = useMemo(() => {
+    if (optimisticUserMessages.length === 0) return [];
+    const serverIds = new Set(displayServerMessages.map((message) => message.id));
+    return optimisticUserMessages
+      .filter(
+        (message) =>
+          !serverIds.has(message.id) &&
+          !failedOptimisticMessageIds.has(message.id) &&
+          optimisticUserMessageThreadIdsRef.current.get(message.id) === activeThread?.id,
+      )
+      .map((message) => message.id);
+  }, [
+    activeThread?.id,
+    displayServerMessages,
+    failedOptimisticMessageIds,
+    optimisticUserMessages,
+  ]);
+  const hasPendingUserMessage = pendingUserMessageIds.length > 0;
+  // Share the pending-send state with every export entry point (header, command palette, sidebar),
+  // so none of them copies a transcript that is still missing the message being sent. Only this
+  // view's own transitions are published: an unmount does not clear a send that is still pending,
+  // and a remounted view with an empty message list does not clear another view's pending send.
+  const exportEnvironmentId = activeThread?.environmentId;
+  const exportThreadId = activeThread?.id;
+  const publishedPendingUserMessagesRef = useRef<{
+    readonly threadRef: ScopedThreadRef;
+    readonly messageIds: ReadonlyArray<MessageId>;
+  } | null>(null);
+  useEffect(() => {
+    const previous = publishedPendingUserMessagesRef.current;
+    if (previous) {
+      for (const messageId of previous.messageIds) {
+        unmarkThreadPendingUserMessage(previous.threadRef, messageId);
+      }
+    }
+    publishedPendingUserMessagesRef.current = null;
+    if (exportEnvironmentId === undefined || exportThreadId === undefined) return;
+    const threadRef = scopeThreadRef(exportEnvironmentId, exportThreadId);
+    for (const messageId of pendingUserMessageIds) {
+      markThreadPendingUserMessage(threadRef, messageId);
+    }
+    publishedPendingUserMessagesRef.current = { threadRef, messageIds: pendingUserMessageIds };
+  }, [exportEnvironmentId, exportThreadId, pendingUserMessageIds]);
   const timelineEntries = useMemo(
     () =>
       deriveTimelineEntries(timelineMessages, activeThread?.proposedPlans ?? [], workLogEntries),
@@ -2452,6 +2517,63 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
+
+  const threadFindMatches = useMemo(
+    () => findThreadFindMatches(timelineEntries, threadFindQuery),
+    [timelineEntries, threadFindQuery],
+  );
+  const threadFindSafeIndex =
+    threadFindMatches.length === 0
+      ? -1
+      : Math.min(Math.max(threadFindIndex, 0), threadFindMatches.length - 1);
+  const threadFindActive =
+    threadFindSafeIndex >= 0 ? (threadFindMatches[threadFindSafeIndex] ?? null) : null;
+  const threadFindCounterLabel = formatThreadFindCounter(
+    threadFindSafeIndex,
+    threadFindMatches.length,
+    threadFindQuery,
+  );
+
+  const openThreadFind = useCallback(() => {
+    setThreadFindOpen(true);
+    setThreadFindFocusToken((token) => token + 1);
+  }, []);
+  const closeThreadFind = useCallback(() => {
+    setThreadFindOpen(false);
+  }, []);
+  const onThreadFindQueryChange = useCallback((query: string) => {
+    setThreadFindQuery(query);
+    setThreadFindIndex(0);
+  }, []);
+  // Step from the displayed (clamped) index, not the stored one. The stored
+  // index can exceed the match count after a revert shrinks the results.
+  // Each explicit Next/Previous bumps the reveal token so the timeline scrolls to
+  // the hit again even when the index does not change (a single match).
+  const onThreadFindNext = useCallback(() => {
+    setThreadFindIndex(stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "next"));
+    setThreadFindRevealToken((token) => token + 1);
+  }, [threadFindMatches.length, threadFindSafeIndex]);
+  const onThreadFindPrevious = useCallback(() => {
+    setThreadFindIndex(
+      stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "previous"),
+    );
+    setThreadFindRevealToken((token) => token + 1);
+  }, [threadFindMatches.length, threadFindSafeIndex]);
+
+  // Search covers the whole thread, not just the loaded window. While a search
+  // is open, page in older history so a match there is not reported as absent.
+  const { hasOlderMessages: threadFindHasOlder, loadOlderMessages: threadFindLoadOlder } =
+    olderThreadMessages;
+  useEffect(() => {
+    if (!threadFindOpen || threadFindQuery.trim().length === 0) return;
+    if (threadFindHasOlder) threadFindLoadOlder();
+  }, [threadFindOpen, threadFindQuery, threadFindHasOlder, threadFindLoadOlder]);
+
+  useEffect(() => {
+    setThreadFindOpen(false);
+    setThreadFindQuery("");
+    setThreadFindIndex(0);
+  }, [activeThreadId]);
   // Prefer an instance-id match so a custom Codex instance (e.g.
   // `codex_personal`) surfaces its own status/message in the banner rather
   // than the default Codex's. Falls back to first-match-by-kind when no
@@ -4160,6 +4282,20 @@ function ChatViewContent(props: ChatViewProps) {
       });
       if (!command) return;
 
+      if (command === "thread.find") {
+        // Split view mounts two ChatViews, and both listen on window. Only the
+        // pane that holds focus claims Ctrl+F; the other returns without acting.
+        const focusedPane = document.activeElement?.closest("[data-split-chat-pane]") ?? null;
+        const rootElement = chatRootRef.current;
+        if (focusedPane && rootElement && !focusedPane.contains(rootElement)) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        openThreadFind();
+        return;
+      }
+
       if (command === "terminal.toggle") {
         event.preventDefault();
         event.stopPropagation();
@@ -4267,6 +4403,7 @@ function ChatViewContent(props: ChatViewProps) {
     splitTerminal,
     splitPanelTerminal,
     keybindings,
+    openThreadFind,
     onToggleDiff,
     toggleRightPanel,
     toggleTerminalVisibility,
@@ -4731,6 +4868,7 @@ function ChatViewContent(props: ChatViewProps) {
     }
 
     if (failure !== null) {
+      setFailedOptimisticMessageIds((existing) => new Set(existing).add(messageIdForSend));
       if (
         promptRef.current.length === 0 &&
         composerImagesRef.current.length === 0 &&
@@ -5289,6 +5427,7 @@ function ChatViewContent(props: ChatViewProps) {
         threadKey: scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
         messageId: messageIdForSend,
       });
+      optimisticUserMessageThreadIdsRef.current.set(messageIdForSend, threadIdForSend);
 
       setOptimisticUserMessages((existing) => [
         ...existing,
@@ -5946,7 +6085,10 @@ function ChatViewContent(props: ChatViewProps) {
   ) : null;
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+    <div
+      ref={chatRootRef}
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+    >
       {rightPanelOpen && !shouldUsePlanSidebarSheet ? panelLayoutControls : null}
       <div
         className={cn(
@@ -5976,11 +6118,13 @@ function ChatViewContent(props: ChatViewProps) {
             activeThreadEnvironmentId={
               workspaceContextEnabled ? activeThread.environmentId : undefined
             }
+            threadEnvironmentId={activeThread.environmentId}
             activeThreadId={activeThread.id}
             {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
             activeProjectId={activeProject?.id}
+            hasPendingUserMessage={hasPendingUserMessage}
             activeThreadModel={activeThread.modelSelection.model}
             activeThreadActivities={activeThread.activities}
             activeProjectName={activeProject?.title}
@@ -6012,6 +6156,18 @@ function ChatViewContent(props: ChatViewProps) {
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* Chat column */}
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {threadFindOpen ? (
+              <ThreadFindBar
+                query={threadFindQuery}
+                counterLabel={threadFindCounterLabel}
+                hasMatches={threadFindMatches.length > 0}
+                focusToken={threadFindFocusToken}
+                onQueryChange={onThreadFindQueryChange}
+                onNext={onThreadFindNext}
+                onPrevious={onThreadFindPrevious}
+                onClose={closeThreadFind}
+              />
+            ) : null}
             {/* Messages Wrapper */}
             <div className="relative flex min-h-0 flex-1 flex-col">
               {/* Messages — LegendList handles virtualization and scrolling internally */}
@@ -6060,6 +6216,9 @@ function ChatViewContent(props: ChatViewProps) {
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
                 autoScrollThreads={autoScrollThreads}
                 hideEmptyPlaceholder={isDraftHeroState}
+                threadFindQuery={threadFindOpen ? threadFindQuery : ""}
+                threadFindActive={threadFindOpen ? threadFindActive : null}
+                threadFindRevealToken={threadFindRevealToken}
               />
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}

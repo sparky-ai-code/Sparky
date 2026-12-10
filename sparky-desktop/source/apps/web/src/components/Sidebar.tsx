@@ -228,6 +228,7 @@ import {
 import { sortThreads } from "../lib/threadSort";
 import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { copyThreadMarkdown, saveThreadMarkdown } from "~/threadMarkdownActions";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
 import { useClientSettings, useUpdateClientSettings } from "~/hooks/useSettings";
@@ -2353,6 +2354,8 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          { id: "copy-markdown", label: "Copy thread as Markdown" },
+          { id: "save-markdown", label: "Save as .md…" },
           ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
@@ -2367,6 +2370,16 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
 
       if (clicked === "mark-unread") {
         markThreadUnread(threadKey, thread.latestTurn?.completedAt);
+        return;
+      }
+
+      if (clicked === "copy-markdown") {
+        void copyThreadMarkdown(threadRef);
+        return;
+      }
+
+      if (clicked === "save-markdown") {
+        void saveThreadMarkdown(threadRef);
         return;
       }
       if (clicked === "copy-path") {
@@ -3429,6 +3442,8 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
           { id: "rename", label: "Rename thread" },
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          { id: "copy-markdown", label: "Copy thread as Markdown" },
+          { id: "save-markdown", label: "Save as .md…" },
           ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
@@ -3445,6 +3460,14 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
       }
       if (clicked === "copy-thread-id") {
         copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+        return;
+      }
+      if (clicked === "copy-markdown") {
+        void copyThreadMarkdown(threadRef);
+        return;
+      }
+      if (clicked === "save-markdown") {
+        void saveThreadMarkdown(threadRef);
         return;
       }
       if (clicked !== "delete") return;

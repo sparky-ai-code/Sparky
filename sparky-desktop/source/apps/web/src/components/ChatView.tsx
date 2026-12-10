@@ -5315,6 +5315,8 @@ function ChatViewContent(props: ChatViewProps) {
     const latest = composerRef.current?.getSendContext();
     const sameDraft =
       latest !== undefined &&
+      // A folder still converting would join the draft after this queue takes it.
+      !latest.attachmentsPending &&
       latest.prompt === sendCtx.prompt &&
       latest.images.map((image) => image.id).join("|") === images.map((image) => image.id).join("|") &&
       JSON.stringify(latest.terminalContexts) === JSON.stringify(sendCtx.terminalContexts) &&

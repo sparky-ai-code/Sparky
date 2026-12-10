@@ -214,14 +214,14 @@ export class Phonemizer {
 }
 
 export async function fromGGUF(file) {
-  const decoder = new TextDecoder(), text = (name) => decoder.decode(file.files["phonemizer/" + name]);
-  for (const name in file.files) if (name.endsWith(".txt")) tables.DATA[name.replace("phonemizer/", "")] = decoder.decode(file.files[name]);
+  const decoder = new TextDecoder(), text = (name) => decoder.decode(file.files.get("phonemizer/" + name));
+  for (const [name, data] of file.files) if (name.endsWith(".txt")) tables.DATA[name.replace("phonemizer/", "")] = decoder.decode(data);
   if (!tables.DATA["units.txt"]) throw new Error("this file has no phonemizer tables: make one with pack.mjs");
-  const packed = file.files["phonemizer/" + PACKED];
+  const packed = file.files.get("phonemizer/" + PACKED);
   const lexicon = packed ? unpackLexicon(await gunzip(packed)) : new Map(text("lexicon.tsv").split("\n").filter(Boolean).map((line) => {
     const cut = line.indexOf("\t");
     return [line.slice(0, cut), line.slice(cut + 1)];
   }));
-  const model = new Model(JSON.parse(text("g2p.json")), (name) => file.tensors["g2p/" + name]);
+  const model = new Model(JSON.parse(text("g2p.json")), (name) => file.tensors.get("g2p/" + name));
   return new Phonemizer({ lexicon, align: JSON.parse(text("align.json")), model, homographs: JSON.parse(text("homographs.json")) });
 }

@@ -21,26 +21,26 @@ export function readGGUF(buffer) {
 
   if (u32() !== 0x46554747) throw new Error("not a GGUF file");
   u32();
-  // Names come from the file, so the maps have no prototype: a name such as "__proto__"
-  // is then stored as an ordinary entry instead of reaching Object.prototype.
-  const tensorCount = u64(), keyCount = u64(), meta = Object.create(null), list = [], keysStart = at;
-  const keys = Object.create(null);
+  // Names come from the file. They are kept in Maps, not plain objects, so a name such as
+  // "__proto__" is an ordinary key and cannot write to Object.prototype.
+  const tensorCount = u64(), keyCount = u64(), meta = new Map(), list = [], keysStart = at;
+  const keys = new Map();
   for (let i = 0; i < keyCount; i++) {
     const from = at, key = string();
-    meta[key] = value(u32());
-    keys[key] = bytes.subarray(from, at);
+    meta.set(key, value(u32()));
+    keys.set(key, bytes.subarray(from, at));
   }
   for (let i = 0; i < tensorCount; i++) {
     const name = string(), shape = Array.from({ length: u32() }, u64).reverse();
     list.push({ name, shape, type: u32(), offset: u64() });
   }
-  const align = meta["general.alignment"] || 32, start = Math.ceil(at / align) * align;
-  const tensors = Object.create(null);
+  const align = meta.get("general.alignment") || 32, start = Math.ceil(at / align) * align;
+  const tensors = new Map();
   for (const { name, shape, type, offset } of list) {
-    tensors[name] = { shape, type, data: unpack(buffer, start + offset, type, shape.reduce((a, b) => a * b, 1)) };
+    tensors.set(name, { shape, type, data: unpack(buffer, start + offset, type, shape.reduce((a, b) => a * b, 1)) });
   }
-  const files = Object.create(null), names = meta["audiocpp.embedded_files.names"] || [], offsets = meta["audiocpp.embedded_files.offsets"];
-  names.forEach((name, i) => { files[name] = meta["audiocpp.embedded_files.data"].subarray(offsets[i], offsets[i + 1]); });
+  const files = new Map(), names = meta.get("audiocpp.embedded_files.names") || [], offsets = meta.get("audiocpp.embedded_files.offsets");
+  names.forEach((name, i) => { files.set(name, meta.get("audiocpp.embedded_files.data").subarray(offsets[i], offsets[i + 1])); });
   return { meta, tensors, files, keys };
 }
 
@@ -351,14 +351,14 @@ const PAUSES = ["<pad>", "<bos>", "<eos>", "<sp>", ",", ".", "?", "!", ";", ":",
 
 export class TinyVoca {
   constructor(file) {
-    const settings = JSON.parse(new TextDecoder().decode(file.files["config.json"]));
+    const settings = JSON.parse(new TextDecoder().decode(file.files.get("config.json")));
     const c = this.config = settings.model;
     this.voices = c.speakers;
     this.symbols = Object.entries(settings.vocab).sort((a, b) => a[1] - b[1]).map(([symbol]) => symbol);
     this.isVowel = this.symbols.map((symbol) => VOWELS.includes(symbol));
     this.isPause = this.symbols.map((symbol) => PAUSES.includes(symbol));
 
-    const tensor = (name) => file.tensors["model/" + name];
+    const tensor = (name) => file.tensors.get("model/" + name);
     const layer = (name) => ({ weight: tensor(name + ".weight").data, bias: tensor(name + ".bias").data, shape: tensor(name + ".weight").shape });
     const stack = (name, layers) => ({
       norm: layer(name + ".norm"),

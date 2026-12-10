@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
-import { ChatAttachment } from "@sparky/contracts";
+import { ChatAttachment, IsoDateTime, MessageId, ThreadId } from "@sparky/contracts";
 
 import { toPersistenceSqlError } from "../Errors.ts";
 import {
@@ -16,7 +16,6 @@ import {
   ListProjectionThreadMessagesInput,
   ProjectionThreadMessage,
   ProjectionThreadMessageSearchHit,
-  SearchProjectionThreadMessagesInput,
 } from "../Services/ProjectionThreadMessages.ts";
 
 /** Escape LIKE wildcards so user input is matched literally (paired with `ESCAPE '\'`). */
@@ -24,8 +23,81 @@ function escapeLikeWildcards(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 
+/**
+ * SQLite's LOWER() and LIKE only fold ASCII case, so non-ASCII queries skip the
+ * SQL prefilter and are matched in JavaScript with Unicode-aware case folding.
+ */
+function isAsciiOnly(value: string): boolean {
+  return /^[\x20-\x7e]*$/.test(value);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 const SNIPPET_CONTEXT_CHARS = 60;
 const SNIPPET_LENGTH_CHARS = 160;
+
+const SearchProjectionThreadMessageRowsInput = Schema.Struct({
+  /** LIKE pattern for ASCII queries; null means no SQL prefilter. */
+  likePattern: Schema.NullOr(Schema.String),
+  /** Row cap for SQL; -1 (no limit) when matching happens in JavaScript. */
+  sqlLimit: Schema.Number,
+});
+
+const SearchProjectionThreadMessageRow = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  text: Schema.String,
+  createdAt: IsoDateTime,
+});
+
+function buildSnippet(text: string, matchIndex: number): string {
+  let start = Math.max(0, matchIndex - SNIPPET_CONTEXT_CHARS);
+  let end = Math.min(text.length, start + SNIPPET_LENGTH_CHARS);
+  // Do not split a UTF-16 surrogate pair at either edge.
+  if (start > 0 && isLowSurrogate(text.charCodeAt(start))) {
+    start += 1;
+  }
+  if (end < text.length && isHighSurrogate(text.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(start, end).replace(/[\r\n]/g, " ");
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** Filters candidate rows with Unicode-aware case-insensitive matching, newest first. */
+function toSearchHits(
+  rows: ReadonlyArray<Schema.Schema.Type<typeof SearchProjectionThreadMessageRow>>,
+  query: string,
+  limit: number,
+): ReadonlyArray<ProjectionThreadMessageSearchHit> {
+  const pattern = new RegExp(escapeRegExp(query), "iu");
+  const hits: ProjectionThreadMessageSearchHit[] = [];
+  for (const row of rows) {
+    if (hits.length >= limit) {
+      break;
+    }
+    const match = pattern.exec(row.text);
+    if (match === null) {
+      continue;
+    }
+    hits.push({
+      threadId: row.threadId,
+      messageId: row.messageId,
+      snippet: buildSnippet(row.text, match.index),
+      createdAt: row.createdAt,
+    });
+  }
+  return hits;
+}
 
 const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
   Struct.assign({
@@ -188,32 +260,28 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
       `,
   });
 
+  // Messages in archived, deleted, or hidden threads are not openable from the
+  // palette, so they are dropped before ORDER BY and LIMIT. Messages without a
+  // thread row (LEFT JOIN miss) are kept.
   const searchProjectionThreadMessageRows = SqlSchema.findAll({
-    Request: SearchProjectionThreadMessagesInput,
-    Result: ProjectionThreadMessageSearchHit,
-    execute: ({ query, limit }) =>
+    Request: SearchProjectionThreadMessageRowsInput,
+    Result: SearchProjectionThreadMessageRow,
+    execute: ({ likePattern, sqlLimit }) =>
       sql`
         SELECT
-          thread_id AS "threadId",
-          message_id AS "messageId",
-          replace(
-            replace(
-              substr(
-                text,
-                max(1, instr(lower(text), lower(${query})) - ${SNIPPET_CONTEXT_CHARS}),
-                ${SNIPPET_LENGTH_CHARS}
-              ),
-              char(13),
-              ' '
-            ),
-            char(10),
-            ' '
-          ) AS "snippet",
-          created_at AS "createdAt"
-        FROM projection_thread_messages
-        WHERE text LIKE ${`%${escapeLikeWildcards(query)}%`} ESCAPE '\\'
-        ORDER BY updated_at DESC, message_id ASC
-        LIMIT ${limit}
+          m.thread_id AS "threadId",
+          m.message_id AS "messageId",
+          m.text AS "text",
+          m.created_at AS "createdAt"
+        FROM projection_thread_messages AS m
+        LEFT JOIN projection_threads AS t ON t.thread_id = m.thread_id
+        WHERE (
+          t.thread_id IS NULL
+          OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
+        )
+          AND (${likePattern} IS NULL OR m.text LIKE ${likePattern} ESCAPE '\\')
+        ORDER BY m.updated_at DESC, m.message_id ASC
+        LIMIT ${sqlLimit}
       `,
   });
 
@@ -260,7 +328,12 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
     if (input.query.length === 0) {
       return Effect.succeed([]);
     }
-    return searchProjectionThreadMessageRows(input).pipe(
+    const likePattern = isAsciiOnly(input.query) ? `%${escapeLikeWildcards(input.query)}%` : null;
+    return searchProjectionThreadMessageRows({
+      likePattern,
+      sqlLimit: likePattern === null ? -1 : input.limit,
+    }).pipe(
+      Effect.map((rows) => toSearchHits(rows, input.query, input.limit)),
       Effect.mapError(
         toPersistenceSqlError("ProjectionThreadMessageRepository.searchByText:query"),
       ),

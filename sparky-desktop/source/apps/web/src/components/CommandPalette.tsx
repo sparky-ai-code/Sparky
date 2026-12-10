@@ -14,6 +14,7 @@ import {
   type ProjectId,
   ProviderInstanceId,
   type SourceControlDiscoveryResult,
+  type ThreadSearchMessageHit,
   type SourceControlProviderKind,
   type SourceControlRepositoryInfo,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -433,6 +434,33 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   );
 }
 
+interface MessageSearchEnvironmentResult {
+  readonly environmentId: EnvironmentId;
+  readonly hits: ReadonlyArray<ThreadSearchMessageHit>;
+}
+
+/** Runs message search against one environment and reports its hits to the palette. */
+function MessageSearchEnvironmentQuery(props: {
+  readonly environmentId: EnvironmentId;
+  readonly query: string;
+  readonly onResult: (result: MessageSearchEnvironmentResult) => void;
+}) {
+  const { environmentId, query, onResult } = props;
+  const searchResult = useEnvironmentQuery(
+    query.length === 0
+      ? null
+      : serverEnvironment.searchMessages({
+          environmentId,
+          input: { query, limit: MESSAGE_SEARCH_LIMIT },
+        }),
+  );
+  const hits = searchResult.data?.hits;
+  useEffect(() => {
+    onResult({ environmentId, hits: hits ?? [] });
+  }, [environmentId, hits, onResult]);
+  return null;
+}
+
 function renderMessageSearchSnippet(snippet: string, query: string): ReactNode {
   return splitSnippetByQuery(snippet, query).map((segment, index) =>
     segment.highlighted ? (
@@ -746,53 +774,61 @@ function OpenCommandPaletteDialog(props: {
     }, MESSAGE_SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [messageSearchCandidate]);
-  const messageSearchEnvironmentId = primaryEnvironment?.environmentId ?? null;
-  const messageSearchResult = useEnvironmentQuery(
-    messageSearchEnvironmentId === null || debouncedMessageSearchQuery.length === 0
-      ? null
-      : serverEnvironment.searchMessages({
-          environmentId: messageSearchEnvironmentId,
-          input: { query: debouncedMessageSearchQuery, limit: MESSAGE_SEARCH_LIMIT },
-        }),
+  // The palette lists threads from every environment, so message search fans out
+  // to each one. Each runner reports its hits up; hits keep their environment id
+  // so selecting one navigates to the environment where it was found.
+  const messageSearchEnvironmentIds = useMemo(
+    () => environments.map((environment) => environment.environmentId),
+    [environments],
   );
-  const messageSearchHits = useMemo(
-    () =>
-      debouncedMessageSearchQuery === messageSearchCandidate
-        ? (messageSearchResult.data?.hits ?? [])
-        : [],
-    [debouncedMessageSearchQuery, messageSearchCandidate, messageSearchResult.data],
-  );
+  const [messageSearchResults, setMessageSearchResults] = useState<
+    ReadonlyArray<MessageSearchEnvironmentResult>
+  >([]);
+  const reportMessageSearchResult = useCallback((result: MessageSearchEnvironmentResult) => {
+    setMessageSearchResults((previous) => [
+      ...previous.filter((entry) => entry.environmentId !== result.environmentId),
+      result,
+    ]);
+  }, []);
+  const messageSearchHits = useMemo(() => {
+    if (debouncedMessageSearchQuery !== messageSearchCandidate) {
+      return [];
+    }
+    const knownEnvironmentIds = new Set<EnvironmentId>(messageSearchEnvironmentIds);
+    return messageSearchResults
+      .filter((result) => knownEnvironmentIds.has(result.environmentId))
+      .flatMap((result) =>
+        result.hits.map((hit) => ({ ...hit, environmentId: result.environmentId })),
+      )
+      .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, MESSAGE_SEARCH_LIMIT);
+  }, [
+    debouncedMessageSearchQuery,
+    messageSearchCandidate,
+    messageSearchEnvironmentIds,
+    messageSearchResults,
+  ]);
   const threadTitleById = useMemo(
     () => new Map<string, string>(threads.map((thread) => [thread.id, thread.title])),
     [threads],
   );
   const messageSearchItems = useMemo(
     () =>
-      messageSearchEnvironmentId === null
-        ? []
-        : buildMessageSearchActionItems({
-            hits: messageSearchHits,
-            query: debouncedMessageSearchQuery,
-            threadTitleById,
-            icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
-            renderSnippet: renderMessageSearchSnippet,
-            runMessage: async (hit) => {
-              await navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(
-                  scopeThreadRef(messageSearchEnvironmentId, hit.threadId),
-                ),
-                search: { messageId: hit.messageId },
-              });
-            },
-          }),
-    [
-      debouncedMessageSearchQuery,
-      messageSearchEnvironmentId,
-      messageSearchHits,
-      navigate,
-      threadTitleById,
-    ],
+      buildMessageSearchActionItems({
+        hits: messageSearchHits,
+        query: debouncedMessageSearchQuery,
+        threadTitleById,
+        icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+        renderSnippet: renderMessageSearchSnippet,
+        runMessage: async (hit) => {
+          await navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(scopeThreadRef(hit.environmentId, hit.threadId)),
+            search: { messageId: hit.messageId },
+          });
+        },
+      }),
+    [debouncedMessageSearchQuery, messageSearchHits, navigate, threadTitleById],
   );
 
   function pushPaletteView(view: CommandPaletteView): void {
@@ -1662,6 +1698,16 @@ function OpenCommandPaletteDialog(props: {
         onValueChange={handleQueryChange}
         value={query}
       >
+        {debouncedMessageSearchQuery.length > 0
+          ? messageSearchEnvironmentIds.map((environmentId) => (
+              <MessageSearchEnvironmentQuery
+                key={environmentId}
+                environmentId={environmentId}
+                query={debouncedMessageSearchQuery}
+                onResult={reportMessageSearchResult}
+              />
+            ))
+          : null}
         <div className="relative">
           <CommandInput
             className={

@@ -452,6 +452,8 @@ export type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       routeKind: "server";
       draftId?: never;
+      /** Message to scroll to and highlight once its row is loaded (from message search). */
+      focusMessageId?: string | undefined;
     }
   | {
       environmentId: EnvironmentId;
@@ -461,6 +463,7 @@ export type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       routeKind: "draft";
       draftId: DraftId;
+      focusMessageId?: string | undefined;
     };
 
 interface TerminalLaunchContext {
@@ -5689,6 +5692,7 @@ function ChatViewContent(props: ChatViewProps) {
                     : EMPTY_PROVIDER_SKILLS
                 }
                 anchorMessageId={timelineAnchorMessageId}
+                focusMessageId={props.focusMessageId}
                 onAnchorReady={onTimelineAnchorReady}
                 onAnchorSizeChanged={onTimelineAnchorSizeChanged}
                 onStartReached={olderThreadMessages.loadOlderMessages}

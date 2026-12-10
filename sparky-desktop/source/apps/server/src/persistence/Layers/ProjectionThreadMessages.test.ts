@@ -2,6 +2,7 @@ import { MessageId, ThreadId } from "@sparky/contracts";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { ProjectionThreadMessageRepository } from "../Services/ProjectionThreadMessages.ts";
 import { ProjectionThreadMessageRepositoryLive } from "./ProjectionThreadMessages.ts";
@@ -213,6 +214,128 @@ layer("ProjectionThreadMessageRepository", (it) => {
       const hits = yield* repository.searchByText({ query: "100%", limit: 10 });
       assert.equal(hits.length, 1);
       assert.equal(hits[0]?.messageId, MessageId.make("message-search-percent"));
+    }),
+  );
+
+  it.effect("matches non-ASCII text with Unicode-aware case folding", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadMessageRepository;
+      const threadId = ThreadId.make("thread-search-unicode");
+
+      yield* repository.upsert({
+        messageId: MessageId.make("message-search-unicode"),
+        threadId,
+        turnId: null,
+        role: "assistant",
+        text: "Über Schema notes",
+        isStreaming: false,
+        createdAt: "2026-03-03T09:00:00.000Z",
+        updatedAt: "2026-03-03T09:00:01.000Z",
+      });
+
+      const lower = yield* repository.searchByText({ query: "über", limit: 10 });
+      assert.equal(lower.length, 1);
+      assert.equal(lower[0]?.messageId, MessageId.make("message-search-unicode"));
+      assert.ok((lower[0]?.snippet ?? "").includes("Über Schema"));
+
+      const upper = yield* repository.searchByText({ query: "ÜBER", limit: 10 });
+      assert.equal(upper.length, 1);
+    }),
+  );
+
+  it.effect("excludes archived, deleted, and hidden threads before applying the limit", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadMessageRepository;
+      const sql = yield* SqlClient.SqlClient;
+
+      const insertThread = (
+        threadId: string,
+        options: {
+          readonly archivedAt?: string;
+          readonly deletedAt?: string;
+          readonly hidden?: boolean;
+        },
+      ) =>
+        sql`
+          INSERT INTO projection_threads (
+            thread_id,
+            project_id,
+            title,
+            model_selection_json,
+            runtime_mode,
+            interaction_mode,
+            branch,
+            worktree_path,
+            latest_turn_id,
+            latest_user_message_at,
+            pending_approval_count,
+            pending_user_input_count,
+            has_actionable_proposed_plan,
+            created_at,
+            updated_at,
+            deleted_at,
+            archived_at,
+            hidden
+          )
+          VALUES (
+            ${threadId},
+            'project-search-filter',
+            'Search filter thread',
+            '{"provider":"codex","model":"gpt-5-codex"}',
+            'full-access',
+            'default',
+            NULL,
+            NULL,
+            NULL,
+            NULL,
+            0,
+            0,
+            0,
+            '2026-03-04T09:00:00.000Z',
+            '2026-03-04T09:00:00.000Z',
+            ${options.deletedAt ?? null},
+            ${options.archivedAt ?? null},
+            ${options.hidden === true ? 1 : 0}
+          )
+        `;
+
+      yield* insertThread("thread-filter-active", {});
+      yield* insertThread("thread-filter-archived", { archivedAt: "2026-03-04T09:30:00.000Z" });
+      yield* insertThread("thread-filter-deleted", { deletedAt: "2026-03-04T09:30:00.000Z" });
+      yield* insertThread("thread-filter-hidden", { hidden: true });
+
+      const base = {
+        turnId: null,
+        role: "assistant" as const,
+        isStreaming: false,
+        createdAt: "2026-03-04T10:00:00.000Z",
+      };
+      // The active-thread match is the oldest, so every inactive match ranks ahead of it.
+      yield* repository.upsert({
+        ...base,
+        messageId: MessageId.make("message-filter-active"),
+        threadId: ThreadId.make("thread-filter-active"),
+        text: "ledger entry alpha",
+        updatedAt: "2026-03-04T10:00:01.000Z",
+      });
+      for (const [index, threadId] of [
+        "thread-filter-archived",
+        "thread-filter-deleted",
+        "thread-filter-hidden",
+      ].entries()) {
+        yield* repository.upsert({
+          ...base,
+          messageId: MessageId.make(`message-filter-inactive-${index}`),
+          threadId: ThreadId.make(threadId),
+          text: "ledger entry inactive",
+          updatedAt: `2026-03-04T10:00:0${index + 2}.000Z`,
+        });
+      }
+
+      const hits = yield* repository.searchByText({ query: "ledger", limit: 1 });
+      assert.equal(hits.length, 1);
+      assert.equal(hits[0]?.threadId, ThreadId.make("thread-filter-active"));
+      assert.equal(hits[0]?.messageId, MessageId.make("message-filter-active"));
     }),
   );
 });

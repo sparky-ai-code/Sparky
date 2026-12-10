@@ -27,6 +27,7 @@ import { flushSync } from "react-dom";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
 import { deriveTimelineEntries } from "../../session-logic";
+import { scrollToMessageWhenRendered } from "../../lib/scrollToMessage";
 import { type TurnDiffSummary } from "../../types";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
@@ -257,6 +258,8 @@ interface MessagesTimelineProps {
   hideEmptyPlaceholder?: boolean;
   /** Called when the user scrolls near the top; loads the next page of older messages. */
   onStartReached?: () => void;
+  /** Message to jump to and highlight once its row is in `rows` (from message search). */
+  focusMessageId?: string | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -295,6 +298,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   autoScrollThreads = true,
   hideEmptyPlaceholder = false,
   onStartReached,
+  focusMessageId,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -406,6 +410,30 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [rawRows, workspaceContextEnabled],
   );
   const rows = useStableRows(rowsForDisplay);
+
+  // Jump to a search hit. LegendList only mounts rows near the viewport, so the
+  // list must scroll to the target row index before the DOM highlight can find it.
+  // Rerunning on `rows` covers messages that arrive after the thread opens; the
+  // ref ensures the jump happens once per target.
+  const focusedMessageIdRef = useRef<string | null>(null);
+  const cancelFocusHighlightRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelFocusHighlightRef.current?.(), []);
+  useEffect(() => {
+    if (!focusMessageId || focusedMessageIdRef.current === focusMessageId) {
+      return;
+    }
+    const rowIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === focusMessageId,
+    );
+    if (rowIndex < 0) {
+      return;
+    }
+    focusedMessageIdRef.current = focusMessageId;
+    void listRef.current?.scrollToIndex({ index: rowIndex, animated: false, viewOffset: 24 });
+    cancelFocusHighlightRef.current?.();
+    cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusMessageId);
+  }, [focusMessageId, listRef, rows]);
+
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,

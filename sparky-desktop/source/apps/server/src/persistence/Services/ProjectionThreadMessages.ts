@@ -101,10 +101,12 @@ export interface ProjectionThreadMessageRepositoryShape {
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadMessage>, ProjectionRepositoryError>;
 
   /**
-   * Search projected message text across all threads.
+   * Search projected message text across active threads.
    *
-   * Case-insensitive substring match, newest first. Each hit carries a short
-   * snippet centred on the first match. An empty query returns no rows.
+   * Unicode-aware case-insensitive substring match, newest first. Messages in
+   * archived, deleted, or hidden threads are excluded before the limit applies.
+   * Each hit carries a short snippet centred on the first match. An empty query
+   * returns no rows.
    */
   readonly searchByText: (
     input: SearchProjectionThreadMessagesInput,

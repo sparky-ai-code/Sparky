@@ -311,13 +311,13 @@ export function getMessageSearchQuery(input: { query: string; mode: CommandPalet
   return trimmed.length >= MESSAGE_SEARCH_MIN_QUERY_LENGTH ? trimmed : "";
 }
 
-export function buildMessageSearchActionItems(input: {
-  hits: ReadonlyArray<ThreadSearchMessageHit>;
+export function buildMessageSearchActionItems<Hit extends ThreadSearchMessageHit>(input: {
+  hits: ReadonlyArray<Hit>;
   query: string;
   threadTitleById: ReadonlyMap<string, string>;
   icon: ReactNode;
   renderSnippet: (snippet: string, query: string) => ReactNode;
-  runMessage: (hit: ThreadSearchMessageHit) => Promise<void>;
+  runMessage: (hit: Hit) => Promise<void>;
 }): CommandPaletteActionItem[] {
   return input.hits.map((hit) => {
     const threadTitle = input.threadTitleById.get(hit.threadId) ?? "Untitled thread";

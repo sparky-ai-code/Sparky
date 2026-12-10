@@ -8,7 +8,6 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { useEnvironmentThreadRefs, useThreadDetail, useThreadShell } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { environmentShell } from "../state/shell";
-import { scrollToMessageWhenRendered } from "../lib/scrollToMessage";
 
 function ChatThreadRouteView() {
   const navigate = useNavigate();
@@ -58,22 +57,17 @@ function ChatThreadRouteView() {
     finalizePromotedDraftThreadByRef(threadRef);
   }, [draftThread, serverThreadStarted, threadRef]);
 
-  useEffect(() => {
-    if (!targetMessageId || !routeThreadExists) {
-      return;
-    }
-    return scrollToMessageWhenRendered(targetMessageId);
-  }, [routeThreadExists, targetMessageId]);
-
   if (!threadRef || !bootstrapComplete || !routeThreadExists) {
     return null;
   }
 
+  // The timeline owns the list ref and row indices, so it performs the jump.
   return (
     <SplitChatView
       environmentId={threadRef.environmentId}
       threadId={threadRef.threadId}
       routeKind="server"
+      focusMessageId={targetMessageId}
     />
   );
 }

@@ -4947,8 +4947,26 @@ function ChatViewContent(props: ChatViewProps) {
       }
       setAcceptedRetryKey(failedTurnKey);
       setThreadError(threadId, null);
+      // A Stop pressed while the retry was dispatching applies to the retry
+      // turn that was just accepted, as it does for a normal Send.
+      if (stopRequestedDuringDispatchRef.current) {
+        stopRequestedDuringDispatchRef.current = false;
+        const interruptResult = await interruptThreadTurn({
+          environmentId,
+          input: buildThreadTurnInterruptInput(activeThread),
+        });
+        if (interruptResult._tag === "Failure" && !isAtomCommandInterrupted(interruptResult)) {
+          const error = squashAtomCommandFailure(interruptResult);
+          setThreadError(
+            threadId,
+            error instanceof Error ? error.message : "Failed to interrupt the current turn.",
+          );
+        }
+      }
     } finally {
       sendInFlightRef.current = false;
+      // Drop any Stop still pending from dispatch so it cannot interrupt a later Send.
+      stopRequestedDuringDispatchRef.current = false;
       setRetryingThreadId((current) => (current === threadId ? null : current));
     }
   };

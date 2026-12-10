@@ -202,8 +202,6 @@ describe("Commander wake-up", () => {
   });
 });
 
-});
-
 describe("Commander turn port", () => {
   it("writes inbox-driven turns as hidden messages", async () => {
     const commands: OrchestrationCommand[] = [];

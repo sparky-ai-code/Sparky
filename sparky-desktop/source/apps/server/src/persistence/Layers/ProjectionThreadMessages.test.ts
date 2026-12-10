@@ -243,6 +243,76 @@ layer("ProjectionThreadMessageRepository", (it) => {
     }),
   );
 
+  it.effect("matches ASCII k and s against their Unicode case equivalents", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadMessageRepository;
+      const threadId = ThreadId.make("thread-search-case-equivalents");
+
+      yield* repository.upsert({
+        messageId: MessageId.make("message-search-kelvin"),
+        threadId,
+        turnId: null,
+        role: "assistant",
+        text: "Kelvin unit notes",
+        isStreaming: false,
+        createdAt: "2026-03-05T09:00:00.000Z",
+        updatedAt: "2026-03-05T09:00:01.000Z",
+      });
+      yield* repository.upsert({
+        messageId: MessageId.make("message-search-long-s"),
+        threadId,
+        turnId: null,
+        role: "assistant",
+        text: "ſearch index notes",
+        isStreaming: false,
+        createdAt: "2026-03-05T09:00:02.000Z",
+        updatedAt: "2026-03-05T09:00:03.000Z",
+      });
+
+      const kelvin = yield* repository.searchByText({ query: "kelvin", limit: 10 });
+      assert.equal(kelvin.length, 1);
+      assert.equal(kelvin[0]?.messageId, MessageId.make("message-search-kelvin"));
+
+      const search = yield* repository.searchByText({ query: "search", limit: 10 });
+      assert.equal(search.length, 1);
+      assert.equal(search[0]?.messageId, MessageId.make("message-search-long-s"));
+    }),
+  );
+
+  it.effect("pages through candidate rows and keeps newest-first order across pages", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadMessageRepository;
+      const threadId = ThreadId.make("thread-search-paging");
+      const rowCount = 210;
+
+      for (let index = 0; index < rowCount; index += 1) {
+        const stamp = String(index).padStart(3, "0");
+        // One second per row; Date handles the minute and hour rollover.
+        const createdAt = new Date(Date.UTC(2026, 2, 6, 10, 0, index)).toISOString();
+        yield* repository.upsert({
+          messageId: MessageId.make(`message-search-paging-${stamp}`),
+          threadId,
+          turnId: null,
+          role: "assistant",
+          text: `paged-search row ${stamp}`,
+          isStreaming: false,
+          createdAt,
+          updatedAt: createdAt,
+        });
+      }
+
+      const all = yield* repository.searchByText({ query: "paged-search", limit: 250 });
+      assert.equal(all.length, rowCount);
+      assert.equal(all[0]?.messageId, MessageId.make("message-search-paging-209"));
+      assert.equal(all[rowCount - 1]?.messageId, MessageId.make("message-search-paging-000"));
+
+      // The limit is reached inside the second page.
+      const limited = yield* repository.searchByText({ query: "paged-search", limit: 205 });
+      assert.equal(limited.length, 205);
+      assert.equal(limited[204]?.messageId, MessageId.make("message-search-paging-005"));
+    }),
+  );
+
   it.effect("excludes archived, deleted, and hidden threads before applying the limit", () =>
     Effect.gen(function* () {
       const repository = yield* ProjectionThreadMessageRepository;

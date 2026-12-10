@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 import { ChatAttachment, IsoDateTime, MessageId, ThreadId } from "@sparky/contracts";
 
-import { toPersistenceSqlError } from "../Errors.ts";
+import { toPersistenceSqlError, type ProjectionRepositoryError } from "../Errors.ts";
 import {
   GetProjectionThreadMessageInput,
   ProjectionThreadMessageRepository,
@@ -24,12 +24,18 @@ function escapeLikeWildcards(value: string): string {
 }
 
 /**
- * SQLite's LOWER() and LIKE only fold ASCII case, so non-ASCII queries skip the
- * SQL prefilter and are matched in JavaScript with Unicode-aware case folding.
+ * SQLite's LIKE folds only ASCII case, so it can prefilter a query only when
+ * the LIKE result equals the Unicode-aware match. Two ASCII letters have
+ * non-ASCII case equivalents (k ~ U+212A KELVIN SIGN, s ~ U+017F LONG S), and
+ * queries containing non-printable or non-ASCII text are also excluded. Other
+ * queries are matched in JavaScript on pages, so results stay exact.
  */
-function isAsciiOnly(value: string): boolean {
-  return /^[\x20-\x7e]*$/.test(value);
+function canPrefilterWithLike(value: string): boolean {
+  return /^[\x20-\x7e]*$/.test(value) && !/[ks]/i.test(value);
 }
+
+/** Rows fetched per page when scanning for search hits. */
+const SEARCH_PAGE_SIZE = 200;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -39,11 +45,18 @@ const SNIPPET_CONTEXT_CHARS = 60;
 const SNIPPET_LENGTH_CHARS = 160;
 
 const SearchProjectionThreadMessageRowsInput = Schema.Struct({
-  /** LIKE pattern for ASCII queries; null means no SQL prefilter. */
+  /** LIKE pattern for prefilterable queries; null means no SQL prefilter. */
   likePattern: Schema.NullOr(Schema.String),
-  /** Row cap for SQL; -1 (no limit) when matching happens in JavaScript. */
-  sqlLimit: Schema.Number,
+  /** Keyset cursor: rows strictly after (createdAt, messageId) in newest-first order. */
+  cursorCreatedAt: Schema.NullOr(Schema.String),
+  cursorMessageId: Schema.NullOr(Schema.String),
+  pageSize: Schema.Number,
 });
+
+interface SearchCursor {
+  readonly createdAt: string;
+  readonly messageId: string;
+}
 
 const SearchProjectionThreadMessageRow = Schema.Struct({
   threadId: ThreadId,
@@ -262,12 +275,12 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
 
   // Commander-internal messages (hidden = 1) and messages in archived, deleted,
   // or hidden threads are not openable from the palette, so they are dropped
-  // before ORDER BY and LIMIT. Messages without a thread row (LEFT JOIN miss)
-  // are kept.
+  // before the page is taken. Messages without a thread row (LEFT JOIN miss)
+  // are kept. Pages follow created_at DESC, the same order the palette shows.
   const searchProjectionThreadMessageRows = SqlSchema.findAll({
     Request: SearchProjectionThreadMessageRowsInput,
     Result: SearchProjectionThreadMessageRow,
-    execute: ({ likePattern, sqlLimit }) =>
+    execute: ({ likePattern, cursorCreatedAt, cursorMessageId, pageSize }) =>
       sql`
         SELECT
           m.thread_id AS "threadId",
@@ -282,10 +295,49 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
             OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
           )
           AND (${likePattern} IS NULL OR m.text LIKE ${likePattern} ESCAPE '\\')
-        ORDER BY m.updated_at DESC, m.message_id ASC
-        LIMIT ${sqlLimit}
+          AND (
+            ${cursorCreatedAt} IS NULL
+            OR m.created_at < ${cursorCreatedAt}
+            OR (m.created_at = ${cursorCreatedAt} AND m.message_id < ${cursorMessageId})
+          )
+        ORDER BY m.created_at DESC, m.message_id DESC
+        LIMIT ${pageSize}
       `,
   });
+
+  /**
+   * Scans pages newest first until `limit` hits are found or rows run out.
+   * Memory stays bounded to one page, and common queries stop after a few pages.
+   */
+  const collectSearchHits = (
+    query: string,
+    limit: number,
+    likePattern: string | null,
+    cursor: SearchCursor | null,
+    hits: ReadonlyArray<ProjectionThreadMessageSearchHit>,
+  ): Effect.Effect<ReadonlyArray<ProjectionThreadMessageSearchHit>, ProjectionRepositoryError> =>
+    searchProjectionThreadMessageRows({
+      likePattern,
+      cursorCreatedAt: cursor?.createdAt ?? null,
+      cursorMessageId: cursor?.messageId ?? null,
+      pageSize: SEARCH_PAGE_SIZE,
+    }).pipe(
+      Effect.mapError(toPersistenceSqlError("ProjectionThreadMessageRepository.searchByText:query")),
+      Effect.flatMap((rows) => {
+        const combined = [...hits, ...toSearchHits(rows, query, limit - hits.length)];
+        const lastRow = rows.at(-1);
+        if (combined.length >= limit || rows.length < SEARCH_PAGE_SIZE || lastRow === undefined) {
+          return Effect.succeed(combined);
+        }
+        return collectSearchHits(
+          query,
+          limit,
+          likePattern,
+          { createdAt: lastRow.createdAt, messageId: lastRow.messageId },
+          combined,
+        );
+      }),
+    );
 
   const deleteProjectionThreadMessageRows = SqlSchema.void({
     Request: DeleteProjectionThreadMessagesInput,
@@ -330,16 +382,10 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
     if (input.query.length === 0) {
       return Effect.succeed([]);
     }
-    const likePattern = isAsciiOnly(input.query) ? `%${escapeLikeWildcards(input.query)}%` : null;
-    return searchProjectionThreadMessageRows({
-      likePattern,
-      sqlLimit: likePattern === null ? -1 : input.limit,
-    }).pipe(
-      Effect.map((rows) => toSearchHits(rows, input.query, input.limit)),
-      Effect.mapError(
-        toPersistenceSqlError("ProjectionThreadMessageRepository.searchByText:query"),
-      ),
-    );
+    const likePattern = canPrefilterWithLike(input.query)
+      ? `%${escapeLikeWildcards(input.query)}%`
+      : null;
+    return collectSearchHits(input.query, input.limit, likePattern, null, []);
   };
 
   const deleteByThreadId: ProjectionThreadMessageRepositoryShape["deleteByThreadId"] = (input) =>

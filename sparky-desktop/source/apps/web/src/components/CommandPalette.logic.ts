@@ -341,26 +341,33 @@ export interface SnippetSegment {
   readonly highlighted: boolean;
 }
 
-/** Splits a snippet into plain and matched segments (case-insensitive, for highlighting). */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Splits a snippet into plain and matched segments (case-insensitive, for highlighting).
+ *
+ * Matches come from a Unicode-aware RegExp over the original snippet, so each
+ * index and length refers to the text being sliced. Lowercasing first can
+ * change string length (for example "İ"), which would shift the highlight.
+ */
 export function splitSnippetByQuery(snippet: string, query: string): SnippetSegment[] {
-  const needle = query.trim().toLowerCase();
+  const needle = query.trim();
   if (needle.length === 0) {
     return [{ text: snippet, highlighted: false }];
   }
 
-  const haystack = snippet.toLowerCase();
+  const pattern = new RegExp(escapeRegExp(needle), "giu");
   const segments: SnippetSegment[] = [];
   let cursor = 0;
-  while (cursor < snippet.length) {
-    const index = haystack.indexOf(needle, cursor);
-    if (index === -1) {
-      break;
-    }
+  for (const match of snippet.matchAll(pattern)) {
+    const index = match.index ?? 0;
     if (index > cursor) {
       segments.push({ text: snippet.slice(cursor, index), highlighted: false });
     }
-    segments.push({ text: snippet.slice(index, index + needle.length), highlighted: true });
-    cursor = index + needle.length;
+    segments.push({ text: match[0], highlighted: true });
+    cursor = index + match[0].length;
   }
   if (cursor < snippet.length) {
     segments.push({ text: snippet.slice(cursor), highlighted: false });

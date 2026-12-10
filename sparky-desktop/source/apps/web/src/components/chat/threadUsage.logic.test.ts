@@ -102,6 +102,30 @@ describe("deriveThreadUsageSummary", () => {
       }),
     ).toBeNull();
   });
+
+  it("hides when an activity reports a total without its input/output pair", () => {
+    expect(
+      deriveThreadUsageSummary({
+        model: "claude-sonnet-4-6",
+        activities: [
+          usageActivity({ lastInputTokens: 100_000, lastOutputTokens: 10_000 }, "a"),
+          usageActivity({ lastUsedTokens: 50_000 }, "b"),
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("hides when an activity reports only one of the input/output pair", () => {
+    expect(
+      deriveThreadUsageSummary({
+        model: "claude-sonnet-4-6",
+        activities: [
+          usageActivity({ lastInputTokens: 100_000, lastOutputTokens: 10_000 }, "a"),
+          usageActivity({ lastInputTokens: 20_000 }, "b"),
+        ],
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("formatThreadCostUsd", () => {

@@ -57,14 +57,21 @@ export function deriveThreadUsageSummary(input: {
     const payload = activity.payload;
     if (typeof payload !== "object" || payload === null) continue;
     const record = payload as Record<string, unknown>;
-    inputTokens = sumOptional(inputTokens, readCount(record, "lastInputTokens"));
+    const activityInput = readCount(record, "lastInputTokens");
+    const activityOutput = readCount(record, "lastOutputTokens");
+    const activityUsed = readCount(record, "lastUsedTokens");
+    // Reject before accumulating: a partial pair cannot be priced, and a
+    // total without its input breakdown would add tokens that carry no cost.
+    if ((activityInput === undefined) !== (activityOutput === undefined)) return null;
+    if (activityUsed !== undefined && activityInput === undefined) return null;
+    inputTokens = sumOptional(inputTokens, activityInput);
     cachedInputTokens = sumOptional(cachedInputTokens, readCount(record, "lastCachedInputTokens"));
-    outputTokens = sumOptional(outputTokens, readCount(record, "lastOutputTokens"));
+    outputTokens = sumOptional(outputTokens, activityOutput);
     reasoningOutputTokens = sumOptional(
       reasoningOutputTokens,
       readCount(record, "lastReasoningOutputTokens"),
     );
-    usedTotal = sumOptional(usedTotal, readCount(record, "lastUsedTokens"));
+    usedTotal = sumOptional(usedTotal, activityUsed);
   }
 
   if (inputTokens === undefined || outputTokens === undefined) return null;

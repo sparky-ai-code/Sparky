@@ -116,14 +116,7 @@ async function hydrateClientSettings(): Promise<void> {
         if (persistedSettings.sidebarThreadPreviewCount === 6) {
           hydratedSettings.sidebarThreadPreviewCount =
             DEFAULT_CLIENT_SETTINGS.sidebarThreadPreviewCount;
-          void ensureLocalApi()
-            .persistence.setClientSettings(hydratedSettings)
-            .catch((error) => {
-              console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} migrate failed`, {
-                operation: "migrate-preview-count",
-                ...safeErrorLogAttributes(error),
-              });
-            });
+          enqueueClientSettingsWrite(hydratedSettings, "migrate-preview-count");
         }
         replaceClientSettingsSnapshot(hydratedSettings);
       }
@@ -149,16 +142,24 @@ async function hydrateClientSettings(): Promise<void> {
   return clientSettingsHydrationPromise;
 }
 
-function persistClientSettings(settings: ClientSettings): void {
-  replaceClientSettingsSnapshot(settings);
-  void ensureLocalApi()
-    .persistence.setClientSettings(settings)
+// Full-document writes go through one queue so they reach disk in call order and the latest
+// settings win. A failed write is logged and does not block the writes queued after it.
+let clientSettingsWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueClientSettingsWrite(settings: ClientSettings, operation: string): void {
+  clientSettingsWriteQueue = clientSettingsWriteQueue
+    .then(() => ensureLocalApi().persistence.setClientSettings(settings))
     .catch((error) => {
-      console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, {
-        operation: "persist",
+      console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} ${operation} failed`, {
+        operation,
         ...safeErrorLogAttributes(error),
       });
     });
+}
+
+function persistClientSettings(settings: ClientSettings): void {
+  replaceClientSettingsSnapshot(settings);
+  enqueueClientSettingsWrite(settings, "persist");
 }
 
 // ── Key sets for routing patches ─────────────────────────────────────

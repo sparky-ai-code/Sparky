@@ -213,9 +213,13 @@ function ProjectRow(props: {
   const iconSelectionRef = useRef(0);
   const trimmedName = draftName.trim();
 
-  // Show the project's current name when it changes elsewhere, such as in the sidebar.
+  // Show the project's current name when it changes elsewhere, such as in the sidebar. Only a draft
+  // that still matches the previous title follows the change, so text typed after a save is kept.
+  const syncedTitleRef = useRef(project.title);
   useEffect(() => {
-    setDraftName(project.title);
+    const previousTitle = syncedTitleRef.current;
+    syncedTitleRef.current = project.title;
+    setDraftName((current) => (current === previousTitle ? project.title : current));
   }, [project.title]);
 
   const saveName = () => {
@@ -224,7 +228,8 @@ function ProjectRow(props: {
       return;
     }
     void props.onRename(trimmedName).then((saved) => {
-      if (!saved) setDraftName(project.title);
+      // Restore the original title only if the draft still holds the rejected value.
+      if (!saved) setDraftName((current) => (current === trimmedName ? project.title : current));
     });
   };
 

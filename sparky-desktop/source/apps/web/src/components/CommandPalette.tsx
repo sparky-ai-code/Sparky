@@ -59,7 +59,8 @@ import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useEnvironments, usePrimaryEnvironment } from "../state/environments";
-import { useProjects, useThreadShells } from "../state/entities";
+import { useProjects, useThread, useThreadShells } from "../state/entities";
+import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
 import {
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
@@ -471,8 +472,9 @@ function OpenCommandPaletteDialog(props: {
   const { environments } = useEnvironments();
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironment = usePrimaryEnvironment();
-  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
+  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread, routeThreadRef } =
     useHandleNewThread();
+  const routeServerThread = useThread(routeThreadRef);
   const projects = useProjects();
   const threads = useThreadShells();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -901,6 +903,22 @@ function OpenCommandPaletteDialog(props: {
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
       groups: [{ value: "projects", label: "Projects", items: projectThreadItems }],
+    });
+  }
+
+  if (routeServerThread && canContinueThreadInNewDraft(routeServerThread)) {
+    actionItems.push({
+      kind: "action",
+      value: "action:continue-in-new-thread",
+      searchTerms: ["continue", "new thread", "handoff", "summary", "context", "draft"],
+      title: "Continue in new thread",
+      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await continueThreadInNewDraft({
+          thread: routeServerThread,
+          handleNewThread,
+        });
+      },
     });
   }
 

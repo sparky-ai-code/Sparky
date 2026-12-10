@@ -1,5 +1,6 @@
 import { cn } from "~/lib/utils";
 import { type ContextWindowSnapshot, formatContextWindowTokens } from "~/lib/contextWindow";
+import { CONTINUE_IN_NEW_THREAD_HIGHLIGHT_PERCENT } from "../../threadHandoff";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
 function formatPercentage(value: number | null): string | null {
@@ -15,8 +16,9 @@ function formatPercentage(value: number | null): string | null {
 export function ContextWindowMeter(props: {
   usage: ContextWindowSnapshot;
   providerDisplayName?: string | null;
+  onContinueInNewThread?: () => void;
 }) {
-  const { usage, providerDisplayName } = props;
+  const { usage, providerDisplayName, onContinueInNewThread } = props;
   const usedPercentage = formatPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
   const radius = 9.75;
@@ -25,6 +27,7 @@ export function ContextWindowMeter(props: {
   const totalProcessedTokens = usage.totalProcessedTokens ?? null;
   const showTotalProcessed = totalProcessedTokens !== null && totalProcessedTokens > 0;
   const isOverloaded = normalizedPercentage > 90;
+  const isNearLimit = normalizedPercentage > CONTINUE_IN_NEW_THREAD_HIGHLIGHT_PERCENT;
   const usageColor = isOverloaded ? "var(--color-red-500)" : "var(--foreground)";
 
   return (
@@ -124,6 +127,21 @@ export function ContextWindowMeter(props: {
             <div className="mt-1 text-pretty text-[11px] font-medium text-muted-foreground/70">
               {providerDisplayName ?? "It"} automatically compacts its context when needed.
             </div>
+          ) : null}
+          {onContinueInNewThread ? (
+            <button
+              type="button"
+              onClick={onContinueInNewThread}
+              className={cn(
+                "mt-1 inline-flex items-center justify-center rounded-md border px-2 py-1 font-medium text-xs transition-colors",
+                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                isNearLimit
+                  ? "border-red-500/40 bg-red-500/10 text-foreground hover:bg-red-500/15"
+                  : "border-border text-muted-foreground hover:bg-accent hover:text-foreground",
+              )}
+            >
+              Continue in new thread
+            </button>
           ) : null}
         </div>
       </PopoverPopup>

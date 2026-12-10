@@ -1,0 +1,175 @@
+import {
+  UNSCOPED_CHAT_PROJECT_ID,
+  type EnvironmentId,
+  type ModelSelection,
+  type ProjectId,
+  type ScopedProjectRef,
+  type ThreadId,
+} from "@sparky/contracts";
+import { scopeProjectRef } from "@sparky/client-runtime/environment";
+import { type DraftId, type DraftThreadEnvMode, useComposerDraftStore } from "./composerDraftStore";
+import { stripDisplayedPlanMarkdown } from "./proposedPlan";
+import { useUiStateStore } from "./uiStateStore";
+
+/** Context usage above this percentage highlights the "Continue in new thread" button. */
+export const CONTINUE_IN_NEW_THREAD_HIGHLIGHT_PERCENT = 80;
+
+/** Hard cap so the new thread starts with a lean brief. */
+export const THREAD_HANDOFF_MAX_CHARS = 6000;
+const TITLE_MAX_CHARS = 200;
+const GOAL_MAX_CHARS = 800;
+const PLAN_MAX_CHARS = 2000;
+const FILES_MAX_CHARS = 1500;
+const REPLY_MAX_CHARS = 1200;
+
+export interface ThreadHandoffMessage {
+  readonly role: string;
+  readonly text: string;
+  readonly hidden?: boolean;
+}
+
+export interface ThreadHandoffSource {
+  readonly title: string;
+  readonly messages: ReadonlyArray<ThreadHandoffMessage>;
+  readonly proposedPlans: ReadonlyArray<{ readonly planMarkdown: string }>;
+  readonly checkpoints: ReadonlyArray<{
+    readonly files: ReadonlyArray<{ readonly path: string }>;
+  }>;
+}
+
+export interface ContinueThreadSource extends ThreadHandoffSource {
+  readonly id: ThreadId;
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly branch: string | null;
+  readonly worktreePath: string | null;
+  readonly modelSelection: ModelSelection;
+}
+
+export interface NewDraftOptions {
+  readonly branch?: string | null;
+  readonly worktreePath?: string | null;
+  readonly envMode?: DraftThreadEnvMode;
+  readonly forceNew?: boolean;
+  readonly onDraftCreated?: (draft: { draftId: DraftId; threadId: ThreadId }) => void;
+}
+
+export type NewDraftHandler = (
+  projectRef: ScopedProjectRef,
+  options: NewDraftOptions,
+) => Promise<void>;
+
+export function clipText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) {
+    return text;
+  }
+  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+function collapseWhitespace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function collectChangedFiles(source: ThreadHandoffSource): string[] {
+  const seen = new Set<string>();
+  const files: string[] = [];
+  for (const checkpoint of source.checkpoints) {
+    for (const file of checkpoint.files) {
+      if (!seen.has(file.path)) {
+        seen.add(file.path);
+        files.push(file.path);
+      }
+    }
+  }
+  return files;
+}
+
+function formatChangedFiles(files: ReadonlyArray<string>): string {
+  const lines: string[] = [];
+  let usedChars = 0;
+  for (const [index, path] of files.entries()) {
+    const line = `- ${path}`;
+    if (usedChars + line.length > FILES_MAX_CHARS) {
+      lines.push(`- …and ${files.length - index} more`);
+      break;
+    }
+    lines.push(line);
+    usedChars += line.length + 1;
+  }
+  return lines.join("\n");
+}
+
+function section(heading: string, body: string): string {
+  return `## ${heading}\n\n${body}`;
+}
+
+/**
+ * Builds the Markdown brief that seeds a new thread. Sections, in order: the
+ * "Continued from" line, the original goal, the latest plan, the files changed,
+ * and the last assistant reply. Empty sections are left out.
+ */
+export function buildThreadHandoffBrief(source: ThreadHandoffSource): string {
+  const visibleMessages = source.messages.filter(
+    (message) => message.hidden !== true && message.text.trim().length > 0,
+  );
+  const firstUserMessage = visibleMessages.find((message) => message.role === "user");
+  const lastAssistantMessage = visibleMessages.findLast((message) => message.role === "assistant");
+  const latestPlan = source.proposedPlans.at(-1);
+  const planBody = latestPlan ? stripDisplayedPlanMarkdown(latestPlan.planMarkdown).trim() : "";
+  const files = collectChangedFiles(source);
+
+  const parts: string[] = [
+    `Continued from: ${clipText(collapseWhitespace(source.title), TITLE_MAX_CHARS)}`,
+  ];
+  if (firstUserMessage) {
+    parts.push(section("Goal", clipText(firstUserMessage.text.trim(), GOAL_MAX_CHARS)));
+  }
+  if (planBody.length > 0) {
+    parts.push(section("Plan", clipText(planBody, PLAN_MAX_CHARS)));
+  }
+  if (files.length > 0) {
+    parts.push(section("Files changed", formatChangedFiles(files)));
+  }
+  if (lastAssistantMessage) {
+    parts.push(
+      section("Last reply", clipText(lastAssistantMessage.text.trim(), REPLY_MAX_CHARS)),
+    );
+  }
+  return clipText(parts.join("\n\n"), THREAD_HANDOFF_MAX_CHARS);
+}
+
+/** Threads without messages, and the project-free chat, have nothing to hand off. */
+export function canContinueThreadInNewDraft(thread: {
+  readonly projectId: ProjectId;
+  readonly messages: ReadonlyArray<unknown>;
+}): boolean {
+  return thread.messages.length > 0 && thread.projectId !== UNSCOPED_CHAT_PROJECT_ID;
+}
+
+/**
+ * Opens a local draft on the source thread's project, branch and worktree, with the
+ * handoff brief in the composer and the model selection copied over. Nothing is sent.
+ */
+export async function continueThreadInNewDraft(input: {
+  thread: ContinueThreadSource;
+  handleNewThread: NewDraftHandler;
+}): Promise<void> {
+  const { thread } = input;
+  const brief = buildThreadHandoffBrief(thread);
+  await input.handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId), {
+    branch: thread.branch,
+    worktreePath: thread.worktreePath,
+    envMode: thread.worktreePath ? "worktree" : "local",
+    forceNew: true,
+    onDraftCreated: ({ draftId, threadId }) => {
+      const draftStore = useComposerDraftStore.getState();
+      draftStore.setPrompt(draftId, brief);
+      draftStore.setModelSelection(draftId, thread.modelSelection);
+      useUiStateStore.getState().setThreadContinuedFrom(threadId, {
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        title: thread.title,
+      });
+    },
+  });
+}

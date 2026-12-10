@@ -222,6 +222,12 @@ import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline, type MessageFocusRequest } from "./chat/MessagesTimeline";
+import { ThreadFindBar } from "./chat/ThreadFindBar";
+import {
+  findThreadFindMatches,
+  formatThreadFindCounter,
+  stepThreadFindIndex,
+} from "./chat/threadFind.logic";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
@@ -1250,6 +1256,12 @@ function ChatViewContent(props: ChatViewProps) {
   >({});
   const [isConnecting, _setIsConnecting] = useState(false);
   const [isRevertingCheckpoint, setIsRevertingCheckpoint] = useState(false);
+  const [threadFindOpen, setThreadFindOpen] = useState(false);
+  const [threadFindQuery, setThreadFindQuery] = useState("");
+  const [threadFindIndex, setThreadFindIndex] = useState(0);
+  const [threadFindFocusToken, setThreadFindFocusToken] = useState(0);
+  const [threadFindRevealToken, setThreadFindRevealToken] = useState(0);
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
   // Holds the composer locked from the edit's confirm through its prefill, so
   // text typed meanwhile cannot be overwritten by the restored message.
   const [isEditingUserMessage, setIsEditingUserMessage] = useState(false);
@@ -2452,6 +2464,63 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
+
+  const threadFindMatches = useMemo(
+    () => findThreadFindMatches(timelineEntries, threadFindQuery),
+    [timelineEntries, threadFindQuery],
+  );
+  const threadFindSafeIndex =
+    threadFindMatches.length === 0
+      ? -1
+      : Math.min(Math.max(threadFindIndex, 0), threadFindMatches.length - 1);
+  const threadFindActive =
+    threadFindSafeIndex >= 0 ? (threadFindMatches[threadFindSafeIndex] ?? null) : null;
+  const threadFindCounterLabel = formatThreadFindCounter(
+    threadFindSafeIndex,
+    threadFindMatches.length,
+    threadFindQuery,
+  );
+
+  const openThreadFind = useCallback(() => {
+    setThreadFindOpen(true);
+    setThreadFindFocusToken((token) => token + 1);
+  }, []);
+  const closeThreadFind = useCallback(() => {
+    setThreadFindOpen(false);
+  }, []);
+  const onThreadFindQueryChange = useCallback((query: string) => {
+    setThreadFindQuery(query);
+    setThreadFindIndex(0);
+  }, []);
+  // Step from the displayed (clamped) index, not the stored one. The stored
+  // index can exceed the match count after a revert shrinks the results.
+  // Each explicit Next/Previous bumps the reveal token so the timeline scrolls to
+  // the hit again even when the index does not change (a single match).
+  const onThreadFindNext = useCallback(() => {
+    setThreadFindIndex(stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "next"));
+    setThreadFindRevealToken((token) => token + 1);
+  }, [threadFindMatches.length, threadFindSafeIndex]);
+  const onThreadFindPrevious = useCallback(() => {
+    setThreadFindIndex(
+      stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "previous"),
+    );
+    setThreadFindRevealToken((token) => token + 1);
+  }, [threadFindMatches.length, threadFindSafeIndex]);
+
+  // Search covers the whole thread, not just the loaded window. While a search
+  // is open, page in older history so a match there is not reported as absent.
+  const { hasOlderMessages: threadFindHasOlder, loadOlderMessages: threadFindLoadOlder } =
+    olderThreadMessages;
+  useEffect(() => {
+    if (!threadFindOpen || threadFindQuery.trim().length === 0) return;
+    if (threadFindHasOlder) threadFindLoadOlder();
+  }, [threadFindOpen, threadFindQuery, threadFindHasOlder, threadFindLoadOlder]);
+
+  useEffect(() => {
+    setThreadFindOpen(false);
+    setThreadFindQuery("");
+    setThreadFindIndex(0);
+  }, [activeThreadId]);
   // Prefer an instance-id match so a custom Codex instance (e.g.
   // `codex_personal`) surfaces its own status/message in the banner rather
   // than the default Codex's. Falls back to first-match-by-kind when no
@@ -4160,6 +4229,20 @@ function ChatViewContent(props: ChatViewProps) {
       });
       if (!command) return;
 
+      if (command === "thread.find") {
+        // Split view mounts two ChatViews, and both listen on window. Only the
+        // pane that holds focus claims Ctrl+F; the other returns without acting.
+        const focusedPane = document.activeElement?.closest("[data-split-chat-pane]") ?? null;
+        const rootElement = chatRootRef.current;
+        if (focusedPane && rootElement && !focusedPane.contains(rootElement)) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        openThreadFind();
+        return;
+      }
+
       if (command === "terminal.toggle") {
         event.preventDefault();
         event.stopPropagation();
@@ -4267,6 +4350,7 @@ function ChatViewContent(props: ChatViewProps) {
     splitTerminal,
     splitPanelTerminal,
     keybindings,
+    openThreadFind,
     onToggleDiff,
     toggleRightPanel,
     toggleTerminalVisibility,
@@ -5946,7 +6030,10 @@ function ChatViewContent(props: ChatViewProps) {
   ) : null;
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+    <div
+      ref={chatRootRef}
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+    >
       {rightPanelOpen && !shouldUsePlanSidebarSheet ? panelLayoutControls : null}
       <div
         className={cn(
@@ -6010,6 +6097,18 @@ function ChatViewContent(props: ChatViewProps) {
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* Chat column */}
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {threadFindOpen ? (
+              <ThreadFindBar
+                query={threadFindQuery}
+                counterLabel={threadFindCounterLabel}
+                hasMatches={threadFindMatches.length > 0}
+                focusToken={threadFindFocusToken}
+                onQueryChange={onThreadFindQueryChange}
+                onNext={onThreadFindNext}
+                onPrevious={onThreadFindPrevious}
+                onClose={closeThreadFind}
+              />
+            ) : null}
             {/* Messages Wrapper */}
             <div className="relative flex min-h-0 flex-1 flex-col">
               {/* Messages — LegendList handles virtualization and scrolling internally */}
@@ -6058,6 +6157,9 @@ function ChatViewContent(props: ChatViewProps) {
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
                 autoScrollThreads={autoScrollThreads}
                 hideEmptyPlaceholder={isDraftHeroState}
+                threadFindQuery={threadFindOpen ? threadFindQuery : ""}
+                threadFindActive={threadFindOpen ? threadFindActive : null}
+                threadFindRevealToken={threadFindRevealToken}
               />
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}

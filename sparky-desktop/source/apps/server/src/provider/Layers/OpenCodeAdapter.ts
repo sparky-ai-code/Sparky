@@ -748,42 +748,54 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           const threadId = input.threadId;
           yield* Effect.tryPromise({
             try: async () => {
-              if (switchTarget && state.modelConfigId) {
-                const switched = await proc.request<AcpSetConfigResult | null>(
-                  "session/set_config_option",
-                  { sessionId: acpSessionId, configId: state.modelConfigId, value: switchTarget },
-                );
-                // The thinking level and context window depend on the model, so use the
-                // options it reports.
-                if (switched?.configOptions) state.configOptions = switched.configOptions;
-              }
-              // Record the model only once OpenCode has it, so a failed switch leaves the
-              // previously confirmed model in place.
-              if (model) state.session = { ...state.session, model };
-              const selectionOptions = input.modelSelection?.options;
-              const choices = [
-                acpConfigChoice(
-                  state.configOptions,
-                  ACP_THOUGHT_LEVEL_CATEGORY,
-                  getProviderOptionStringSelectionValue(selectionOptions, "reasoningEffort"),
-                ),
-                acpConfigChoice(
-                  state.configOptions,
-                  ACP_CONTEXT_WINDOW_CATEGORY,
-                  getProviderOptionStringSelectionValue(selectionOptions, "contextWindow"),
-                ),
-              ];
-              for (const choice of choices) {
-                if (!choice) continue;
-                await proc.request("session/set_config_option", {
-                  sessionId: acpSessionId,
-                  configId: choice.configId,
-                  value: choice.value,
-                });
-              }
-              if (wantedMode && wantedMode !== state.currentMode) {
-                await proc.request("session/set_mode", { sessionId: acpSessionId, modeId: wantedMode });
-                state.currentMode = wantedMode;
+              try {
+                if (switchTarget && state.modelConfigId) {
+                  const switched = await proc.request<AcpSetConfigResult | null>(
+                    "session/set_config_option",
+                    { sessionId: acpSessionId, configId: state.modelConfigId, value: switchTarget },
+                  );
+                  // The thinking level and context window depend on the model, so use the
+                  // options it reports.
+                  if (switched?.configOptions) state.configOptions = switched.configOptions;
+                }
+                // Record the model only once OpenCode has it, and only while this turn is still
+                // the live one. A stopped turn must not change the model a later turn relies on.
+                if (model && sessions.get(threadId)?.active === active) {
+                  state.session = { ...state.session, model };
+                }
+                const selectionOptions = input.modelSelection?.options;
+                const choices = [
+                  acpConfigChoice(
+                    state.configOptions,
+                    ACP_THOUGHT_LEVEL_CATEGORY,
+                    getProviderOptionStringSelectionValue(selectionOptions, "reasoningEffort"),
+                  ),
+                  acpConfigChoice(
+                    state.configOptions,
+                    ACP_CONTEXT_WINDOW_CATEGORY,
+                    getProviderOptionStringSelectionValue(selectionOptions, "contextWindow"),
+                  ),
+                ];
+                for (const choice of choices) {
+                  if (!choice) continue;
+                  await proc.request("session/set_config_option", {
+                    sessionId: acpSessionId,
+                    configId: choice.configId,
+                    value: choice.value,
+                  });
+                }
+                if (wantedMode && wantedMode !== state.currentMode) {
+                  await proc.request("session/set_mode", {
+                    sessionId: acpSessionId,
+                    modeId: wantedMode,
+                  });
+                  state.currentMode = wantedMode;
+                }
+              } catch (error) {
+                // A stopped turn's setup failure must not reach the reactor, which would clear
+                // the current turn's state. The stopped turn is already finished, so return.
+                if (sessions.get(threadId)?.active !== active) return;
+                throw error;
               }
             },
             catch: (error) => requestError("sendTurn", error instanceof Error ? error.message : String(error)),

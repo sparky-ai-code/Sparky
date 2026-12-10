@@ -25,7 +25,7 @@ const REPLY_MAX_CHARS = 1200;
 export interface ThreadHandoffMessage {
   readonly role: string;
   readonly text: string;
-  readonly hidden?: boolean;
+  readonly hidden?: boolean | undefined;
 }
 
 export interface ThreadHandoffSource {

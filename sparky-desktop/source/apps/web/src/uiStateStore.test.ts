@@ -25,6 +25,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     pinnedThreadKeys: [],
     threadLastVisitedAtById: {},
     threadChangedFilesExpandedById: {},
+    threadContinuedFromById: {},
     defaultAdvertisedEndpointKey: null,
     ...overrides,
   };

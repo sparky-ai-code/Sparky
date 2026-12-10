@@ -98,6 +98,8 @@ import {
   type PendingUserInputDraftAnswer,
 } from "../pendingUserInput";
 import { useUiStateStore } from "../uiStateStore";
+import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
 import { useOptimisticThreadActivity } from "../optimisticThreadActivity";
 import {
   buildPlanImplementationThreadTitle,
@@ -228,6 +230,7 @@ import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
+import { ContinuedFromChip } from "./chat/ContinuedFromChip";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { NoActiveThreadState } from "./NoActiveThreadState";
@@ -1474,6 +1477,8 @@ function ChatViewContent(props: ChatViewProps) {
     }
     return {
       ...serverThread,
+      // Counted before hidden messages are removed, for the handoff truncation check.
+      loadedMessageCount: messages.length,
       messages: messages.filter((message) => message.hidden !== true),
       activities: serverThread.activities.filter(
         (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),
@@ -5167,6 +5172,37 @@ function ChatViewContent(props: ChatViewProps) {
     ],
   );
 
+  const handleNewThread = useNewThreadHandler();
+  const continuedFromThread = useUiStateStore((store) =>
+    activeThread ? store.threadContinuedFromById[activeThread.id] : undefined,
+  );
+  const canContinueInNewThread =
+    visibleServerThread !== null && canContinueThreadInNewDraft(visibleServerThread);
+  const onContinueInNewThread = useCallback(() => {
+    if (!visibleServerThread || !canContinueThreadInNewDraft(visibleServerThread)) {
+      return;
+    }
+    const continueProject = allProjects.find(
+      (candidate) =>
+        candidate.id === visibleServerThread.projectId &&
+        candidate.environmentId === visibleServerThread.environmentId,
+    );
+    void continueThreadInNewDraft({
+      thread: visibleServerThread,
+      handleNewThread,
+      logicalProjectKey: continueProject
+        ? deriveLogicalProjectKeyFromSettings(continueProject, projectGroupingSettings)
+        : undefined,
+    }).then((started) => {
+      if (!started) {
+        toastManager.add({
+          type: "warning",
+          title: "Unsent draft in this project",
+          description: "Send or clear it before continuing in a new thread.",
+        });
+      }
+    });
+  }, [allProjects, handleNewThread, projectGroupingSettings, visibleServerThread]);
   const onImplementPlanInNewThread = useCallback(async () => {
     if (
       !activeThread ||
@@ -5716,6 +5752,7 @@ function ChatViewContent(props: ChatViewProps) {
               workspaceContextEnabled ? activeThread.environmentId : undefined
             }
             activeThreadId={activeThread.id}
+            {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
             activeThreadModel={activeThread.modelSelection.model}
@@ -5743,6 +5780,7 @@ function ChatViewContent(props: ChatViewProps) {
           error={visibleThreadError}
           onDismiss={() => setThreadError(activeThread.id, null)}
         />
+        {continuedFromThread ? <ContinuedFromChip continuation={continuedFromThread} /> : null}
         {/* Main content area with optional plan sidebar */}
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* Chat column */}
@@ -5938,6 +5976,7 @@ function ChatViewContent(props: ChatViewProps) {
                         onSend={onSend}
                         onInterrupt={onInterrupt}
                         onImplementPlanInNewThread={onImplementPlanInNewThread}
+                        {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
                         onRespondToApproval={onRespondToApproval}
                         onSelectActivePendingUserInputOption={onSelectActivePendingUserInputOption}
                         onAdvanceActivePendingUserInput={onAdvanceActivePendingUserInput}

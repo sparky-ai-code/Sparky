@@ -61,7 +61,12 @@ import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useEnvironments, usePrimaryEnvironment } from "../state/environments";
-import { useProjects, useThreadShells } from "../state/entities";
+import { useProjects, useThread, useThreadShells } from "../state/entities";
+import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "../logicalProject";
 import {
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
@@ -508,6 +513,7 @@ function OpenCommandPaletteDialog(props: {
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const clientSettings = useClientSettings();
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
@@ -520,8 +526,9 @@ function OpenCommandPaletteDialog(props: {
   const { environments } = useEnvironments();
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironment = usePrimaryEnvironment();
-  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
+  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread, routeThreadRef } =
     useHandleNewThread();
+  const routeServerThread = useThread(routeThreadRef);
   const projects = useProjects();
   const threads = useThreadShells();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -1026,6 +1033,37 @@ function OpenCommandPaletteDialog(props: {
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
       groups: [{ value: "projects", label: "Projects", items: projectThreadItems }],
+    });
+  }
+
+  if (routeServerThread && canContinueThreadInNewDraft(routeServerThread)) {
+    actionItems.push({
+      kind: "action",
+      value: "action:continue-in-new-thread",
+      searchTerms: ["continue", "new thread", "handoff", "summary", "context", "draft"],
+      title: "Continue in new thread",
+      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const continueProject = projects.find(
+          (candidate) =>
+            candidate.id === routeServerThread.projectId &&
+            candidate.environmentId === routeServerThread.environmentId,
+        );
+        const started = await continueThreadInNewDraft({
+          thread: routeServerThread,
+          handleNewThread,
+          logicalProjectKey: continueProject
+            ? deriveLogicalProjectKeyFromSettings(continueProject, projectGroupingSettings)
+            : undefined,
+        });
+        if (!started) {
+          toastManager.add({
+            type: "warning",
+            title: "Unsent draft in this project",
+            description: "Send or clear it before continuing in a new thread.",
+          });
+        }
+      },
     });
   }
 

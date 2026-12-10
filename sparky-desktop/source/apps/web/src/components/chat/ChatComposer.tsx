@@ -386,6 +386,7 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
+  onContinueInNewThread?: () => void;
 }) {
   return (
     <>
@@ -393,6 +394,9 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
         <ContextWindowMeter
           usage={props.activeContextWindow}
           providerDisplayName={props.activeThreadProviderDisplayName}
+          {...(props.onContinueInNewThread
+            ? { onContinueInNewThread: props.onContinueInNewThread }
+            : {})}
         />
       ) : null}
       {props.isPreparingWorktree ? (
@@ -518,6 +522,7 @@ export interface ChatComposerProps {
   onSend: (e?: { preventDefault: () => void }) => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
+  onContinueInNewThread?: () => void;
   onRespondToApproval: (
     requestId: ApprovalRequestId,
     decision: ProviderApprovalDecision,
@@ -601,6 +606,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onSend,
     onInterrupt,
     onImplementPlanInNewThread,
+    onContinueInNewThread,
     onRespondToApproval,
     onSelectActivePendingUserInputOption,
     onAdvanceActivePendingUserInput,
@@ -2575,6 +2581,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   compact={isComposerPrimaryActionsCompact}
                   activeContextWindow={null}
                   activeThreadProviderDisplayName={null}
+                  {...(onContinueInNewThread ? { onContinueInNewThread } : {})}
                   pendingAction={pendingPrimaryAction}
                   isRunning={phase === "running" || isSendBusy}
                   showPlanFollowUpPrompt={pendingUserInputs.length === 0 && showPlanFollowUpPrompt}

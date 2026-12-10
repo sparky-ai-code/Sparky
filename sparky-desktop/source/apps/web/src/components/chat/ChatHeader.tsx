@@ -19,6 +19,9 @@ import { OpenInPicker } from "./OpenInPicker";
 import { ThreadUsageChip } from "./ThreadUsageChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
+import { EllipsisIcon } from "../Hugeicons";
+import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId | undefined;
@@ -42,6 +45,7 @@ interface ChatHeaderProps {
     input: NewProjectScriptInput,
   ) => Promise<ProjectScriptActionResult>;
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
+  onContinueInNewThread?: () => void;
 }
 
 export function shouldShowOpenInPicker(input: {
@@ -76,6 +80,7 @@ export const ChatHeader = memo(function ChatHeader({
   onAddProjectScript,
   onUpdateProjectScript,
   onDeleteProjectScript,
+  onContinueInNewThread,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const showOpenInPicker = shouldShowOpenInPicker({
@@ -126,6 +131,18 @@ export const ChatHeader = memo(function ChatHeader({
             availableEditors={availableEditors}
             openInCwd={openInCwd}
           />
+        )}
+        {onContinueInNewThread && (
+          <Menu>
+            <MenuTrigger
+              render={<Button aria-label="Thread actions" size="icon-xs" variant="outline" />}
+            >
+              <EllipsisIcon aria-hidden="true" className="size-4" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={onContinueInNewThread}>Continue in new thread</MenuItem>
+            </MenuPopup>
+          </Menu>
         )}
         {activeProjectName && activeThreadEnvironmentId && (
           <GitActionsControl

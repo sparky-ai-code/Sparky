@@ -30,6 +30,7 @@ function describeFailure(result: AtomCommandResult<unknown, unknown>): string {
  * tagged error from the server is a definitive rejection.
  */
 function isAmbiguousDispatchFailure(result: AtomCommandResult<unknown, unknown>): boolean {
+  if (result._tag !== "Failure") return false;
   if (isAtomCommandInterrupted(result)) return true;
   const error: unknown = squashAtomCommandFailure(result);
   if (typeof error !== "object" || error === null || !("_tag" in error)) return true;

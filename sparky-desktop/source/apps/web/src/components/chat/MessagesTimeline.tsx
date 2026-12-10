@@ -29,7 +29,11 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
 import { deriveTimelineEntries } from "../../session-logic";
 import { scrollToMessageWhenRendered } from "../../lib/scrollToMessage";
-import { type TurnDiffSummary } from "../../types";
+import {
+  type ChatImageAttachment,
+  isImageChatAttachment,
+  type TurnDiffSummary,
+} from "../../types";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
   getRenderablePatch,
@@ -1255,7 +1259,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
 
 function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
-  const userImages = row.message.attachments ?? [];
+  const userImages = (row.message.attachments ?? []).filter(isImageChatAttachment);
   const displayedUserMessage = deriveDisplayedUserMessageState(row.message.text);
   const agentAttribution = parseAgentThreadAttribution(row.message.text);
   const terminalContexts = ctx.workspaceContextEnabled ? displayedUserMessage.contexts : [];
@@ -1907,7 +1911,7 @@ const UserMessageElementContextChip = memo(function UserMessageElementContextChi
 
 function UserMessagePreviewAnnotationCard(props: {
   annotation: ParsedPreviewAnnotation;
-  image: NonNullable<TimelineMessage["attachments"]>[number] | null;
+  image: ChatImageAttachment | null;
 }) {
   const ctx = use(TimelineRowCtx);
   return (

@@ -109,6 +109,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   DEFAULT_THREAD_TERMINAL_ID,
   MAX_TERMINALS_PER_GROUP,
+  isImageChatAttachment,
   type ChatMessage,
   type SessionPhase,
   type Thread,
@@ -6154,7 +6155,13 @@ function ChatViewContent(props: ChatViewProps) {
       try {
         // Read the attachment previews before reverting: the revert may drop the
         // message and release its preview URLs.
-        const attachments = message.attachments ?? [];
+        const allAttachments = message.attachments ?? [];
+        const attachments = allAttachments.filter(isImageChatAttachment);
+        // Files cannot be restored into the composer yet, so reverting would drop them.
+        if (attachments.length !== allAttachments.length) {
+          setThreadError(activeThread.id, "Messages with files cannot be edited yet.");
+          return;
+        }
         const images = await restoreComposerImagesFromAttachments(attachments);
         // Never revert when an attachment could not be restored: the revert would
         // remove the original message and its image with it.

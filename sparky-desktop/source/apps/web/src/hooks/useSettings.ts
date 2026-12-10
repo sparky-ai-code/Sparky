@@ -47,6 +47,9 @@ let clientSettingsHydrationGeneration = 0;
 // Set when saved settings could not be read. Hydration still completes so the
 // UI renders, but the defaults are unconfirmed until a retry succeeds.
 let clientSettingsLoadFailed = false;
+// Set by any local edit made while the load is failed. That edit is newer than the
+// file, so a later retry must not replace it with the file's older value.
+let clientSettingsEditedSinceLoadFailed = false;
 let clientSettingsRetryTimer: ReturnType<typeof setTimeout> | null = null;
 const CLIENT_SETTINGS_RETRY_DELAYS_MS = [1_000, 5_000, 15_000];
 
@@ -100,6 +103,9 @@ function setClientSettingsLoadFailed(nextFailed: boolean): void {
     return;
   }
   clientSettingsLoadFailed = nextFailed;
+  if (nextFailed) {
+    clientSettingsEditedSinceLoadFailed = false;
+  }
   emitClientSettingsHydrationChange();
 }
 
@@ -189,6 +195,11 @@ function scheduleClientSettingsRetry(attempt: number): void {
 async function retryClientSettingsRead(attempt: number): Promise<void> {
   try {
     const persistedSettings = await ensureLocalApi().persistence.getClientSettings();
+    if (clientSettingsEditedSinceLoadFailed) {
+      // The local edit is newer than this read. Keep it, and let a successful save of
+      // the notification preference establish whether that preference is known.
+      return;
+    }
     applyPersistedClientSettings(persistedSettings);
     setClientSettingsLoadFailed(false);
   } catch (error) {
@@ -201,10 +212,23 @@ async function retryClientSettingsRead(attempt: number): Promise<void> {
   }
 }
 
-function persistClientSettings(settings: ClientSettings): void {
+function persistClientSettings(
+  settings: ClientSettings,
+  editsNotificationPreference: boolean,
+): void {
   replaceClientSettingsSnapshot(settings);
+  if (clientSettingsLoadFailed) {
+    clientSettingsEditedSinceLoadFailed = true;
+  }
   void ensureLocalApi()
     .persistence.setClientSettings(settings)
+    .then(() => {
+      // A saved notification choice is now on disk, so the preference is known again.
+      // Other saves are not enough: they would write the default over an unreadable file.
+      if (editsNotificationPreference) {
+        setClientSettingsLoadFailed(false);
+      }
+    })
     .catch((error) => {
       console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, {
         operation: "persist",
@@ -349,10 +373,13 @@ function useUpdateSettingsTarget(environmentId: EnvironmentId | null) {
       }
 
       if (Object.keys(clientPatch).length > 0) {
-        persistClientSettings({
-          ...getClientSettingsSnapshot(),
-          ...clientPatch,
-        });
+        persistClientSettings(
+          {
+            ...getClientSettingsSnapshot(),
+            ...clientPatch,
+          },
+          "notifyOnAgentAttention" in clientPatch,
+        );
       }
     },
     [environmentId, persistServerSettings],
@@ -371,10 +398,13 @@ export function useUpdatePrimarySettings() {
 
 export function useUpdateClientSettings() {
   return useCallback((patch: ClientSettingsPatch) => {
-    persistClientSettings({
-      ...getClientSettingsSnapshot(),
-      ...patch,
-    });
+    persistClientSettings(
+      {
+        ...getClientSettingsSnapshot(),
+        ...patch,
+      },
+      "notifyOnAgentAttention" in patch,
+    );
   }, []);
 }
 

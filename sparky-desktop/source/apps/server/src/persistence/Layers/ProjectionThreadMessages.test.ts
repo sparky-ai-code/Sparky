@@ -287,8 +287,10 @@ layer("ProjectionThreadMessageRepository", (it) => {
 
       for (let index = 0; index < rowCount; index += 1) {
         const stamp = String(index).padStart(3, "0");
-        // One second per row; Date handles the minute and hour rollover.
-        const createdAt = new Date(Date.UTC(2026, 2, 6, 10, 0, index)).toISOString();
+        // One second per row, formatted as ISO text (10:00:00 through 10:03:29).
+        const minutes = String(Math.floor(index / 60)).padStart(2, "0");
+        const seconds = String(index % 60).padStart(2, "0");
+        const createdAt = `2026-03-06T10:${minutes}:${seconds}.000Z`;
         yield* repository.upsert({
           messageId: MessageId.make(`message-search-paging-${stamp}`),
           threadId,

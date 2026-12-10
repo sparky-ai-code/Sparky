@@ -23,6 +23,19 @@ function describeQueuedMessage(prompt: string, attachmentCount: number): string 
   return "Queued message";
 }
 
+function describeStatus(status: QueuedTurnStatus, failureMessage: string | null): string {
+  switch (status) {
+    case "held":
+      return failureMessage ?? "Not sent: the turn failed.";
+    case "dispatching":
+      return "Sending...";
+    case "editing":
+      return "Opening for edit...";
+    case "queued":
+      return "Queued · sends when this turn ends";
+  }
+}
+
 /**
  * The message waiting above the composer. It is dimmed while queued, and
  * when the turn failed it says so and asks the user to Send or Remove it.
@@ -37,12 +50,7 @@ export const QueuedMessageCard = memo(function QueuedMessageCard({
   onSendNow,
 }: QueuedMessageCardProps) {
   const isHeld = status === "held";
-  const isDispatching = status === "dispatching";
-  const label = isHeld
-    ? (failureMessage ?? "Not sent: the turn failed.")
-    : isDispatching
-      ? "Sending..."
-      : "Queued · sends when this turn ends";
+  const isBusy = status === "dispatching" || status === "editing";
 
   return (
     <div
@@ -57,7 +65,7 @@ export const QueuedMessageCard = memo(function QueuedMessageCard({
     >
       <div className="min-w-0 flex-1">
         <p className={cn("text-xs", isHeld ? "text-destructive" : "text-muted-foreground/80")}>
-          {label}
+          {describeStatus(status, failureMessage)}
         </p>
         <p className="mt-0.5 truncate text-foreground/80">
           {describeQueuedMessage(prompt, attachmentCount)}
@@ -74,7 +82,7 @@ export const QueuedMessageCard = memo(function QueuedMessageCard({
           variant="ghost"
           className="rounded-full"
           onClick={onEdit}
-          disabled={isDispatching}
+          disabled={isBusy}
         >
           Edit
         </Button>
@@ -83,7 +91,7 @@ export const QueuedMessageCard = memo(function QueuedMessageCard({
           variant="ghost"
           className="rounded-full"
           onClick={onRemove}
-          disabled={isDispatching}
+          disabled={isBusy}
         >
           Remove
         </Button>

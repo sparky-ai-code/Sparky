@@ -26,8 +26,8 @@ interface ComposerPrimaryActionsProps {
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   /** While running, offers "Queue for next turn" beside Stop. */
-  canQueueForNextTurn?: boolean;
-  onQueueForNextTurn?: () => void;
+  canQueueForNextTurn?: boolean | undefined;
+  onQueueForNextTurn?: (() => void) | undefined;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;

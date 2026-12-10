@@ -211,7 +211,11 @@ import {
   dataUrlToFile,
   formatOutgoingPrompt,
 } from "./chat/outgoingTurnPayload";
-import { useQueuedTurnEntry, useQueuedTurnStore } from "../queuedTurnStore";
+import {
+  type QueuedTurnDraft,
+  useQueuedTurnEntry,
+  useQueuedTurnStore,
+} from "../queuedTurnStore";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
@@ -4743,6 +4747,38 @@ function ChatViewContent(props: ChatViewProps) {
     }
   };
 
+  const composerHasDraftContent = () => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    return (
+      promptRef.current.length > 0 ||
+      composerImagesRef.current.length > 0 ||
+      composerTerminalContextsRef.current.length > 0 ||
+      composerElementContextsRef.current.length > 0 ||
+      (draft?.previewAnnotations.length ?? 0) > 0 ||
+      (draft?.reviewComments.length ?? 0) > 0
+    );
+  };
+
+  const restoreComposerDraft = (
+    draft: Omit<QueuedTurnDraft, "images"> & { images: ComposerImageAttachment[] },
+  ) => {
+    promptRef.current = draft.prompt;
+    composerImagesRef.current = draft.images;
+    composerTerminalContextsRef.current = draft.terminalContexts;
+    composerElementContextsRef.current = draft.elementContexts;
+    setComposerDraftPrompt(composerDraftTarget, draft.prompt);
+    addComposerDraftImages(composerDraftTarget, draft.images);
+    setComposerDraftTerminalContexts(composerDraftTarget, draft.terminalContexts);
+    setComposerDraftElementContexts(composerDraftTarget, draft.elementContexts);
+    setComposerDraftPreviewAnnotations(composerDraftTarget, draft.previewAnnotations);
+    setComposerDraftReviewComments(composerDraftTarget, draft.reviewComments);
+    composerRef.current?.resetCursorState({
+      cursor: collapseExpandedComposerCursor(draft.prompt, draft.prompt.length),
+      prompt: draft.prompt,
+      detectTrigger: true,
+    });
+  };
+
   // Queues the composer content to send once the running turn settles. It
   // takes the same preparation as onSend, but does not steer and does not
   // start a turn: QueuedTurnDispatcher starts it later.
@@ -4753,7 +4789,6 @@ function ChatViewContent(props: ChatViewProps) {
       !isServerThread ||
       isLocalDraftThread ||
       phase !== "running" ||
-      queuedTurn !== null ||
       isSendBusy ||
       isConnecting ||
       activeEnvironmentUnavailable ||
@@ -4761,6 +4796,16 @@ function ChatViewContent(props: ChatViewProps) {
       showPlanFollowUpPrompt
     )
       return;
+    if (queuedTurn !== null) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: "A message is already queued for this thread.",
+          description: "Edit or remove it first, or wait for it to send.",
+        }),
+      );
+      return;
+    }
     const sendCtx = composerRef.current?.getSendContext();
     if (!sendCtx) return;
     const composerTerminalContexts = workspaceContextEnabled ? sendCtx.terminalContexts : [];
@@ -4792,7 +4837,17 @@ function ChatViewContent(props: ChatViewProps) {
         sizeBytes: image.sizeBytes,
         dataUrl: await readFileAsDataUrl(image.file),
       })),
-    );
+    ).catch((error: unknown) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not queue the message.",
+          description: error instanceof Error ? error.message : "An attachment could not be read.",
+        }),
+      );
+      return null;
+    });
+    if (attachments === null) return;
     // Another queue action may have landed while the images were read.
     if (useQueuedTurnStore.getState().entriesByThreadKey[activeThreadKey] !== undefined) return;
 
@@ -4837,28 +4892,47 @@ function ChatViewContent(props: ChatViewProps) {
         reviewComments,
       },
     });
-    promptRef.current = "";
-    clearComposerDraftContent(composerDraftTarget);
-    composerRef.current?.resetCursorState();
+
+    // Clear the composer only if it still holds what was queued. Text typed while
+    // the files were read stays where it is, so nothing the user typed is lost.
+    const latest = composerRef.current?.getSendContext();
+    const unchanged =
+      latest !== undefined &&
+      latest.prompt === sendCtx.prompt &&
+      latest.images.length === images.length &&
+      latest.terminalContexts.length === sendCtx.terminalContexts.length &&
+      latest.elementContexts.length === sendCtx.elementContexts.length &&
+      latest.previewAnnotations.length === sendCtx.previewAnnotations.length &&
+      latest.reviewComments.length === sendCtx.reviewComments.length;
+    if (unchanged) {
+      promptRef.current = "";
+      clearComposerDraftContent(composerDraftTarget);
+      composerRef.current?.resetCursorState();
+    } else {
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title: "Message queued.",
+          description: "The text you typed while queuing is still in the composer.",
+        }),
+      );
+    }
   };
 
-  // Puts a queued message back into the composer so it can be edited. Refuses
-  // when the composer already has content, so nothing the user typed is lost.
+  // Puts a queued message back into the composer so it can be edited. The entry
+  // is claimed first, so the dispatcher cannot send it while it is being opened.
   const onEditQueuedTurn = async () => {
     const entry = queuedTurn;
-    if (!entry || entry.status === "dispatching") return;
-    if (
-      promptRef.current.length > 0 ||
-      composerImagesRef.current.length > 0 ||
-      composerTerminalContextsRef.current.length > 0 ||
-      composerElementContextsRef.current.length > 0
-    ) {
+    if (!entry || (entry.status !== "queued" && entry.status !== "held")) return;
+    if (composerHasDraftContent()) {
       toastManager.add({
         type: "warning",
         title: "Clear the composer before editing the queued message.",
       });
       return;
     }
+    const store = useQueuedTurnStore.getState();
+    store.update(entry.threadKey, { status: "editing" });
     const images = await Promise.all(
       entry.draft.images.map(async (image) => {
         const file = await dataUrlToFile(image.dataUrl, image.name, image.mimeType);
@@ -4872,23 +4946,32 @@ function ChatViewContent(props: ChatViewProps) {
           file,
         };
       }),
-    );
-    useQueuedTurnStore.getState().remove(entry.threadKey);
-    promptRef.current = entry.draft.prompt;
-    composerImagesRef.current = images;
-    composerTerminalContextsRef.current = entry.draft.terminalContexts;
-    composerElementContextsRef.current = entry.draft.elementContexts;
-    setComposerDraftPrompt(composerDraftTarget, entry.draft.prompt);
-    addComposerDraftImages(composerDraftTarget, images);
-    setComposerDraftTerminalContexts(composerDraftTarget, entry.draft.terminalContexts);
-    setComposerDraftElementContexts(composerDraftTarget, entry.draft.elementContexts);
-    setComposerDraftPreviewAnnotations(composerDraftTarget, entry.draft.previewAnnotations);
-    setComposerDraftReviewComments(composerDraftTarget, entry.draft.reviewComments);
-    composerRef.current?.resetCursorState({
-      cursor: collapseExpandedComposerCursor(entry.draft.prompt, entry.draft.prompt.length),
-      prompt: entry.draft.prompt,
-      detectTrigger: true,
+    ).catch((error: unknown) => {
+      store.update(entry.threadKey, {
+        status: "held",
+        failureMessage: "Still queued: it could not be reopened for editing.",
+      });
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not reopen the queued message.",
+          description: error instanceof Error ? error.message : "An attachment could not be read.",
+        }),
+      );
+      return null;
     });
+    if (images === null) return;
+    if (composerHasDraftContent()) {
+      // The user typed while the files were read. Keep the message queued rather
+      // than overwrite their text.
+      store.update(entry.threadKey, {
+        status: "held",
+        failureMessage: "Still queued: clear the composer to edit this message.",
+      });
+      return;
+    }
+    store.remove(entry.threadKey);
+    restoreComposerDraft({ ...entry.draft, images });
   };
 
   const onRemoveQueuedTurn = () => {
@@ -5963,7 +6046,6 @@ function ChatViewContent(props: ChatViewProps) {
                         onSend={onSend}
                         canQueueForNextTurn={
                           phase === "running" &&
-                          queuedTurn === null &&
                           isServerThread &&
                           !isLocalDraftThread &&
                           !activeEnvironmentUnavailable

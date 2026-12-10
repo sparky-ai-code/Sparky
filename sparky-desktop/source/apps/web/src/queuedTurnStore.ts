@@ -8,7 +8,7 @@ import type {
   ThreadId,
 } from "@sparky/contracts";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 
 import { QUEUED_TURN_STORAGE_KEY } from "./clientPersistenceStorage";
 import type { ElementContextDraft } from "./lib/elementContext";
@@ -51,8 +51,9 @@ export interface QueuedTurnDraft {
  * - `queued`: waiting for the thread to settle, then dispatched automatically.
  * - `held`: the turn failed or was interrupted; waits for the user to Send or Remove.
  * - `dispatching`: the start-turn request is in flight.
+ * - `editing`: the message is being turned back into composer content.
  */
-export type QueuedTurnStatus = "queued" | "held" | "dispatching";
+export type QueuedTurnStatus = "queued" | "held" | "dispatching" | "editing";
 
 export interface QueuedTurnEntry {
   readonly threadKey: string;
@@ -134,6 +135,33 @@ export function restoreQueuedTurnEntries(
   return restored;
 }
 
+// A full or unavailable localStorage must not break queue actions: the
+// in-memory queue keeps working, and only persistence is lost.
+const resilientLocalStorage: StateStorage = {
+  getItem: (name) => {
+    try {
+      return localStorage.getItem(name);
+    } catch (error) {
+      console.error("Could not read queued messages.", error);
+      return null;
+    }
+  },
+  setItem: (name, value) => {
+    try {
+      localStorage.setItem(name, value);
+    } catch (error) {
+      console.error("Could not save queued messages.", error);
+    }
+  },
+  removeItem: (name) => {
+    try {
+      localStorage.removeItem(name);
+    } catch (error) {
+      console.error("Could not clear queued messages.", error);
+    }
+  },
+};
+
 export const useQueuedTurnStore = create<QueuedTurnState>()(
   persist(
     (set) => ({
@@ -171,7 +199,7 @@ export const useQueuedTurnStore = create<QueuedTurnState>()(
     }),
     {
       name: QUEUED_TURN_STORAGE_KEY,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => resilientLocalStorage),
       partialize: (state) => ({ entriesByThreadKey: state.entriesByThreadKey }),
       merge: (persisted, current) => ({
         ...current,

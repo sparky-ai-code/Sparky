@@ -384,8 +384,8 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
   isEnvironmentUnavailable: boolean;
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
-  canQueueForNextTurn?: boolean;
-  onQueueForNextTurn?: () => void;
+  canQueueForNextTurn?: boolean | undefined;
+  onQueueForNextTurn?: (() => void) | undefined;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -1730,10 +1730,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   }, []);
 
+  // Alt+Enter (chat.queue) parks the composer content for after the running
+  // turn. While a turn runs it is always consumed, so it can never steer the turn.
+  const handleQueueShortcut = (event: KeyboardEvent): boolean => {
+    if (!canQueueForNextTurn || event.isComposing) return false;
+    if (!isChatQueueShortcut(event, keybindings)) return false;
+    if (composerSendState.hasSendableContent) onQueueForNextTurn?.();
+    return true;
+  };
+
   const onComposerCommandKey = (
-    key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab",
+    key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab" | "KeyDown",
     event: KeyboardEvent,
   ) => {
+    if (key === "KeyDown") return handleQueueShortcut(event);
     if (key === "Tab" && event.shiftKey) {
       toggleInteractionMode();
       return true;
@@ -1764,16 +1774,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return true;
       }
     }
-    if (
-      key === "Enter" &&
-      onQueueForNextTurn !== undefined &&
-      canQueueForNextTurn &&
-      composerSendState.hasSendableContent &&
-      isChatQueueShortcut(event, keybindings)
-    ) {
-      onQueueForNextTurn();
-      return true;
-    }
+    if (key === "Enter" && handleQueueShortcut(event)) return true;
     if (
       key === "Enter" &&
       shouldSubmitComposerOnEnter({ isMobileViewport, shiftKey: event.shiftKey })

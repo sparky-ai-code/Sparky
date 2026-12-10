@@ -427,6 +427,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:commander:set-icon",
       tag: WS_METHODS.commanderSetIcon,
     }),
+    commanderRecommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander:recommand",
+      tag: WS_METHODS.commanderRecommand,
+    }),
     commanderUncommand: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commander:uncommand",
       tag: WS_METHODS.commanderUncommand,

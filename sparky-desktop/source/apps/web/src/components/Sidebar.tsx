@@ -129,6 +129,7 @@ import { CommanderDeleteHost } from "./CommanderDeleteDialog";
 import { CommanderIconPickerHost } from "./CommanderIconPicker";
 import { CommanderIcon } from "./CommanderIcon";
 import { commanderMenuItems, handleCommanderMenuChoice } from "./commanderMenu";
+import { CommanderRecommendMenuItem } from "./CommanderRecommendMenuItem";
 import { pinCommandersToTop } from "../lib/commanderSidebar";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
@@ -1004,21 +1005,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <ArchiveIcon className="size-3.5" />
                   Archive thread
                 </MenuItem>
-                {commanderMenuItems(commanders.commanderThreadIds.has(thread.id)).map((item) => (
-                  <MenuItem
-                    key={item.id}
-                    onClick={() => {
-                      void handleCommanderMenuChoice({
-                        clicked: item.id,
-                        threadId: thread.id,
-                        commanders,
-                      });
-                    }}
-                  >
-                    {item.id === "commander-promote" ? <BotIcon className="size-3.5" /> : null}
-                    {item.label}
-                  </MenuItem>
-                ))}
+                {commanderMenuItems(commanders.commanderThreadIds.has(thread.id)).map((item) =>
+                  item.id === "commander-recommand" ? (
+                    <CommanderRecommendMenuItem
+                      key={item.id}
+                      threadId={thread.id}
+                      commanders={commanders}
+                    />
+                  ) : (
+                    <MenuItem
+                      key={item.id}
+                      onClick={() => {
+                        void handleCommanderMenuChoice({
+                          clicked: item.id,
+                          threadId: thread.id,
+                          commanders,
+                        });
+                      }}
+                    >
+                      {item.id === "commander-promote" ? <BotIcon className="size-3.5" /> : null}
+                      {item.label}
+                    </MenuItem>
+                  ),
+                )}
               </MenuPopup>
             </Menu>
             {isConfirmingArchive ? (

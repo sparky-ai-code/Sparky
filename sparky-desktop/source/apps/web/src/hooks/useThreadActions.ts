@@ -289,14 +289,22 @@ export function useThreadActions() {
         }
       }
 
-      // The awaits above can take a while, and "Continue in new thread" can open a draft on
-      // this worktree in that time. Re-check right before removal so that worktree is kept.
-      if (
-        !shouldDeleteWorktree ||
-        !orphanedWorktreePath ||
-        !threadProject ||
-        hasUnsentDraftForWorktree(orphanedWorktreePath)
-      ) {
+      if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
+        return deleteResult;
+      }
+      // The awaits above can take a while. A "Continue in new thread" draft can open on this
+      // worktree in that time, and it can be sent and become a server thread. Re-read both the
+      // unsent drafts and the current server threads right before removal.
+      const worktreeStillInUse =
+        hasUnsentDraftForWorktree(orphanedWorktreePath) ||
+        readEnvironmentThreadRefs(threadRef.environmentId).some((ref) => {
+          if (ref.threadId === threadRef.threadId || (deletedIds?.has(ref.threadId) ?? false)) {
+            return false;
+          }
+          const shell = readThreadShell(ref);
+          return shell !== null && shell.worktreePath?.trim() === orphanedWorktreePath;
+        });
+      if (worktreeStillInUse) {
         return deleteResult;
       }
 

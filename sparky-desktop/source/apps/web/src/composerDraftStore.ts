@@ -3451,7 +3451,8 @@ export function hasUnsentDraftContentForProject(
         composer.images.length > 0 ||
         composer.terminalContexts.length > 0 ||
         composer.elementContexts.length > 0 ||
-        composer.reviewComments.length > 0)
+        composer.reviewComments.length > 0 ||
+        composer.previewAnnotations.length > 0)
     );
   });
 }

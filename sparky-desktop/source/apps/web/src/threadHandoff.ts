@@ -37,6 +37,12 @@ export interface ThreadHandoffMessage {
 export interface ThreadHandoffSource {
   readonly title: string;
   readonly messages: ReadonlyArray<ThreadHandoffMessage>;
+  /**
+   * Number of messages loaded before hidden messages were filtered out. Callers that hide
+   * messages must pass this; otherwise a full window that contains hidden messages looks
+   * partial, and a later follow-up can be used as the goal.
+   */
+  readonly loadedMessageCount?: number | undefined;
   readonly proposedPlans: ReadonlyArray<{ readonly planMarkdown: string }>;
   readonly checkpoints: ReadonlyArray<{
     readonly files: ReadonlyArray<{ readonly path: string }>;
@@ -127,7 +133,8 @@ export function buildThreadHandoffBrief(source: ThreadHandoffSource): string {
   // Long threads load only their newest THREAD_MESSAGE_WINDOW_SIZE messages, so the first
   // loaded user message may be a later follow-up. A full window of that size means the
   // thread may be truncated; the title was seeded from the original request, so use it.
-  const historyMayBeTruncated = source.messages.length >= THREAD_MESSAGE_WINDOW_SIZE;
+  const loadedCount = source.loadedMessageCount ?? source.messages.length;
+  const historyMayBeTruncated = loadedCount >= THREAD_MESSAGE_WINDOW_SIZE;
   const goalText = historyMayBeTruncated
     ? collapseWhitespace(source.title)
     : firstUserMessage?.text.trim();

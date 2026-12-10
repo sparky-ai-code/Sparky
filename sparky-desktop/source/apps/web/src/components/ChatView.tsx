@@ -1468,6 +1468,8 @@ function ChatViewContent(props: ChatViewProps) {
     }
     return {
       ...serverThread,
+      // Counted before hidden messages are removed, for the handoff truncation check.
+      loadedMessageCount: messages.length,
       messages: messages.filter((message) => message.hidden !== true),
       activities: serverThread.activities.filter(
         (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),

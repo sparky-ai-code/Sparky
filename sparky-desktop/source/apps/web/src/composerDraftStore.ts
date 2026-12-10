@@ -402,6 +402,11 @@ interface ComposerDraftStoreState {
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
   setStickyModelSelection: (modelSelection: ModelSelection | null | undefined) => void;
   setPrompt: (threadRef: ComposerThreadTarget, prompt: string) => void;
+  /** Replaces the prompt and appends images (deduped) in one call, e.g. when editing a sent message. */
+  prefillDraft: (
+    threadRef: ComposerThreadTarget,
+    draft: { prompt: string; images: ComposerImageAttachment[] },
+  ) => void;
   setTerminalContexts: (threadRef: ComposerThreadTarget, contexts: TerminalContextDraft[]) => void;
   setModelSelection: (
     threadRef: ComposerThreadTarget,
@@ -2589,6 +2594,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
+        },
+        prefillDraft: (threadRef, draft) => {
+          get().setPrompt(threadRef, draft.prompt);
+          get().addImages(threadRef, draft.images);
         },
         setTerminalContexts: (threadRef, contexts) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);

@@ -767,6 +767,16 @@ describe("composerDraftStore project draft thread mapping", () => {
     });
   });
 
+  it("prefills prompt and images into a draft, replacing the prompt", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftId, "stale text");
+    const image = makeImage({ id: "prefill-image", previewUrl: "blob:prefill-image" });
+    store.prefillDraft(draftId, { prompt: "original prompt", images: [image] });
+    const draft = useComposerDraftStore.getState().getComposerDraft(draftId);
+    expect(draft?.prompt).toBe("original prompt");
+    expect(draft?.images.map((entry) => entry.id)).toEqual(["prefill-image"]);
+  });
+
   it("clears only matching project draft mapping entries", () => {
     const store = useComposerDraftStore.getState();
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });

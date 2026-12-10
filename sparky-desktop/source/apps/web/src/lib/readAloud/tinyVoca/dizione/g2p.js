@@ -1,4 +1,6 @@
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
+const CHUNK_LETTERS = 40;
+const MAX_UNKNOWN_LETTERS = 160;
 
 function affine(x, rows, { data, shape: [outputs, inputs] }, bias) {
   const y = new Float64Array(rows * outputs);
@@ -97,6 +99,19 @@ export class Model {
   predict(word) {
     word = this.spellable(word);
     if (!word) return [];
+    // The GRU costs time per letter, so an unknown word is inferred in bounded pieces,
+    // and a word past the overall cap is refused instead of stalling the worker.
+    const letters = [...word];
+    if (letters.length > MAX_UNKNOWN_LETTERS) {
+      throw new Error("A word in this message is too long to read aloud.");
+    }
+    if (letters.length > CHUNK_LETTERS) {
+      const pieces = [];
+      for (let at = 0; at < letters.length; at += CHUNK_LETTERS) {
+        pieces.push(...this.predict(letters.slice(at, at + CHUNK_LETTERS).join("")));
+      }
+      return pieces;
+    }
     const { rows, values } = this.logits(word), labels = values.length / rows, out = [];
     let previous = 0;
     for (let t = 0; t < rows; t++) {

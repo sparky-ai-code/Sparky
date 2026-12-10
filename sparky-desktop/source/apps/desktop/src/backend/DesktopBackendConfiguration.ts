@@ -354,7 +354,14 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     // read-aloud folder in build-desktop-artifact.ts). Dev runs read the checkout copy.
     const readAloudModelPath = environment.isPackaged
       ? environment.path.join(environment.resourcesPath, "read-aloud", "tiny-voca-js.gguf")
-      : environment.path.join(environment.rootDir, "resources", "read-aloud", "tiny-voca-js.gguf");
+      : environment.path.join(
+        environment.rootDir,
+        "apps",
+        "desktop",
+        "resources",
+        "read-aloud",
+        "tiny-voca-js.gguf",
+      );
 
     const bootstrap = {
       mode: "desktop" as const,
@@ -511,7 +518,14 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   // The WSL backend reads the bundled speech model through its /mnt/... path.
   const windowsModelPath = environment.isPackaged
     ? environment.path.join(environment.resourcesPath, "read-aloud", "tiny-voca-js.gguf")
-    : environment.path.join(environment.rootDir, "resources", "read-aloud", "tiny-voca-js.gguf");
+    : environment.path.join(
+        environment.rootDir,
+        "apps",
+        "desktop",
+        "resources",
+        "read-aloud",
+        "tiny-voca-js.gguf",
+      );
   const wslModelPath = yield* wslEnvironment.windowsToWslPath(distroForConfig, windowsModelPath);
   if (Option.isSome(wslModelPath)) {
     forwardedEnv.SPARKY_READ_ALOUD_MODEL_PATH = wslModelPath.value;

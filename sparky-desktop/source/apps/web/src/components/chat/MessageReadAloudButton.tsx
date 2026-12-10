@@ -3,6 +3,8 @@ import { LoaderIcon, StopIcon, VolumeHighIcon } from "../Hugeicons";
 import { Button } from "../ui/button";
 import { anchoredToastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { isElectron } from "~/env";
+import { isSameOriginBrowserPrimary } from "~/environments/primary/httpLayer";
 import { markdownToSpeechText } from "~/lib/readAloud/speechText";
 import {
   playSpeech,
@@ -11,6 +13,9 @@ import {
 } from "~/lib/readAloud/readAloudClient";
 
 const ANCHORED_TOAST_TIMEOUT_MS = 2000;
+// The speech model is served by the environment's own server. On a hosted static
+// frontend that server is elsewhere, so the control stays hidden there.
+const readAloudAvailable = isElectron || isSameOriginBrowserPrimary();
 
 type ReadAloudState = "idle" | "loading" | "playing";
 
@@ -71,12 +76,22 @@ export const MessageReadAloudButton = memo(function MessageReadAloudButton({
       if (unmountedRef.current) {
         return;
       }
-      stopRef.current = playSpeech(wav, () => {
-        stopRef.current = null;
-        if (!unmountedRef.current) {
-          setState("idle");
-        }
-      });
+      stopRef.current = playSpeech(
+        wav,
+        () => {
+          stopRef.current = null;
+          if (!unmountedRef.current) {
+            setState("idle");
+          }
+        },
+        (message) => {
+          stopRef.current = null;
+          if (!unmountedRef.current) {
+            setState("idle");
+            showError(message);
+          }
+        },
+      );
       setState("playing");
     } catch (error) {
       if (!unmountedRef.current) {
@@ -85,6 +100,10 @@ export const MessageReadAloudButton = memo(function MessageReadAloudButton({
       showError(error instanceof Error ? error.message : "Speech synthesis failed.");
     }
   };
+
+  if (!readAloudAvailable) {
+    return null;
+  }
 
   const playing = state === "playing";
   const label = playing ? "Stop reading" : "Read aloud";

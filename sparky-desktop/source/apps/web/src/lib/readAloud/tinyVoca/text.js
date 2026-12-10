@@ -35,7 +35,9 @@ export function utterancesOf(text, phonemizer, limit) {
     const pieces = sentence.split(/(?<=[,;:—])\s+/);
     if (pieces.length > 1) return pieces.flatMap(fit);
     const words = sentence.split(" ");
-    if (words.length < 2) return [];
+    // A single token past the limit cannot be split safely; fail loudly rather than
+    // play a reply with part of its content silently missing.
+    if (words.length < 2) throw new Error("A word in this message is too long to read aloud.");
     const half = Math.ceil(words.length / 2);
     return [...fit(words.slice(0, half).join(" ")), ...fit(words.slice(half).join(" "))];
   };

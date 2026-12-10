@@ -8,6 +8,8 @@ import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target"
 import type { ReadAloudRequest, ReadAloudResponse } from "./readAloud.worker";
 
 const MODEL_PATH = "/api/sparky/read-aloud/model";
+const MODEL_FETCH_TIMEOUT_MS = 60_000;
+const GGUF_MAGIC = "GGUF";
 
 type Pending = {
   readonly resolve: (bytes: ArrayBuffer | undefined) => void;
@@ -74,12 +76,32 @@ function send(
 export function preloadReadAloud(): Promise<void> {
   if (!loading) {
     loading = (async () => {
-      const response = await fetchPrimaryEnvironment(resolvePrimaryEnvironmentHttpUrl(MODEL_PATH));
-      if (!response.ok) {
-        throw new Error(`The speech model is unavailable (HTTP ${response.status}).`);
+      // One deadline covers the headers and the body, so a stalled download fails
+      // instead of leaving every click waiting on the same pending promise.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), MODEL_FETCH_TIMEOUT_MS);
+      try {
+        const response = await fetchPrimaryEnvironment(
+          resolvePrimaryEnvironmentHttpUrl(MODEL_PATH),
+          { signal: controller.signal },
+        );
+        if (!response.ok) {
+          throw new Error(`The speech model is unavailable (HTTP ${response.status}).`);
+        }
+        const model = await response.arrayBuffer();
+        // A static host rewrites unknown paths to index.html; reject that before the worker does.
+        if (new TextDecoder().decode(model.slice(0, GGUF_MAGIC.length)) !== GGUF_MAGIC) {
+          throw new Error("The speech model is not available from this server.");
+        }
+        await send({ type: "load", id: nextRequestId++, model }, [model]);
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          throw new Error("The speech model download timed out.");
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
       }
-      const model = await response.arrayBuffer();
-      await send({ type: "load", id: nextRequestId++, model }, [model]);
     })().catch((error: unknown) => {
       loading = null;
       throw error instanceof Error ? error : new Error("Could not load the speech model.");
@@ -119,8 +141,13 @@ let current: Playback | null = null;
 /**
  * Plays WAV bytes. Starting a new playback stops the previous one.
  * Returns a function that stops this playback; `onEnd` runs once however it stops.
+ * `onError` runs instead of a normal end when the audio cannot be decoded or started.
  */
-export function playSpeech(wav: ArrayBuffer, onEnd: () => void): () => void {
+export function playSpeech(
+  wav: ArrayBuffer,
+  onEnd: () => void,
+  onError: (message: string) => void = () => undefined,
+): () => void {
   current?.stop();
   primeSpeechPlayback();
   const context = sharedContext;
@@ -164,8 +191,13 @@ export function playSpeech(wav: ArrayBuffer, onEnd: () => void): () => void {
       node.onended = finish;
       source = node;
       node.start();
-    } catch {
+    } catch (error: unknown) {
+      // A stop that raced the decode is a normal end, not a failure.
+      if (finished) {
+        return;
+      }
       finish();
+      onError(error instanceof Error ? error.message : "Audio playback failed.");
     }
   })();
   return finish;

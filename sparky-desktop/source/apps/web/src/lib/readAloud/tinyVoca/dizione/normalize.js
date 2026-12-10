@@ -117,6 +117,9 @@ const _NUMBERED = new Set(fields("ref reference serial account order invoice tra
 const _DATE_BEFORE = new Set(fields("on dated due until till by since from before after for shipped delivered arriving arrives arrive " +
   "arrived expires expired ends ending starts starting begins beginning monday tuesday wednesday " +
   "thursday friday saturday sunday mon tue tues wed thu thur thurs fri sat sun"));
+// Words that make "on 1/2" a calendar date rather than a fraction ("Meet on 1/2").
+const _SCHEDULE_WORDS = new Set(fields("meeting meet appointment deadline event call session class flight schedule " +
+  "scheduled launch release reservation booking due"));
 const _CLASSIC_FRACTIONS = new Set([2, 3, 4, 5, 6, 8, 10, 16, 32, 64, 100]);
 const _RATIO_WORDS = new Set(fields("ratio ratios scale odds aspect mix split proportion"));
 const _DURATION_WORDS = new Set(fields("lasted took duration runtime recording video clip track lap pace length long"));
@@ -136,7 +139,8 @@ const _VERSIONED = "version|ver|release|firmware|patch|kernel|build|python|node|
 const _SEPARATORS = new Map([[".", "dot"], ["/", "slash"], ["@", "at"], ["-", "dash"], ["_", "underscore"], [":", "colon"],
   ["=", "equals"], ["&", "and"], ["+", "plus"]]);
 const _HALF_DAY = r`(?:\s?([AaPp])\.[Mm]\.?|\s?([AaPp])[Mm]\b)`;
-const _AMOUNT = r`(?P<whole>\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<fraction>\d+))?`;
+// The whole part may be empty when a decimal follows ("$.50"); _money reads it as zero.
+const _AMOUNT = r`(?P<whole>\d{1,3}(?:,\d{3})+|\d+|(?=\.\d))(?:\.(?P<fraction>\d+))?`;
 const _MONEY = re.compile(r`(?:(?<![\w.])(?P<minus>-)\s?)?(?P<symbol>[$£€¥₹]|(?<![A-Za-z])(?:` + _CURRENCY_CODES + r`)(?![A-Za-z]))\s?` +
   r`(?P<inner>-)?` + _AMOUNT + r`(?:\s?(?P<scale>thousand|million|billion|trillion|bn|[kKmMbB])(?![A-Za-z]))?`);
 const _SIGN_AFTER = r`[$£€¥₹](?![\w$£€¥₹])|(?:` + _CURRENCY_CODES + r`)(?![A-Za-z])`;
@@ -154,7 +158,7 @@ const _FORMULA_END = re.compile(r`(?<![\w$])(?<!\d\s)\$(?:(?=[^\s\d$.,;:!?)])[^$
 const _VULGAR = re.compile(r`(?<![\d.,/])(?:(\d+)\s?)?([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒])`);
 const _ADDRESS = re.compile(
   r`(?P<url>(?:https?://|www\.)[^\s<>\"']+)` +
-  r`|(?P<mail>[\w.+-]+@[\w-]+(?:\.[\w-]+)+)` +
+  r`|(?P<mail>(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+)` +
   r`|(?P<file>(?<![\w@./-])(?P<folder>/?(?:[\w~-]+/)+)?(?P<stem>[\w-]+(?:\.[\w-]+)*)\.(?P<ending>[A-Za-z][A-Za-z0-9]{0,9})` +
   r`(?![\w-])(?P<path>/[^\s<>\"']*)?)`);
 const _DAY_RANGE = re.compile(r`\b(` + _DAY_PATTERN + "|" + _MONTH_PATTERN + r`)\b(\.?)\s?[-–]\s?(` + _DAY_PATTERN + "|" +
@@ -366,7 +370,7 @@ export class Normalizer {
 
   _money(match) {
     const found = match.groupdict();
-    const whole = found["whole"].replaceAll(",", "").replaceAll(" ", "");
+    const whole = (found["whole"] || "0").replaceAll(",", "").replaceAll(" ", "");
     const words = this._amount(found["symbol"], whole, found["fraction"], found["scale"]);
     return (found["minus"] || found["inner"] ? " minus " : " ") + words + " ";
   }
@@ -498,9 +502,10 @@ export class Normalizer {
     }
     const last = before.length ? before.at(-1) : "";
     const classic = first < second && _CLASSIC_FRACTIONS.has(second);
+    const scheduled = before.some((word) => _SCHEDULE_WORDS.has(word));
     const zero = (len(firstText) === 2 && firstText[0] === "0") || (len(secondText) === 2 && secondText[0] === "0");
     if (!(zero || (12 < first && first <= 31 && second <= 12 && !(first === 24 && second === 7)) ||
-          (_DATE_BEFORE.has(last) && (!classic || last === "on")) ||
+          (_DATE_BEFORE.has(last) && (!classic || (last === "on" && scheduled))) ||
           (this.dated && !classic && first !== second))) {
       return null;
     }
@@ -844,6 +849,9 @@ export class Normalizer {
   }
 
   rewrite(text) {
+    // Private-use characters are reserved for the markers inserted below; a literal one
+    // in the message would otherwise resolve to a missing inline annotation.
+    text = text.replace(/[-]/g, " ");
     text = _VULGAR.sub((match) => this._vulgar(match), text);
     text = this._area.sub((match) => this._square(match), text);
     text = text.replaceAll("²", " squared ").replaceAll("³", " cubed ");
@@ -935,7 +943,7 @@ export class Normalizer {
     text = _SLASHED.sub((m) => " " + Normalizer._digitGroups(m.group(1).split("/")) + " ", text);
     text = _GROUPED.sub((match) => this._grouped(match), text);
 
-    text = re.sub(r`(?<![\w.])-(?=\d)`, " minus ", text);
+    text = re.sub(r`(?<![\w.])-(?=\d|\.\d)`, " minus ", text);
     text = re.sub(r`(?:(?<=\d)\s?[xX×]|×)\s?(?=\d[\d.,]*\s?(?:` + _LENGTHS + r`)\b)`, " by ", text);
     text = re.sub(r`(?<=\d)\s[xX×]\s(?=\d)`, " times ", text);
     text = re.sub(r`(?<![\w/'])[A-Za-z0-9/]*[0-9/][A-Za-z0-9/]*(?![\w/'])`, (match) => this._chatForm(match), text);

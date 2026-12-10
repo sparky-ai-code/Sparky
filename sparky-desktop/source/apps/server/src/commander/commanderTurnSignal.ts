@@ -51,5 +51,12 @@ export function turnSignalFromOrchestration(
     return session.status === "running" ? { threadId, signal: { kind: "running" } } : null;
   }
   if (IN_PROGRESS_STATES.has(session.status)) return null;
+  // An interrupted turn is cancelled, not finished: it must not hand over an empty reply.
+  if (session.status === "interrupted") {
+    return {
+      threadId,
+      signal: { kind: "errored", reason: session.lastError ?? "The turn was interrupted before it replied." },
+    };
+  }
   return { threadId, signal: { kind: "ended" } };
 }

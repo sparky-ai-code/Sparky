@@ -365,14 +365,13 @@ export function createCommanderStore(input: {
       await notifyAutomationListeners("deleteAutomationState", request.threadId);
 
       const dataFolder = await dataFolderFor(request.threadId);
-      // A backed-up predecessor shares its folder with the live Commander that replaced it.
-      // Its files and background threads then belong to that Commander, so nothing there is removed.
+      // A backed-up predecessor shares its folder with the Commander that replaced it. That
+      // Commander may be inactive now, but it still reads the folder, so nothing there is removed.
       const folderKeyOf = (threadId: string, record: IndexEntry | undefined) =>
         record?.memoryThreadId ?? threadId;
       const ownKey = folderKeyOf(request.threadId, entry);
       const sharedWithLiveCommander = Object.entries(index.commanders).some(
-        ([threadId, other]) =>
-          threadId !== request.threadId && other.active && folderKeyOf(threadId, other) === ownKey,
+        ([threadId, other]) => threadId !== request.threadId && folderKeyOf(threadId, other) === ownKey,
       );
       const backgroundThreadsDeleted: string[] = [];
       const backgroundThreadsFailed: string[] = [];

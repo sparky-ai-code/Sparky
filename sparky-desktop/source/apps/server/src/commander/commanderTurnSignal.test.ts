@@ -19,9 +19,15 @@ describe("turnSignalFromOrchestration", () => {
     });
   });
 
-  it("reports ended when the session has no active turn and is not running", () => {
+  it("reports ended when the session is ready with no active turn", () => {
     expect(turnSignalFromOrchestration(session("ready", null))?.signal).toEqual({ kind: "ended" });
-    expect(turnSignalFromOrchestration(session("interrupted", null))?.signal).toEqual({ kind: "ended" });
+  });
+
+  it("reports an interrupted turn as errored, not as a successful end", () => {
+    expect(turnSignalFromOrchestration(session("interrupted", null))?.signal).toEqual({
+      kind: "errored",
+      reason: "The turn was interrupted before it replied.",
+    });
   });
 
   it("does not report ended while the session is starting or still has a turn", () => {

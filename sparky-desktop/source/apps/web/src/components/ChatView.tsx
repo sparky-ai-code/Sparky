@@ -1269,6 +1269,7 @@ function ChatViewContent(props: ChatViewProps) {
   const [threadFindQuery, setThreadFindQuery] = useState("");
   const [threadFindIndex, setThreadFindIndex] = useState(0);
   const [threadFindFocusToken, setThreadFindFocusToken] = useState(0);
+  const [threadFindRevealToken, setThreadFindRevealToken] = useState(0);
   const chatRootRef = useRef<HTMLDivElement | null>(null);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
@@ -2475,13 +2476,17 @@ function ChatViewContent(props: ChatViewProps) {
   }, []);
   // Step from the displayed (clamped) index, not the stored one. The stored
   // index can exceed the match count after a revert shrinks the results.
+  // Each explicit Next/Previous bumps the reveal token so the timeline scrolls to
+  // the hit again even when the index does not change (a single match).
   const onThreadFindNext = useCallback(() => {
     setThreadFindIndex(stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "next"));
+    setThreadFindRevealToken((token) => token + 1);
   }, [threadFindMatches.length, threadFindSafeIndex]);
   const onThreadFindPrevious = useCallback(() => {
     setThreadFindIndex(
       stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "previous"),
     );
+    setThreadFindRevealToken((token) => token + 1);
   }, [threadFindMatches.length, threadFindSafeIndex]);
 
   // Search covers the whole thread, not just the loaded window. While a search
@@ -5793,6 +5798,7 @@ function ChatViewContent(props: ChatViewProps) {
                 hideEmptyPlaceholder={isDraftHeroState}
                 threadFindQuery={threadFindOpen ? threadFindQuery : ""}
                 threadFindActive={threadFindOpen ? threadFindActive : null}
+                threadFindRevealToken={threadFindRevealToken}
               />
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}

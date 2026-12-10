@@ -66,7 +66,7 @@ Invalid rules are ignored. Invalid config files are ignored. Warnings are logged
 - `commandPalette.toggle`: open or close the global command palette
 - `chat.new`: create a new chat thread preserving the active thread's branch/worktree state
 - `chat.newLocal`: create a new chat thread for the active project in a new environment (local/worktree determined by app settings (default `local`))
-- `thread.find`: open the find bar over the current thread's messages (default `mod+f`); Enter/Shift+Enter move between matches and Esc closes it
+- `thread.find`: open the find bar over the current thread's messages (default `mod+f`, active only when no terminal has focus). Enter/Shift+Enter move between matches and Esc closes it, but only while focus is inside the find bar (its input or buttons). Clicking the composer or another part of the thread leaves the bar open; focus the bar again to close it with Esc or step matches with Enter.
 - `editor.openFavorite`: open current project/worktree in the last-used editor
 - `script.{id}.run`: run a project script by id (for example `script.test.run`)
 

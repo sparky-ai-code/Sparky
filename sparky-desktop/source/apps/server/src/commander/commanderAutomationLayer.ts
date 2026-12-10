@@ -17,10 +17,11 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
-import type { ModelSelection } from "@sparky/contracts";
+import type { ModelSelection, ThreadId } from "@sparky/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -173,12 +174,13 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       return { projectId, runtimeMode, modelSelection };
     },
     readAgent: async (threadId) => {
-      const readModel = await Effect.runPromise(snapshots.getSnapshot());
-      const thread = readModel.threads.find((entry) => entry.id === threadId);
-      if (!thread) return null;
+      // Background threads are hidden, and the snapshot's thread list leaves hidden threads out.
+      // Read the shell by id, which includes them.
+      const shell = await Effect.runPromise(snapshots.getThreadShellById(threadId as ThreadId));
+      if (Option.isNone(shell)) return null;
       return {
-        sessionStatus: thread.session?.status ?? null,
-        lastError: thread.session?.lastError ?? null,
+        sessionStatus: shell.value.session?.status ?? null,
+        lastError: shell.value.session?.lastError ?? null,
       };
     },
     newId: () => NodeCrypto.randomUUID(),

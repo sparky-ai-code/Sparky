@@ -33,4 +33,27 @@ describe("normalizeMemoryDocument operating rules", () => {
     expect(text).toContain("- short answers");
     expect(text.match(/Operating rules\./g)).toHaveLength(1);
   });
+
+  it("removes an obsolete rule that follows custom text, and keeps the custom text", () => {
+    const existing = [
+      "# Sparky Commander memory",
+      "",
+      "Operating rules. Follow these without waiting to be asked:",
+      "- Report to the user with a short summary. Keep agent-to-agent messages out of the user's chat.",
+      "",
+      "Keep replies concise.",
+      "",
+      `${OLD_DONE_RULE} Only do that when the user specifically asked you to. If they didn't, keep messaging the thread until you see the result is good enough.`,
+      "",
+      "## Liked",
+      "- short answers",
+      "",
+    ].join("\n");
+
+    const text = normalizeMemoryDocument(existing);
+    expect(text).not.toContain(OLD_DONE_RULE);
+    expect(text).toContain("Keep replies concise.");
+    expect(text).toContain(NEW_STATUS_RULE);
+    expect(text.match(/Operating rules\./g)).toHaveLength(1);
+  });
 });

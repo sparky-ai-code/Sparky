@@ -593,8 +593,9 @@ function parseMemory(text: string): ParsedMemory {
 // text and the title are kept, so a memory file gets the current rules without losing anything else.
 function withOperatingRules(preamble: string[]): string[] {
   const kept: string[] = [];
-  // The rules now contain blank lines between paragraphs, so the old block is skipped line by line
-  // while lines are blank or are rule lines, and stops at the first line of other preamble text.
+  // Exact rule lines are dropped wherever they sit, because the current block is written back below.
+  // That keeps an obsolete line from surviving when custom text sits between it and the header.
+  // Blank lines are dropped only while the old block is being skipped.
   const ruleLines = new Set(
     [...OPERATING_RULES, ...LEGACY_OPERATING_RULES].filter((line) => line.trim() !== ""),
   );
@@ -604,10 +605,9 @@ function withOperatingRules(preamble: string[]): string[] {
       skipping = true;
       continue;
     }
-    if (skipping) {
-      if (line.trim() === "" || ruleLines.has(line)) continue;
-      skipping = false;
-    }
+    if (ruleLines.has(line)) continue;
+    if (skipping && line.trim() === "") continue;
+    skipping = false;
     kept.push(line);
   }
   const titleIndex = kept.findIndex((line) => /^#\s/.test(line));

@@ -243,6 +243,16 @@ export function resolveSendEnvMode(input: {
   return input.isGitRepo ? input.requestedEnvMode : "local";
 }
 
+/** Downloads a stored attachment and returns it as a data URL for re-upload. */
+export async function fetchAttachmentDataUrl(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Attachment request failed with status ${response.status}.`);
+  }
+  const blob = await response.blob();
+  return readFileAsDataUrl(new File([blob], "attachment", { type: blob.type }));
+}
+
 export function cloneComposerImageForRetry(
   image: ComposerImageAttachment,
 ): ComposerImageAttachment {

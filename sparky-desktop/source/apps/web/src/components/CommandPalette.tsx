@@ -29,6 +29,7 @@ import {
   FolderPlusIcon,
   LinkIcon,
   MessageSquareIcon,
+  RotateCcwIcon,
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
@@ -108,6 +109,7 @@ import {
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteResults } from "./CommandPaletteResults";
+import { dispatchRetryLastTurn } from "./retryTurn";
 import { AzureDevOpsIcon, BitbucketIcon, GitHubIcon, GitLabIcon } from "./Icons";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadRowLeadingStatus, ThreadRowTrailingStatus } from "./ThreadStatusIndicators";
@@ -947,6 +949,18 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:retry-last-turn",
+    searchTerms: ["retry", "resend", "last turn", "failed", "try again", "rerun"],
+    title: "Retry last turn",
+    icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "thread.retry",
+    run: async () => {
+      dispatchRetryLastTurn();
+    },
+  });
 
   actionItems.push({
     kind: "action",

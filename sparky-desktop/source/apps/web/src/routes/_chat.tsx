@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteContext";
 import { dispatchPreviewAction } from "../components/preview/previewActionBus";
+import { dispatchRetryLastTurn } from "../components/retryTurn";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import {
   startNewLocalThreadFromContext,
@@ -81,6 +82,13 @@ function ChatRouteGlobalShortcuts() {
           defaultProjectRef,
           handleNewThread,
         });
+        return;
+      }
+
+      if (command === "thread.retry") {
+        event.preventDefault();
+        event.stopPropagation();
+        dispatchRetryLastTurn();
         return;
       }
 

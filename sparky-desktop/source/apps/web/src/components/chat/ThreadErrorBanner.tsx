@@ -1,15 +1,20 @@
 import { memo } from "react";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
-import { CircleAlertIcon, XIcon } from "../Hugeicons";
+import { CircleAlertIcon, LoaderIcon, RefreshCwIcon, XIcon } from "../Hugeicons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   error,
   onDismiss,
+  onRetry,
+  isRetrying = false,
 }: {
   error: string | null;
   onDismiss?: () => void;
+  /** Present only when the latest turn failed and the thread can take a retry. */
+  onRetry?: () => void;
+  isRetrying?: boolean;
 }) {
   if (!error) return null;
   return (
@@ -24,6 +29,24 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
             </TooltipPopup>
           </Tooltip>
         </AlertDescription>
+        {onRetry && (
+          <AlertAction>
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label="Retry last turn"
+              disabled={isRetrying}
+              onClick={onRetry}
+            >
+              {isRetrying ? (
+                <LoaderIcon className="animate-spin" aria-hidden />
+              ) : (
+                <RefreshCwIcon aria-hidden />
+              )}
+              Retry
+            </Button>
+          </AlertAction>
+        )}
         {onDismiss && (
           <AlertAction>
             <Button variant="ghost" size="icon-xs" aria-label="Dismiss error" onClick={onDismiss}>

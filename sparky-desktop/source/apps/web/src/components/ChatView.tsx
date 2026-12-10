@@ -234,6 +234,12 @@ import { NoActiveThreadState } from "./NoActiveThreadState";
 import { resolveEffectiveEnvMode } from "./BranchToolbar.logic";
 import { ProviderStatusBanner } from "./chat/ProviderStatusBanner";
 import { ThreadErrorBanner } from "./chat/ThreadErrorBanner";
+import {
+  canRetryLastTurn,
+  findRetryableTurn,
+  rebuildRetryAttachments,
+  subscribeRetryLastTurn,
+} from "./retryTurn";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import {
   DRAFT_HERO_TRANSITION_ANIMATION_ID,
@@ -260,6 +266,7 @@ import {
   type LocalDispatchSnapshot,
   PullRequestDialogState,
   cloneComposerImageForRetry,
+  fetchAttachmentDataUrl,
   deriveLockedProvider,
   readFileAsDataUrl,
   reconcileMountedTerminalThreadIds,
@@ -2153,6 +2160,21 @@ function ChatViewContent(props: ChatViewProps) {
     });
   }, []);
   const serverMessages = activeThread?.messages;
+  const [isRetryingLastTurn, setIsRetryingLastTurn] = useState(false);
+  const retryableTurn = useMemo(
+    () => findRetryableTurn({ latestTurn: activeLatestTurn, messages: serverMessages ?? [] }),
+    [activeLatestTurn, serverMessages],
+  );
+  const retryIdle = canRetryLastTurn({
+    retryableTurn,
+    sessionStatus: activeThread?.session?.status ?? null,
+    isWorking,
+    hasPendingApproval: activePendingApproval !== null,
+    hasPendingUserInput: activePendingUserInput !== null,
+  });
+  // Stay visible as a spinner while the retry is in flight; the thread turns
+  // "working" during that window, so the idle check alone would hide it.
+  const showRetryAction = retryableTurn !== null && (retryIdle || isRetryingLastTurn);
   const serverAttachmentIds = useMemo(() => {
     const attachmentIds = new Set<string>();
     for (const message of serverMessages ?? []) {
@@ -4785,6 +4807,85 @@ function ChatViewContent(props: ChatViewProps) {
     }
   };
 
+  const onRetryLastTurn = async () => {
+    if (!activeThread || retryableTurn === null || isRetryingLastTurn) return;
+    if (!retryIdle) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: "Nothing to retry",
+          description: "Retry is available once the latest turn fails and the thread is idle.",
+        }),
+      );
+      return;
+    }
+    const threadId = activeThread.id;
+    setIsRetryingLastTurn(true);
+    const { uploads, droppedCount } = await rebuildRetryAttachments({
+      attachments: retryableTurn.attachments,
+      resolveUrl: (attachmentId) => serverAttachmentUrlById.get(attachmentId),
+      readDataUrl: fetchAttachmentDataUrl,
+    });
+    if (droppedCount > 0) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: "Retrying without some images",
+          description: `${droppedCount} image${droppedCount === 1 ? "" : "s"} could not be fetched again and ${droppedCount === 1 ? "was" : "were"} left out.`,
+        }),
+      );
+    }
+    if (retryableTurn.text.trim().length === 0 && uploads.length === 0) {
+      setIsRetryingLastTurn(false);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not retry",
+          description: "The failed message has no text or images left to send.",
+        }),
+      );
+      return;
+    }
+    beginLocalDispatch({ preparingWorktree: false });
+    const startResult = await startThreadTurn({
+      environmentId,
+      input: {
+        threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: retryableTurn.text,
+          attachments: uploads,
+        },
+        modelSelection: activeThread.modelSelection,
+        titleSeed: activeThread.title,
+        runtimeMode: activeThread.runtimeMode,
+        interactionMode: activeThread.interactionMode,
+        workspaceContext: workspaceContextEnabled ? "project" : "none",
+        createdAt: new Date().toISOString(),
+      },
+    });
+    setIsRetryingLastTurn(false);
+    if (startResult._tag === "Failure") {
+      resetLocalDispatch();
+      if (!isAtomCommandInterrupted(startResult)) {
+        const error = squashAtomCommandFailure(startResult);
+        setThreadError(
+          threadId,
+          error instanceof Error ? error.message : "Failed to retry the turn.",
+        );
+      }
+      return;
+    }
+    setThreadError(threadId, null);
+  };
+  // Keybinding and palette fire a window event; keep the subscription stable and
+  // read the latest handler through a ref.
+  const retryLastTurnRef = useRef(onRetryLastTurn);
+  retryLastTurnRef.current = onRetryLastTurn;
+  const triggerRetryLastTurn = useCallback(() => void retryLastTurnRef.current(), []);
+  useEffect(() => subscribeRetryLastTurn(triggerRetryLastTurn), [triggerRetryLastTurn]);
+
   const onInterrupt = async () => {
     if (!activeThread) return;
     if (isSendBusy && phase !== "running") {
@@ -5646,6 +5747,8 @@ function ChatViewContent(props: ChatViewProps) {
         <ThreadErrorBanner
           error={visibleThreadError}
           onDismiss={() => setThreadError(activeThread.id, null)}
+          onRetry={showRetryAction ? triggerRetryLastTurn : undefined}
+          isRetrying={isRetryingLastTurn}
         />
         {/* Main content area with optional plan sidebar */}
         <div className="flex min-h-0 min-w-0 flex-1">
@@ -5677,6 +5780,9 @@ function ChatViewContent(props: ChatViewProps) {
                 revertTurnCountByUserMessageId={revertTurnCountByUserMessageId}
                 onRevertUserMessage={onRevertUserMessage}
                 isRevertingCheckpoint={isRevertingCheckpoint}
+                retryableTurnId={showRetryAction ? (retryableTurn?.turnId ?? null) : null}
+                isRetryingTurn={isRetryingLastTurn}
+                onRetryLastTurn={showRetryAction ? triggerRetryLastTurn : undefined}
                 onImageExpand={onExpandTimelineImage}
                 markdownCwd={gitCwd ?? undefined}
                 resolvedTheme={resolvedTheme}

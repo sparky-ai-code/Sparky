@@ -31,12 +31,20 @@ import { defaultProviderContinuationIdentity, type ProviderDriver } from "../Pro
 import {
   acpAdvertisedCommands,
   acpModelOption,
+  acpOptionDescriptors,
   makeOpenCodeAdapter,
   OPENCODE_DRIVER,
   type AcpAdvertisedCommand,
   type AcpSessionSetup,
+  type AcpSetConfigResult,
 } from "../Layers/OpenCodeAdapter.ts";
-import { ACP_CLIENT_CAPABILITIES, ACP_PROTOCOL_VERSION, acpTextOf, startAcpProcess } from "../Layers/openCodeAcp.ts";
+import {
+  ACP_CLIENT_CAPABILITIES,
+  ACP_PROTOCOL_VERSION,
+  acpTextOf,
+  startAcpProcess,
+  type AcpProcess,
+} from "../Layers/openCodeAcp.ts";
 import { SPARKY_CLAUDE_SKILL } from "./sparkyClaudeSkill.ts";
 
 /**
@@ -48,42 +56,8 @@ export const OPENCODE_NPM_PACKAGE = "opencode-ai";
 const OPENCODE_INSTANCE_ID = ProviderInstanceId.make("opencode");
 const DETECT_TIMEOUT_MS = 4_000;
 const PROBE_TIMEOUT_MS = 20_000;
-
-/**
- * Thinking level Sparky sends to OpenCode as an ACP `thought_level` config
- * option. Only applied when the session advertises that option.
- */
-const OPENCODE_REASONING_DESCRIPTOR = {
-  id: "reasoningEffort",
-  label: "Reasoning",
-  type: "select" as const,
-  options: [
-    { id: "low", label: "Low" },
-    { id: "medium", label: "Medium", isDefault: true },
-    { id: "high", label: "High" },
-  ],
-  currentValue: "medium",
-};
-
-/**
- * Context window choice, shaped like Claude Code's. Sent as an ACP
- * `context_window` config option only when the session advertises one.
- */
-const OPENCODE_CONTEXT_DESCRIPTOR = {
-  id: "contextWindow",
-  label: "Context Window",
-  type: "select" as const,
-  options: [
-    { id: "default", label: "Default", isDefault: true },
-    { id: "1m", label: "1M", description: "Requests the 1M-token context window, if OpenCode offers it." },
-  ],
-  currentValue: "default",
-};
-
-const OPENCODE_OPTION_DESCRIPTORS: ReadonlyArray<ProviderOptionDescriptor> = [
-  OPENCODE_REASONING_DESCRIPTOR,
-  OPENCODE_CONTEXT_DESCRIPTOR,
-];
+/** Budget for selecting each model in turn to read its options. */
+const MODEL_OPTIONS_PROBE_TIMEOUT_MS = 60_000;
 
 const configSchema = Schema.Struct({
   binaryPath: OpenCodeSettings.fields.binaryPath,
@@ -190,18 +164,50 @@ type OpenCodeProbe =
       readonly ok: true;
       readonly models: ReadonlyArray<{ readonly value: string; readonly name: string }>;
       readonly commands: ReadonlyArray<ServerProviderSlashCommand>;
+      /** Option descriptors per model slug. A model that could not be selected maps to none. */
+      readonly optionsByModel: ReadonlyMap<string, ReadonlyArray<ProviderOptionDescriptor>>;
     }
   | { readonly ok: false; readonly detail: string };
 
 /**
+ * Reads each model's own option descriptors. OpenCode reports a model's thinking
+ * level and context window only once that model is selected, and the
+ * `session/set_config_option` reply carries the options for the selection. A model
+ * that fails to select gets no options rather than inheriting another model's.
+ */
+async function probeModelOptionDescriptors(
+  proc: AcpProcess,
+  sessionId: string,
+  modelConfigId: string,
+  slugs: ReadonlyArray<string>,
+): Promise<ReadonlyMap<string, ReadonlyArray<ProviderOptionDescriptor>>> {
+  const byModel = new Map<string, ReadonlyArray<ProviderOptionDescriptor>>();
+  for (const slug of slugs) {
+    try {
+      const selected = await proc.request<AcpSetConfigResult | null>("session/set_config_option", {
+        sessionId,
+        configId: modelConfigId,
+        value: slug,
+      });
+      byModel.set(slug, acpOptionDescriptors(selected?.configOptions));
+    } catch {
+      byModel.set(slug, []);
+    }
+  }
+  return byModel;
+}
+
+/**
  * Opens one short-lived ACP session to read the models and slash commands
- * OpenCode reports for the signed-in account. A failure is returned with its
- * reason, so the caller can tell "no models" apart from "could not ask".
+ * OpenCode reports for the signed-in account, and each model's option
+ * descriptors. A failure is returned with its reason, so the caller can tell
+ * "no models" apart from "could not ask".
  */
 async function probeOpenCodeModels(
   binaryPath: string,
   environment: NodeJS.ProcessEnv,
   cwd: string,
+  extraSlugs: ReadonlyArray<string>,
 ): Promise<OpenCodeProbe> {
   let commands: ServerProviderSlashCommand[] = [];
   const proc = startAcpProcess({
@@ -217,7 +223,7 @@ async function probeOpenCodeModels(
     onRequest: async () => ({ outcome: { outcome: "cancelled" } }),
     onExit: () => undefined,
   });
-  const timer = setTimeout(() => proc.kill(), PROBE_TIMEOUT_MS);
+  let timer = setTimeout(() => proc.kill(), PROBE_TIMEOUT_MS);
   try {
     await proc.request("initialize", {
       protocolVersion: ACP_PROTOCOL_VERSION,
@@ -228,7 +234,17 @@ async function probeOpenCodeModels(
     if (!option) {
       return { ok: false, detail: "OpenCode did not report a model list." };
     }
-    return { ok: true, models: option.models, commands };
+    // Selecting every model takes longer than the list read, so it gets its own budget.
+    clearTimeout(timer);
+    timer = setTimeout(() => proc.kill(), MODEL_OPTIONS_PROBE_TIMEOUT_MS);
+    const slugs = [...new Set([...option.models.map((model) => model.value), ...extraSlugs])];
+    const optionsByModel = await probeModelOptionDescriptors(
+      proc,
+      setup.sessionId,
+      option.configId,
+      slugs,
+    );
+    return { ok: true, models: option.models, commands, optionsByModel };
   } catch (error) {
     return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   } finally {
@@ -407,16 +423,7 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
       });
       const customModels = input.config.customModels.flatMap((model) => {
         const slug = model.trim();
-        return slug
-          ? [
-              {
-                slug,
-                name: slug,
-                isCustom: true,
-                capabilities: createModelCapabilities({ optionDescriptors: OPENCODE_OPTION_DESCRIPTORS }),
-              },
-            ]
-          : [];
+        return slug ? [{ slug, name: slug, isCustom: true }] : [];
       });
 
       const buildSnapshot = (fallbackCommands: ReadonlyArray<ServerProviderSlashCommand>) =>
@@ -426,24 +433,32 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
           const outdated = installed && compareSemverVersions(version, MIN_OPENCODE_VERSION) < 0;
           const probe =
             installed && input.enabled
-              ? await probeOpenCodeModels(binaryPath, environment, server.cwd)
+              ? await probeOpenCodeModels(
+                  binaryPath,
+                  environment,
+                  server.cwd,
+                  customModels.map((model) => model.slug),
+                )
               : undefined;
           const discovered = probe?.ok ? probe.models : [];
           const probeFailed = probe !== undefined && !probe.ok;
           const noModels = probe?.ok === true && discovered.length === 0;
           const slashCommands =
             probe?.ok && probe.commands.length > 0 ? probe.commands : fallbackCommands;
+          // Each model carries only the options OpenCode reported for it.
+          const optionsFor = (slug: string) =>
+            probe?.ok ? (probe.optionsByModel.get(slug) ?? []) : [];
           const models = [
             ...discovered.map((model) => ({
               slug: model.value,
               name: model.name,
               isCustom: false,
               subProvider: "OpenCode",
-              capabilities: createModelCapabilities({ optionDescriptors: OPENCODE_OPTION_DESCRIPTORS }),
+              capabilities: createModelCapabilities({ optionDescriptors: optionsFor(model.value) }),
             })),
             ...customModels.map((model) => ({
               ...model,
-              capabilities: createModelCapabilities({ optionDescriptors: OPENCODE_OPTION_DESCRIPTORS }),
+              capabilities: createModelCapabilities({ optionDescriptors: optionsFor(model.slug) }),
               subProvider: "OpenCode",
             })),
           ];

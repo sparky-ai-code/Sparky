@@ -17,6 +17,7 @@ import {
   type ApprovalRequestId,
   type ProviderApprovalDecision,
   type ProviderInstanceId,
+  type ProviderOptionDescriptor,
   type ProviderRuntimeEvent,
   type ProviderSession,
   type RequestOpenedPayload,
@@ -97,6 +98,50 @@ export interface AcpSessionSetup {
   readonly sessionId: string;
   readonly configOptions?: ReadonlyArray<AcpConfigOption>;
   readonly modes?: AcpModes;
+}
+
+/** Result of `session/set_config_option`: the session's full config options after the change. */
+export interface AcpSetConfigResult {
+  readonly configOptions?: ReadonlyArray<AcpConfigOption>;
+}
+
+function acpSelectDescriptor(
+  option: AcpConfigOption,
+  id: string,
+  label: string,
+): ProviderOptionDescriptor | undefined {
+  const values = acpSelectValues(option).filter((entry) => entry.value.trim().length > 0);
+  if (values.length === 0) return undefined;
+  const current = values.find((entry) => entry.value === option.currentValue);
+  return {
+    id,
+    label,
+    type: "select",
+    options: values.map((entry) => ({
+      id: entry.value,
+      label: entry.name,
+      ...(entry === current ? { isDefault: true } : {}),
+    })),
+    ...(current ? { currentValue: current.value } : {}),
+  };
+}
+
+/**
+ * The option descriptors a session's config options support: the thinking level
+ * (`reasoningEffort`) and the context window (`contextWindow`), each only when the
+ * session advertises it. Values are OpenCode's own, so a choice is sent back unchanged.
+ */
+export function acpOptionDescriptors(
+  configOptions: ReadonlyArray<AcpConfigOption> | undefined,
+): ProviderOptionDescriptor[] {
+  const thinking = configOptions?.find((entry) => entry.category === ACP_THOUGHT_LEVEL_CATEGORY);
+  const context = configOptions?.find((entry) => entry.category === ACP_CONTEXT_WINDOW_CATEGORY);
+  const descriptors: ProviderOptionDescriptor[] = [];
+  const reasoning = thinking && acpSelectDescriptor(thinking, "reasoningEffort", "Reasoning");
+  if (reasoning) descriptors.push(reasoning);
+  const window = context && acpSelectDescriptor(context, "contextWindow", "Context Window");
+  if (window) descriptors.push(window);
+  return descriptors;
 }
 
 /** Flattens a select option list, including grouped entries, into value/name pairs. */
@@ -701,11 +746,13 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           yield* Effect.tryPromise({
             try: async () => {
               if (model && state.modelConfigId && model !== state.session.model) {
-                await proc.request("session/set_config_option", {
-                  sessionId: acpSessionId,
-                  configId: state.modelConfigId,
-                  value: model,
-                });
+                const switched = await proc.request<AcpSetConfigResult | null>(
+                  "session/set_config_option",
+                  { sessionId: acpSessionId, configId: state.modelConfigId, value: model },
+                );
+                // The thinking level and context window depend on the model, so use the
+                // options it reports.
+                if (switched?.configOptions) state.configOptions = switched.configOptions;
               }
               const selectionOptions = input.modelSelection?.options;
               const choices = [

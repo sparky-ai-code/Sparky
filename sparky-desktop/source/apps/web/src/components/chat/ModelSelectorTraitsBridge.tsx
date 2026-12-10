@@ -107,19 +107,24 @@ export const ModelSelectorTraitsBridge = memo(function ModelSelectorTraitsBridge
   useEffect(() => {
     if (!target) return;
     const identity = `${instanceId}:${model ?? ""}`;
-    if (selectionIdentityRef.current === identity) return;
+    const previousIdentity = selectionIdentityRef.current;
+    if (previousIdentity === identity) return;
     selectionIdentityRef.current = identity;
+    // After a model change, start from the new model's defaults. Its options list decides
+    // which ids apply, so the previous model's values never carry over.
+    const nextDescriptors =
+      previousIdentity === null ? descriptors : getProviderOptionDescriptors({ caps });
     setProviderModelOptions(
       target,
       provider,
-      buildProviderOptionSelectionsFromDescriptors(descriptors),
+      buildProviderOptionSelectionsFromDescriptors(nextDescriptors),
       {
         instanceId,
         model,
         persistSticky: false,
       },
     );
-  }, [descriptors, instanceId, model, provider, setProviderModelOptions, target]);
+  }, [caps, descriptors, instanceId, model, provider, setProviderModelOptions, target]);
   const ultrathinkPromptControlled =
     (primarySelectDescriptor?.promptInjectedValues?.length ?? 0) > 0 &&
     isClaudeUltrathinkPrompt(prompt);

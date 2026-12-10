@@ -7,16 +7,21 @@ import {
 } from "@sparky/contracts";
 import { scopeThreadRef } from "@sparky/client-runtime/environment";
 import { memo } from "react";
-import GitActionsControl from "../GitActionsControl";
+import { useGitActionsControl } from "../GitActionsControl";
 import { type DraftId } from "~/composerDraftStore";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import ProjectScriptsControl, {
+import {
   type NewProjectScriptInput,
   type ProjectScriptActionResult,
+  useProjectScriptsControl,
 } from "../ProjectScriptsControl";
-import { OpenInPicker } from "./OpenInPicker";
+import { useOpenInPicker } from "./OpenInPicker";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
+import { EllipsisIcon } from "../Hugeicons";
+import { Button } from "../ui/button";
+import { Group } from "../ui/group";
+import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId | undefined;
@@ -50,6 +55,107 @@ export function shouldShowOpenInPicker(input: {
     input.activeThreadEnvironmentId !== undefined &&
     input.primaryEnvironmentId !== null &&
     input.activeThreadEnvironmentId === input.primaryEnvironmentId
+  );
+}
+
+type ChatHeaderActionsProps = Pick<
+  ChatHeaderProps,
+  | "activeThreadId"
+  | "draftId"
+  | "activeProjectName"
+  | "openInCwd"
+  | "activeProjectScripts"
+  | "preferredScriptId"
+  | "keybindings"
+  | "availableEditors"
+  | "gitCwd"
+  | "onRunProjectScript"
+  | "onAddProjectScript"
+  | "onUpdateProjectScript"
+  | "onDeleteProjectScript"
+> & {
+  activeThreadEnvironmentId: EnvironmentId;
+  showOpenInPicker: boolean;
+};
+
+/**
+ * Project-script, open-in and git controls for the chat top bar. Their primary
+ * buttons sit side by side; all of their menu items share one "more" menu.
+ */
+function ChatHeaderActions({
+  activeThreadEnvironmentId,
+  activeThreadId,
+  draftId,
+  activeProjectName,
+  openInCwd,
+  activeProjectScripts,
+  preferredScriptId,
+  keybindings,
+  availableEditors,
+  gitCwd,
+  showOpenInPicker,
+  onRunProjectScript,
+  onAddProjectScript,
+  onUpdateProjectScript,
+  onDeleteProjectScript,
+}: ChatHeaderActionsProps) {
+  const scriptsControl = useProjectScriptsControl({
+    scripts: activeProjectScripts,
+    keybindings,
+    preferredScriptId,
+    onRunScript: onRunProjectScript,
+    onAddScript: onAddProjectScript,
+    onUpdateScript: onUpdateProjectScript,
+    onDeleteScript: onDeleteProjectScript,
+  });
+  const openInControl = useOpenInPicker({
+    environmentId: activeThreadEnvironmentId,
+    keybindings,
+    availableEditors,
+    openInCwd,
+    enableShortcut: showOpenInPicker,
+  });
+  const gitControl = useGitActionsControl({
+    enabled: Boolean(activeProjectName),
+    gitCwd,
+    activeThreadRef: scopeThreadRef(activeThreadEnvironmentId, activeThreadId),
+    ...(draftId ? { draftId } : {}),
+  });
+
+  const openInPrimary = showOpenInPicker ? openInControl.primary : null;
+  const openInMenuItems = showOpenInPicker ? openInControl.menuItems : null;
+  const hasMenu = Boolean(scriptsControl.menuItems || openInMenuItems || gitControl.menuItems);
+
+  return (
+    <>
+      {scriptsControl.primary}
+      {openInPrimary ? <Group aria-label="Open in editor">{openInPrimary}</Group> : null}
+      {gitControl.primary}
+      {hasMenu ? (
+        <Menu
+          onOpenChange={(open) => {
+            if (open) {
+              gitControl.onMenuOpen();
+            }
+          }}
+        >
+          <MenuTrigger
+            render={<Button aria-label="More actions" size="icon-xs" variant="outline" />}
+          >
+            <EllipsisIcon aria-hidden="true" className="size-4" />
+          </MenuTrigger>
+          <MenuPopup align="end" className="min-w-56">
+            {scriptsControl.menuItems}
+            {scriptsControl.menuItems && openInMenuItems ? <MenuSeparator /> : null}
+            {openInMenuItems}
+            {(scriptsControl.menuItems || openInMenuItems) && gitControl.menuItems ? (
+              <MenuSeparator />
+            ) : null}
+            {gitControl.menuItems}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+    </>
   );
 }
 
@@ -101,32 +207,25 @@ export const ChatHeader = memo(function ChatHeader({
           rightPanelOpen ? "pr-0" : "pr-16",
         )}
       >
-        {activeProjectScripts && activeThreadEnvironmentId && (
-          <ProjectScriptsControl
-            scripts={activeProjectScripts}
-            keybindings={keybindings}
+        {activeThreadEnvironmentId ? (
+          <ChatHeaderActions
+            activeThreadEnvironmentId={activeThreadEnvironmentId}
+            activeThreadId={activeThreadId}
+            {...(draftId ? { draftId } : {})}
+            activeProjectName={activeProjectName}
+            openInCwd={openInCwd}
+            activeProjectScripts={activeProjectScripts}
             preferredScriptId={preferredScriptId}
-            onRunScript={onRunProjectScript}
-            onAddScript={onAddProjectScript}
-            onUpdateScript={onUpdateProjectScript}
-            onDeleteScript={onDeleteProjectScript}
-          />
-        )}
-        {showOpenInPicker && activeThreadEnvironmentId && (
-          <OpenInPicker
-            environmentId={activeThreadEnvironmentId}
             keybindings={keybindings}
             availableEditors={availableEditors}
-            openInCwd={openInCwd}
-          />
-        )}
-        {activeProjectName && activeThreadEnvironmentId && (
-          <GitActionsControl
             gitCwd={gitCwd}
-            activeThreadRef={scopeThreadRef(activeThreadEnvironmentId, activeThreadId)}
-            {...(draftId ? { draftId } : {})}
+            showOpenInPicker={showOpenInPicker}
+            onRunProjectScript={onRunProjectScript}
+            onAddProjectScript={onAddProjectScript}
+            onUpdateProjectScript={onUpdateProjectScript}
+            onDeleteProjectScript={onDeleteProjectScript}
           />
-        )}
+        ) : null}
       </div>
     </div>
   );

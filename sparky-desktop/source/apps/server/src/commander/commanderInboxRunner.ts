@@ -8,8 +8,9 @@
  * progress. Every status change is written to the Commander's activity log so
  * the view can show queued, handling, done, and failed.
  *
- * Finish detection reuses the trigger engine's mapping: an assistant message
- * that completed, or a session that ended in error. A timeout stops a stuck turn
+ * A turn is finished when its session stops running with no active turn, not when
+ * an assistant message completes: a provider can finish a preamble before a tool
+ * call. A turn ends in error when the session errors. A timeout stops a stuck turn
  * from blocking the queue forever.
  *
  * @module commander/commanderInboxRunner
@@ -17,7 +18,7 @@
 import type { CommanderActivityEntry, OrchestrationEvent } from "@sparky/contracts";
 
 import { createCommanderInbox, type CommanderInbox, type InboxEvent } from "./inbox.ts";
-import { finishedEventFromOrchestration } from "./triggerEngine.ts";
+import { turnSignalFromOrchestration } from "./commanderTurnSignal.ts";
 
 /** How long one inbox turn may run before the message fails and the queue moves on. */
 export const INBOX_TURN_TIMEOUT_MS = 10 * 60 * 1000;
@@ -60,6 +61,8 @@ interface PendingTurn {
   readonly resolve: () => void;
   readonly reject: (error: Error) => void;
   readonly timer: unknown;
+  /** Whether this turn has reported running. An end before that belongs to an earlier turn. */
+  sawRunning: boolean;
 }
 
 export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): CommanderInboxRunner {
@@ -75,7 +78,7 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
         waiting.delete(commanderId);
         reject(new Error("The Commander's turn did not finish in time."));
       }, INBOX_TURN_TIMEOUT_MS);
-      waiting.set(commanderId, { resolve, reject, timer });
+      waiting.set(commanderId, { resolve, reject, timer, sawRunning: false });
     });
 
   const logStatus = (commanderId: string, message: CommanderInboxMessage, event: InboxEvent<CommanderInboxMessage>) => {
@@ -122,15 +125,20 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
     send: (commanderId, message) => inboxFor(commanderId).send(message),
 
     handleOrchestrationEvent: (event) => {
-      const finished = finishedEventFromOrchestration(event);
-      if (!finished) return;
-      const commanderId = finished.event.threadId;
-      const pending = waiting.get(commanderId);
+      const matched = turnSignalFromOrchestration(event);
+      if (!matched) return;
+      const pending = waiting.get(matched.threadId);
       if (!pending) return;
-      waiting.delete(commanderId);
+      const { signal } = matched;
+      if (signal.kind === "running") {
+        pending.sawRunning = true;
+        return;
+      }
+      if (signal.kind === "ended" && !pending.sawRunning) return;
+      waiting.delete(matched.threadId);
       clearTimer(pending.timer);
-      if (finished.event.errored) {
-        pending.reject(new Error(finished.event.output));
+      if (signal.kind === "errored") {
+        pending.reject(new Error(signal.reason));
       } else {
         pending.resolve();
       }

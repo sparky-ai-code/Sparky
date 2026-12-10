@@ -41,7 +41,8 @@ export type CommanderJudge = (input: {
   readonly goal: string;
   readonly output: string;
 }) => Promise<{ readonly matchesGoal: boolean }>;
-import { finishedEventFromOrchestration, makeTriggerEngine } from "./triggerEngine.ts";
+import { makeTriggerEngine } from "./triggerEngine.ts";
+import { turnSignalFromOrchestration } from "./commanderTurnSignal.ts";
 import type { TriggerStore } from "./triggerStore.ts";
 import type { TriggerActivityEntry } from "./triggerRunner.ts";
 
@@ -102,7 +103,9 @@ export interface CommanderAutomation {
    */
   readonly askCommander: (commanderId: string, text: string) => Promise<string>;
   /** Hand a Commander's running agent watches and pending reports to another Commander (re-command). */
-  readonly moveWatches: (fromCommanderId: string, toCommanderId: string) => void;
+  readonly beginWatchTransfer: (fromCommanderId: string) => void;
+  /** Ends a hand-over begun by beginWatchTransfer. A null target means it was rolled back. */
+  readonly endWatchTransfer: (fromCommanderId: string, toCommanderId: string | null) => void;
   readonly hooks: CommanderLifecycleHooks;
 }
 
@@ -206,15 +209,8 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
           event.payload.streaming,
         );
       }
-      const finished = finishedEventFromOrchestration(event);
-      if (finished) {
-        replies.replyFinished(
-          finished.event.threadId,
-          finished.messageId,
-          finished.event.output,
-          finished.event.errored,
-        );
-      }
+      const turn = turnSignalFromOrchestration(event);
+      if (turn) replies.turnSignal(turn.threadId, turn.signal);
       inbox.handleOrchestrationEvent(event);
       await engine.handleOrchestrationEvent(event);
       // A failed status report must not stop the rest of the event's handling.
@@ -228,7 +224,8 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
         await engine.hooks.stopAutomation(commanderId);
       },
     },
-    moveWatches: (fromCommanderId, toCommanderId) => statusWatch.moveOwner(fromCommanderId, toCommanderId),
+    beginWatchTransfer: (fromCommanderId) => statusWatch.beginTransfer(fromCommanderId),
+    endWatchTransfer: (fromCommanderId, toCommanderId) => statusWatch.endTransfer(fromCommanderId, toCommanderId),
     askCommander: async (commanderId, text) => {
       const messageId = input.newId();
       const reply = replies.expect(messageId);

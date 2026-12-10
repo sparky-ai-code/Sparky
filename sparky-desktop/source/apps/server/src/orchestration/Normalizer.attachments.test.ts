@@ -16,11 +16,15 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
+import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { normalizeDispatchCommand } from "./Normalizer.ts";
 
-const testLayer = ServerConfig.layerTest(process.cwd(), {
-  prefix: "sparky-normalizer-attachments-",
-}).pipe(Layer.provideMerge(NodeServices.layer));
+const testLayer = Layer.mergeAll(
+  ServerConfig.layerTest(process.cwd(), {
+    prefix: "sparky-normalizer-attachments-",
+  }),
+  WorkspacePaths.layer,
+).pipe(Layer.provideMerge(NodeServices.layer));
 
 function turnStart(attachments: ReadonlyArray<unknown>): ClientOrchestrationCommand {
   return {

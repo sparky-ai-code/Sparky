@@ -125,6 +125,8 @@ export async function rebuildRetryAttachments(input: {
   const results = await Promise.all(
     input.attachments.map(async (attachment) => {
       try {
+        // Only images can be rebuilt for a retry; files and folders are not re-uploaded yet.
+        if (attachment.type !== "image") return null;
         const url = input.resolveUrl(attachment.id);
         if (url === undefined) return null;
         const dataUrl = await input.readDataUrl(url);

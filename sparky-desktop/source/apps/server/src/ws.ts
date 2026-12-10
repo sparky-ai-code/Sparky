@@ -82,6 +82,7 @@ import { normalizeDispatchCommand } from "./orchestration/Normalizer.ts";
 import { threadDetailReplayLimit } from "./orchestration/threadResumeStrategy.ts";
 import * as OrchestrationEngine from "./orchestration/Services/OrchestrationEngine.ts";
 import * as ProjectionSnapshotQuery from "./orchestration/Services/ProjectionSnapshotQuery.ts";
+import { heartbeatNowIso } from "./heartbeat/threadHeartbeatSchedule.ts";
 import { clearThreadHeartbeat, getThreadHeartbeat } from "./heartbeat/threadHeartbeatStore.ts";
 import {
   observeRpcEffect as instrumentRpcEffect,
@@ -1974,7 +1975,7 @@ const makeWsRpcLayer = (
         [WS_METHODS.threadHeartbeatClear]: (input) =>
           observeRpcEffect(
             WS_METHODS.threadHeartbeatClear,
-            clearThreadHeartbeat(input.threadId, new Date().toISOString()).pipe(
+            clearThreadHeartbeat(input.threadId, heartbeatNowIso()).pipe(
               Effect.mapError(threadHeartbeatStorageError("clear")),
               Effect.map((cleared) => ({ cleared })),
               Effect.provideService(SqlClient.SqlClient, heartbeatSql),

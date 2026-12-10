@@ -32,6 +32,9 @@ export const isValidThreadHeartbeatDelay = (seconds: number): boolean =>
   seconds >= THREAD_HEARTBEAT_MIN_DELAY_SECONDS &&
   seconds <= THREAD_HEARTBEAT_MAX_DELAY_SECONDS;
 
+/** The current time as an ISO-8601 string. Callers read the clock through this. */
+export const heartbeatNowIso = (): string => new Date().toISOString();
+
 /** Adds whole seconds to an ISO-8601 timestamp and returns the ISO-8601 result. */
 export const addSecondsIso = (iso: string, seconds: number): string =>
   new Date(Date.parse(iso) + seconds * 1000).toISOString();

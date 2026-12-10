@@ -15,6 +15,7 @@ import ProjectScriptsControl, {
   type ProjectScriptActionResult,
 } from "../ProjectScriptsControl";
 import { OpenInPicker } from "./OpenInPicker";
+import { ThreadHeartbeatChip } from "./ThreadHeartbeatChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
 
@@ -101,6 +102,7 @@ export const ChatHeader = memo(function ChatHeader({
           rightPanelOpen ? "pr-0" : "pr-16",
         )}
       >
+        <ThreadHeartbeatChip environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
         {activeProjectScripts && activeThreadEnvironmentId && (
           <ProjectScriptsControl
             scripts={activeProjectScripts}

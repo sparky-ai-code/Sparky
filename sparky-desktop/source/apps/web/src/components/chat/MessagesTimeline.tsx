@@ -218,6 +218,7 @@ interface TimelineRowSharedState {
   onToggleWorkGroup: (groupId: string, anchorElement?: HTMLElement) => void;
   findActiveMessageId: string | null;
   findRevealKey: string | null;
+  findExpandedKeys: Map<string, string>;
 }
 
 interface TimelineRowActivityState {
@@ -442,6 +443,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const findScrollKeyRef = useRef<string | null>(null);
   const findRevealKeyRef = useRef<string | null>(null);
   const findExpandKeyRef = useRef<string | null>(null);
+  // Per-message record of the hit key each user body was last expanded for.
+  // Lives here (not in the row) so it survives LegendList unmounting the row.
+  const [findExpandedKeys] = useState(() => new Map<string, string>());
 
   // A match inside a folded turn has no row to scroll to, so expand its turn
   // once per navigation. Keyed on the hit so a later manual collapse sticks.
@@ -493,6 +497,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     if (!timelineViewportElement) return;
     if (threadFindQuery.trim().length === 0) {
       findRevealKeyRef.current = null;
+      findExpandedKeys.clear();
       clearThreadFindHighlights(findHighlightOwner);
       return;
     }
@@ -545,6 +550,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     findActiveOccurrence,
     findRevealKey,
     findHighlightOwner,
+    findExpandedKeys,
   ]);
 
   useEffect(() => () => clearThreadFindHighlights(findHighlightOwner), [findHighlightOwner]);
@@ -665,6 +671,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onToggleWorkGroup,
       findActiveMessageId,
       findRevealKey,
+      findExpandedKeys,
     }),
     [
       timestampFormat,
@@ -683,6 +690,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       onToggleWorkGroup,
       findActiveMessageId,
       findRevealKey,
+      findExpandedKeys,
     ],
   );
   const activityState = useMemo<TimelineRowActivityState>(
@@ -1243,6 +1251,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           skills={ctx.skills}
           markdownCwd={ctx.markdownCwd}
           findExpandKey={ctx.findActiveMessageId === row.message.id ? ctx.findRevealKey : null}
+          findExpandMessageId={row.message.id}
+          findExpandedKeys={ctx.findExpandedKeys}
         />
       </div>
       <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100">
@@ -1774,21 +1784,21 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   footer?: ReactNode;
   /** Set while a find hit lives in this body; expands it once per hit. */
   findExpandKey?: string | null;
+  findExpandMessageId?: string;
+  /** Timeline-owned record of the hit key each message was last expanded for. */
+  findExpandedKeys?: Map<string, string>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const findExpandKey = props.findExpandKey ?? null;
-  const expandedForFindKeyRef = useRef<string | null>(null);
-  // Reveal a clipped match by expanding the body once per hit. A later manual
-  // collapse sticks until the next hit targets this message.
+  const { findExpandKey, findExpandMessageId, findExpandedKeys } = props;
+  // Reveal a clipped match by expanding the body once per hit. The record lives
+  // in the timeline, not this component, so a remount of the row does not
+  // re-expand after a manual collapse. A later hit has a new key and expands again.
   useEffect(() => {
-    if (findExpandKey === null) {
-      expandedForFindKeyRef.current = null;
-      return;
-    }
-    if (expandedForFindKeyRef.current === findExpandKey) return;
-    expandedForFindKeyRef.current = findExpandKey;
+    if (!findExpandKey || findExpandMessageId === undefined || !findExpandedKeys) return;
+    if (findExpandedKeys.get(findExpandMessageId) === findExpandKey) return;
+    findExpandedKeys.set(findExpandMessageId, findExpandKey);
     setExpanded(true);
-  }, [findExpandKey]);
+  }, [findExpandKey, findExpandMessageId, findExpandedKeys]);
   const hasVisibleBody = props.text.trim().length > 0 || props.terminalContexts.length > 0;
   const canCollapse = hasVisibleBody && shouldCollapseUserMessage(props.text);
   const isCollapsed = canCollapse && !expanded;

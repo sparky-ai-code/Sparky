@@ -192,6 +192,7 @@ describe("parsePersistedState", () => {
           "turn-1": false,
         },
       },
+      threadContinuedFromById: {},
     });
   });
 
@@ -300,6 +301,7 @@ describe("uiStateStore persistence", () => {
           "turn-1": false,
         },
       },
+      threadContinuedFromById: {},
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,

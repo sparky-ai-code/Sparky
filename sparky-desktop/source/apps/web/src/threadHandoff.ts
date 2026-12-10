@@ -1,4 +1,5 @@
 import {
+  THREAD_MESSAGE_WINDOW_SIZE,
   UNSCOPED_CHAT_PROJECT_ID,
   type EnvironmentId,
   type ModelSelection,
@@ -7,7 +8,12 @@ import {
   type ThreadId,
 } from "@sparky/contracts";
 import { scopeProjectRef } from "@sparky/client-runtime/environment";
-import { type DraftId, type DraftThreadEnvMode, useComposerDraftStore } from "./composerDraftStore";
+import {
+  type DraftId,
+  type DraftThreadEnvMode,
+  hasUnsentDraftContentForProject,
+  useComposerDraftStore,
+} from "./composerDraftStore";
 import { stripDisplayedPlanMarkdown } from "./proposedPlan";
 import { useUiStateStore } from "./uiStateStore";
 
@@ -118,11 +124,19 @@ export function buildThreadHandoffBrief(source: ThreadHandoffSource): string {
   const planBody = latestPlan ? stripDisplayedPlanMarkdown(latestPlan.planMarkdown).trim() : "";
   const files = collectChangedFiles(source);
 
+  // Long threads load only their newest THREAD_MESSAGE_WINDOW_SIZE messages, so the first
+  // loaded user message may be a later follow-up. A full window of that size means the
+  // thread may be truncated; the title was seeded from the original request, so use it.
+  const historyMayBeTruncated = source.messages.length >= THREAD_MESSAGE_WINDOW_SIZE;
+  const goalText = historyMayBeTruncated
+    ? collapseWhitespace(source.title)
+    : firstUserMessage?.text.trim();
+
   const parts: string[] = [
     `Continued from: ${clipText(collapseWhitespace(source.title), TITLE_MAX_CHARS)}`,
   ];
-  if (firstUserMessage) {
-    parts.push(section("Goal", clipText(firstUserMessage.text.trim(), GOAL_MAX_CHARS)));
+  if (goalText) {
+    parts.push(section("Goal", clipText(goalText, GOAL_MAX_CHARS)));
   }
   if (planBody.length > 0) {
     parts.push(section("Plan", clipText(planBody, PLAN_MAX_CHARS)));
@@ -149,14 +163,20 @@ export function canContinueThreadInNewDraft(thread: {
 /**
  * Opens a local draft on the source thread's project, branch and worktree, with the
  * handoff brief in the composer and the model selection copied over. Nothing is sent.
+ * Returns false, and changes nothing, when the project already has an unsent draft
+ * with content, because a new draft would replace it.
  */
 export async function continueThreadInNewDraft(input: {
   thread: ContinueThreadSource;
   handleNewThread: NewDraftHandler;
-}): Promise<void> {
+}): Promise<boolean> {
   const { thread } = input;
+  const projectRef = scopeProjectRef(thread.environmentId, thread.projectId);
+  if (hasUnsentDraftContentForProject(projectRef)) {
+    return false;
+  }
   const brief = buildThreadHandoffBrief(thread);
-  await input.handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId), {
+  await input.handleNewThread(projectRef, {
     branch: thread.branch,
     worktreePath: thread.worktreePath,
     envMode: thread.worktreePath ? "worktree" : "local",
@@ -172,4 +192,5 @@ export async function continueThreadInNewDraft(input: {
       });
     },
   });
+  return true;
 }

@@ -5152,7 +5152,17 @@ function ChatViewContent(props: ChatViewProps) {
     if (!visibleServerThread || !canContinueThreadInNewDraft(visibleServerThread)) {
       return;
     }
-    void continueThreadInNewDraft({ thread: visibleServerThread, handleNewThread });
+    void continueThreadInNewDraft({ thread: visibleServerThread, handleNewThread }).then(
+      (started) => {
+        if (!started) {
+          toastManager.add({
+            type: "warning",
+            title: "Unsent draft in this project",
+            description: "Send or clear it before continuing in a new thread.",
+          });
+        }
+      },
+    );
   }, [handleNewThread, visibleServerThread]);
   const onImplementPlanInNewThread = useCallback(async () => {
     if (

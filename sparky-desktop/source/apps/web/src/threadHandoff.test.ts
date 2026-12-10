@@ -64,6 +64,23 @@ describe("buildThreadHandoffBrief", () => {
     expect(brief).not.toContain("inbox ping");
   });
 
+  it("uses the title as the goal when the loaded window may be truncated", () => {
+    const messages = Array.from({ length: 100 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" : "assistant",
+      text: index === 0 ? "original request" : `follow-up ${index}`,
+    }));
+    const brief = buildThreadHandoffBrief({
+      title: "Original request",
+      messages,
+      proposedPlans: [],
+      checkpoints: [],
+    });
+
+    expect(brief).toContain("## Goal\n\nOriginal request");
+    expect(brief).not.toContain("original request\n");
+    expect(brief).not.toContain("follow-up 2");
+  });
+
   it("uses only the latest plan and drops its heading", () => {
     const brief = buildThreadHandoffBrief({
       title: "Plans",

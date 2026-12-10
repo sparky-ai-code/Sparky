@@ -61,6 +61,7 @@ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useEnvironments, usePrimaryEnvironment } from "../state/environments";
 import { useProjects, useThread, useThreadShells } from "../state/entities";
 import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
+import { toastManager } from "./ui/toast";
 import {
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
@@ -914,10 +915,17 @@ function OpenCommandPaletteDialog(props: {
       title: "Continue in new thread",
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await continueThreadInNewDraft({
+        const started = await continueThreadInNewDraft({
           thread: routeServerThread,
           handleNewThread,
         });
+        if (!started) {
+          toastManager.add({
+            type: "warning",
+            title: "Unsent draft in this project",
+            description: "Send or clear it before continuing in a new thread.",
+          });
+        }
       },
     });
   }

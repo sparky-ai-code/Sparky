@@ -3404,6 +3404,44 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
 
 export const useComposerDraftStore = composerDraftStore;
 
+/**
+ * True when a draft that has not been sent yet still points at this worktree,
+ * so removing the thread that owns the worktree would strand that draft.
+ */
+export function hasUnsentDraftForWorktree(worktreePath: string): boolean {
+  return Object.values(composerDraftStore.getState().draftThreadsByThreadKey).some(
+    (draft) => draft.promotedTo == null && draft.worktreePath === worktreePath,
+  );
+}
+
+/**
+ * True when the project already has an unsent draft with content. Opening a new
+ * draft in that project would replace it, so callers should refuse instead.
+ */
+export function hasUnsentDraftContentForProject(projectRef: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}): boolean {
+  const state = composerDraftStore.getState();
+  return Object.entries(state.draftThreadsByThreadKey).some(([draftKey, draft]) => {
+    if (
+      draft.promotedTo != null ||
+      draft.environmentId !== projectRef.environmentId ||
+      draft.projectId !== projectRef.projectId
+    ) {
+      return false;
+    }
+    const composer = state.draftsByThreadKey[draftKey];
+    return (
+      composer !== undefined &&
+      (composer.prompt.trim().length > 0 ||
+        composer.images.length > 0 ||
+        composer.terminalContexts.length > 0 ||
+        composer.elementContexts.length > 0)
+    );
+  });
+}
+
 export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): void {
   useComposerDraftStore.setState((state) => {
     const removedThreadKeys = new Set<string>();

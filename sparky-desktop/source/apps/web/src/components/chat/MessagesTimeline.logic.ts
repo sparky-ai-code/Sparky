@@ -543,6 +543,8 @@ function deriveContinuedWorkingEntryIds(
     );
   // Turn of the last reply, while that reply is complete and its turn is not running.
   let settledTurnId: TurnId | null = null;
+  // When that reply last changed, which is when it settled.
+  let settledAtMs = Number.NaN;
   // The first agent-status entry after a settled reply. Later ones in the same run reuse it.
   let candidate: {
     readonly entryId: string;
@@ -575,12 +577,19 @@ function deriveContinuedWorkingEntryIds(
       }
       settledTurnId =
         !entry.message.streaming && turnId !== null && turnId !== unsettledTurnId ? turnId : null;
+      // A reply that was still streaming when a status arrived completes later
+      // than that status, so the status is not after the reply has settled.
+      settledAtMs = Date.parse(entry.message.updatedAt);
       continue;
     }
 
     if (entry.kind !== "work") continue;
     if (isAgentStatusWorkEntry(entry.entry)) {
-      if (candidate === null && settledTurnId !== null) {
+      if (
+        candidate === null &&
+        settledTurnId !== null &&
+        Date.parse(entry.createdAt) >= settledAtMs
+      ) {
         candidate = {
           entryId: entry.id,
           turnId: settledTurnId,

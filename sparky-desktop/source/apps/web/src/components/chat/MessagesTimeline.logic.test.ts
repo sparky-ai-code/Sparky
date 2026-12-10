@@ -177,6 +177,24 @@ describe("continued-working divider", () => {
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
   });
 
+  it("never divides a status that arrived while its reply was still streaming", () => {
+    // The reply was created before the status and completed after it, so the
+    // status landed inside a running turn even though the reply now reads as settled.
+    const reply = message("assistant-0", "assistant", "turn-1");
+    const rows = derive(
+      [
+        message("user-1", "user", null),
+        { ...reply, message: { ...reply.message, updatedAt: "2026-01-01T00:00:10Z" } },
+        agentStatus("status-1"),
+      ],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:20Z" }],
+      },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
   it("does not divide a notification after which no new turn starts", () => {
     const rows = derive(
       [

@@ -15,7 +15,7 @@ import {
   BookOpenIcon,
 } from "lucide-react";
 
-import { resolveProjectIcon } from "./projectBadge";
+import { resolveProjectIcon } from "./projectIconHelpers";
 import { cn } from "~/lib/utils";
 
 export const PROJECT_GLYPH_COMPONENTS: Record<ProjectIconGlyphName, LucideIcon> = {

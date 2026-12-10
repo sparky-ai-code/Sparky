@@ -13,6 +13,7 @@ import { ArchiveIcon, ArchiveRestoreIcon, CopyIcon, PencilIcon, Trash2Icon } fro
 
 import {
   useClientSettings,
+  useLatestClientSettings,
   usePrimarySettings,
   useUpdateClientSettings,
   useUpdatePrimarySettings,
@@ -23,7 +24,7 @@ import { useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PROJECT_GLYPH_COMPONENTS, ProjectBadge } from "../ProjectBadge";
-import { PROJECT_ICON_GLYPH_LABELS, normalizeProjectLetters } from "../projectBadge";
+import { PROJECT_ICON_GLYPH_LABELS, normalizeProjectLetters } from "../projectIconHelpers";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -337,6 +338,7 @@ function ProjectRow(props: {
 function ProjectsSection() {
   const projects = useProjects();
   const projectIcons = useClientSettings(selectProjectIcons);
+  const getClientSettings = useLatestClientSettings();
   const updateClientSettings = useUpdateClientSettings();
   const renameProject = useAtomCommand(projectEnvironment.update, { reportFailure: false });
   const sortedProjects = useMemo(
@@ -344,8 +346,10 @@ function ProjectsSection() {
     [projects],
   );
 
+  // Read the latest icons, not the render-time `projectIcons`: an image upload for one
+  // project finishes after an await, and a stale record would drop another project's change.
   const setProjectIcon = (projectId: string, icon: ProjectIcon | undefined) => {
-    const next = { ...projectIcons };
+    const next = { ...getClientSettings().projectIcons };
     if (icon) next[projectId] = icon;
     else delete next[projectId];
     updateClientSettings({ projectIcons: next });

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { normalizeProjectLetters, projectInitial, resolveProjectIcon } from "./projectBadge.ts";
+import {
+  normalizeProjectLetters,
+  projectInitial,
+  resolveProjectIcon,
+} from "./projectIconHelpers.ts";
 
 describe("projectInitial", () => {
   it("uses the first character, uppercased", () => {
@@ -18,6 +22,13 @@ describe("normalizeProjectLetters", () => {
     expect(normalizeProjectLetters("  abc ")).toBe("AB");
     expect(normalizeProjectLetters("x")).toBe("X");
     expect(normalizeProjectLetters("   ")).toBe("");
+  });
+
+  it("applies the limit after uppercasing, so case expansion cannot exceed it", () => {
+    // "ﬃ" uppercases to "FFI"; the two-character limit must still hold.
+    expect(normalizeProjectLetters("ﬃ")).toBe("FF");
+    // "ß" uppercases to "SS".
+    expect(normalizeProjectLetters("aß")).toBe("AS");
   });
 });
 

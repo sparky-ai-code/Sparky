@@ -5627,6 +5627,7 @@ function ChatViewContent(props: ChatViewProps) {
             activeProjectId={activeProject?.id}
             activeProjectName={activeProject?.title}
             openInCwd={gitCwd}
+            projectRootPath={activeProject?.workspaceRoot ?? null}
             activeProjectScripts={activeProject?.scripts}
             preferredScriptId={
               activeProject ? (lastInvokedScriptByProjectId[activeProject.id] ?? null) : null

@@ -313,6 +313,14 @@ export function useUpdateClientSettings() {
   }, []);
 }
 
+/**
+ * Returns a getter for the latest client settings. Use it in updates that run after an
+ * await or a delayed callback: a value captured during render may already be stale.
+ */
+export function useLatestClientSettings(): () => ClientSettings {
+  return useCallback(() => getClientSettingsSnapshot(), []);
+}
+
 export function __resetClientSettingsPersistenceForTests(): void {
   clientSettingsHydrationGeneration += 1;
   clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;

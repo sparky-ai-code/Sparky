@@ -32,6 +32,8 @@ interface ChatHeaderProps {
   activeProjectId: string | undefined;
   activeProjectName: string | undefined;
   openInCwd: string | null;
+  /** The project root. "Copy project path" copies it, even in a worktree thread. */
+  projectRootPath: string | null;
   activeProjectScripts: ReadonlyArray<ProjectScript> | undefined;
   preferredScriptId: string | null;
   keybindings: ResolvedKeybindingsConfig;
@@ -70,6 +72,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeProjectId,
   activeProjectName,
   openInCwd,
+  projectRootPath,
   activeProjectScripts,
   preferredScriptId,
   keybindings,
@@ -170,9 +173,9 @@ export const ChatHeader = memo(function ChatHeader({
                 Edit project name and icon
               </MenuItem>
               <MenuItem
-                disabled={!openInCwd}
+                disabled={!projectRootPath}
                 onClick={() => {
-                  if (openInCwd) void navigator.clipboard.writeText(openInCwd);
+                  if (projectRootPath) void navigator.clipboard.writeText(projectRootPath);
                 }}
               >
                 Copy project path

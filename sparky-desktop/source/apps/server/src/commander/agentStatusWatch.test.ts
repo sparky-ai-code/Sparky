@@ -80,7 +80,10 @@ function harness(snapshot: AgentSnapshot | null = { sessionStatus: "running", la
   return { watch, clock, reports };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+// Lets queued promise callbacks run, without a timer.
+const flush = async () => {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+};
 
 describe("watchSignalFromEvent", () => {
   it("treats a user-role message as a start", () => {

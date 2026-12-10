@@ -21,8 +21,10 @@ export function readGGUF(buffer) {
 
   if (u32() !== 0x46554747) throw new Error("not a GGUF file");
   u32();
-  const tensorCount = u64(), keyCount = u64(), meta = {}, list = [], keysStart = at;
-  const keys = {};
+  // Names come from the file, so the maps have no prototype: a name such as "__proto__"
+  // is then stored as an ordinary entry instead of reaching Object.prototype.
+  const tensorCount = u64(), keyCount = u64(), meta = Object.create(null), list = [], keysStart = at;
+  const keys = Object.create(null);
   for (let i = 0; i < keyCount; i++) {
     const from = at, key = string();
     meta[key] = value(u32());
@@ -33,11 +35,11 @@ export function readGGUF(buffer) {
     list.push({ name, shape, type: u32(), offset: u64() });
   }
   const align = meta["general.alignment"] || 32, start = Math.ceil(at / align) * align;
-  const tensors = {};
+  const tensors = Object.create(null);
   for (const { name, shape, type, offset } of list) {
     tensors[name] = { shape, type, data: unpack(buffer, start + offset, type, shape.reduce((a, b) => a * b, 1)) };
   }
-  const files = {}, names = meta["audiocpp.embedded_files.names"] || [], offsets = meta["audiocpp.embedded_files.offsets"];
+  const files = Object.create(null), names = meta["audiocpp.embedded_files.names"] || [], offsets = meta["audiocpp.embedded_files.offsets"];
   names.forEach((name, i) => { files[name] = meta["audiocpp.embedded_files.data"].subarray(offsets[i], offsets[i + 1]); });
   return { meta, tensors, files, keys };
 }

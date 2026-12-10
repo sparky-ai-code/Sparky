@@ -62,6 +62,11 @@ async function speak(text: string): Promise<ArrayBuffer> {
 }
 
 scope.addEventListener("message", (event) => {
+  // A dedicated worker only hears from the page that created it, where origin is empty.
+  // Reject any message that carries a different origin.
+  if (event.origin && event.origin !== self.location.origin) {
+    return;
+  }
   const request = event.data;
   if (request.type === "load") {
     engine = loadEngine(request.model);

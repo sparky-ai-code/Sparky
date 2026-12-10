@@ -518,6 +518,7 @@ function isAgentStatusWorkEntry(entry: WorkLogEntry): boolean {
 function deriveContinuedWorkingEntryIds(
   timelineEntries: ReadonlyArray<TimelineEntry>,
   unsettledTurnId: TurnId | null,
+  latestTurnId: TurnId | null,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   // Turn of the last reply, while that reply is complete and its turn is not running.
@@ -560,6 +561,11 @@ function deriveContinuedWorkingEntryIds(
       ids.add(candidate.entryId);
       candidate = null;
     }
+  }
+  // A resumed turn can be hidden (Commander-internal), so no visible entry shows
+  // it. The thread's newest turn still records that a different turn started.
+  if (candidate !== null && latestTurnId !== null && latestTurnId !== candidate.turnId) {
+    ids.add(candidate.entryId);
   }
   return ids;
 }
@@ -677,7 +683,11 @@ export function deriveMessagesTimelineRows(input: {
   const effectiveUnsettledTurnId = completedAssistantTail ? null : unsettledTurnId;
   const continuedWorkingEntryIds =
     input.commanderName != null
-      ? deriveContinuedWorkingEntryIds(input.timelineEntries, effectiveUnsettledTurnId)
+      ? deriveContinuedWorkingEntryIds(
+          input.timelineEntries,
+          effectiveUnsettledTurnId,
+          input.latestTurn?.turnId ?? null,
+        )
       : null;
   const hasVisibleStreamingAssistant =
     effectiveUnsettledTurnId !== null &&

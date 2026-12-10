@@ -1631,11 +1631,14 @@ function ContinuedWorkingTimelineRow({
       className={cn("flex h-9 items-center gap-3 px-1", CONTINUED_WORKING_DIVIDER_TONE_CLASS)}
     >
       <span className={cn(rule, "origin-right")} />
+      {/* The name truncates on its own so the "continued working" suffix always stays visible. */}
       <span
-        className="shrink-0 whitespace-nowrap text-[15px] leading-none motion-safe:animate-continued-working-label"
+        className="flex min-w-0 max-w-[70%] items-baseline whitespace-nowrap text-[15px] leading-none motion-safe:animate-continued-working-label"
         style={{ fontFamily: CONTINUED_WORKING_HANDWRITING_FONT }}
+        aria-hidden="true"
       >
-        {label}
+        <span className="min-w-0 truncate">{row.commanderName}</span>
+        <span className="shrink-0">&nbsp;continued working</span>
       </span>
       <span className={cn(rule, "origin-left")} />
     </div>

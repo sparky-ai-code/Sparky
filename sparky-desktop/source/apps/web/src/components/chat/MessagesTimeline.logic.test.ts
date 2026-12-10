@@ -111,6 +111,28 @@ describe("continued-working divider", () => {
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
   });
 
+  it("still divides when the resumed turn is hidden from the visible timeline", () => {
+    // Hidden Commander turns are filtered out before derivation, so only the
+    // thread's newest turn shows that a turn started after the notification.
+    const rows = derive(
+      [
+        message("user-1", "user", null),
+        message("assistant-1", "assistant", "turn-1"),
+        agentStatus("status-1"),
+      ],
+      {
+        commanderName: "Atlas",
+        latestTurn: {
+          turnId: "turn-2" as never,
+          state: "running" as never,
+          startedAt: "2026-01-01T00:00:06Z",
+          completedAt: null,
+        },
+      },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(true);
+  });
+
   it("does not divide a notification after which no new turn starts", () => {
     const rows = derive(
       [

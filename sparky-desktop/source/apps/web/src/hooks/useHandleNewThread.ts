@@ -7,11 +7,13 @@ import {
   DEFAULT_RUNTIME_MODE,
   DEFAULT_SERVER_SETTINGS,
   type ScopedProjectRef,
+  type ThreadId,
 } from "@sparky/contracts";
 import { useParams, useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import {
   markPromotedDraftThreadByRef,
+  type DraftId,
   type DraftThreadEnvMode,
   type DraftThreadState,
   useComposerDraftStore,
@@ -53,6 +55,7 @@ export function useNewThreadHandler() {
         replace?: boolean;
         forceNew?: boolean;
         initialPrompt?: string;
+        onDraftCreated?: (draft: { draftId: DraftId; threadId: ThreadId }) => void;
       },
     ): Promise<void> => {
       const {
@@ -191,6 +194,7 @@ export function useNewThreadHandler() {
         if (options?.initialPrompt !== undefined) {
           setPrompt(draftId, options.initialPrompt);
         }
+        options?.onDraftCreated?.({ draftId, threadId });
 
         await router.navigate({
           to: "/draft/$draftId",

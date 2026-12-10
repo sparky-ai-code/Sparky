@@ -21,10 +21,12 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type ModelSelection,
   type OrchestrationCommand,
+  type ThreadId,
 } from "@sparky/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -178,6 +180,20 @@ export const commanderAutomationProgram = Effect.gen(function* () {
         lookupCommander(commanderId),
       );
       return { projectId, runtimeMode, modelSelection };
+    },
+    isActiveCommander: async (commanderId) => {
+      const record = await commanderStore.get(commanderId);
+      return record?.active ?? false;
+    },
+    readAgent: async (threadId) => {
+      // Background threads are hidden, and the snapshot's thread list leaves hidden threads out.
+      // Read the shell by id, which includes them.
+      const shell = await Effect.runPromise(snapshots.getThreadShellById(threadId as ThreadId));
+      if (Option.isNone(shell)) return null;
+      return {
+        sessionStatus: shell.value.session?.status ?? null,
+        lastError: shell.value.session?.lastError ?? null,
+      };
     },
     newId: () => NodeCrypto.randomUUID(),
     now: () => new Date().toISOString(),

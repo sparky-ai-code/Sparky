@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - The agent status watch takes its timers from this composition root.
 /**
  * Composition root for Commander automation: triggers, the inbox turn path,
  * the output judge, activity logging, and chat escalations, wired together.
@@ -29,6 +30,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { makeBackgroundRunner } from "./backgroundRunner.ts";
+import { createAgentStatusWatch, type AgentSnapshot } from "./agentStatusWatch.ts";
 import { makeCommanderChat } from "./commanderChat.ts";
 import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
 import { makeCommanderReplyCapture } from "./commanderReplyCapture.ts";
@@ -82,6 +84,10 @@ export interface CommanderAutomationInput {
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
   }>;
+  /** Reads a background agent's session now. Null when the thread is gone. */
+  readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
+  /** Whether the Commander is still commanded. False once it is un-commanded or deleted. */
+  readonly isActiveCommander: (commanderId: string) => Promise<boolean>;
   readonly newId: () => string;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
@@ -168,6 +174,25 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
     now: input.now,
   });
 
+  // Watches each background agent a Commander starts or messages, and reports finished,
+  // blocked and failed agents to that Commander's chat without being asked.
+  const statusWatch = createAgentStatusWatch({
+    // Ownership is kept after un-command, so a trigger that was still judging can send a late
+    // follow-up. Only a currently commanded owner is watched, and re-commanding restores that.
+    ownerOf: async (threadId) => {
+      const owner = await input.triggers.backgroundOwner(threadId);
+      if (owner === null) return null;
+      return (await input.isActiveCommander(owner)) ? owner : null;
+    },
+    readAgent: input.readAgent,
+    report: (report) => chat.showAgentOutcome(report),
+    timers: {
+      set: (callback, delayMs) => setTimeout(callback, delayMs),
+      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    },
+    onError: () => undefined,
+  });
+
   return {
     handleOrchestrationEvent: async (event) => {
       // Reply capture and inbox go first, so a finished Commander turn releases the next queued message before triggers react.
@@ -177,6 +202,16 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       }
       inbox.handleOrchestrationEvent(event);
       await engine.handleOrchestrationEvent(event);
+      // A failed status report must not stop the rest of the event's handling.
+      await statusWatch.handleOrchestrationEvent(event).catch(() => undefined);
+    },
+    hooks: {
+      ...engine.hooks,
+      // Un-commanding ends the Commander's status watches and drops their pending reads and posts.
+      stopAutomation: async (commanderId) => {
+        statusWatch.cancelOwner(commanderId);
+        await engine.hooks.stopAutomation(commanderId);
+      },
     },
     askCommander: async (commanderId, text) => {
       const messageId = input.newId();
@@ -194,7 +229,6 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       }
       return reply;
     },
-    hooks: engine.hooks,
   };
 }
 

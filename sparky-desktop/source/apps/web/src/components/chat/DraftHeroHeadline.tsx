@@ -1,12 +1,16 @@
 import { EnvironmentId, UNSCOPED_CHAT_PROJECT_ID, type ScopedProjectRef } from "@sparky/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@sparky/client-runtime/environment";
 import { FolderMinusIcon, FolderPlusIcon } from "../Hugeicons";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { useOpenAddProjectCommandPalette } from "~/commandPaletteContext";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useProjects, useThreadShells } from "~/state/entities";
 import { sortScopedProjectsForSidebar } from "../Sidebar.logic";
+import {
+  DRAFT_HERO_PROJECT_TOKEN,
+  pickDraftHeroPhrase,
+} from "./draftHeroPhrases";
 import {
   Menu,
   MenuItem,
@@ -30,6 +34,8 @@ export function DraftHeroHeadline({
   const threads = useThreadShells();
   const handleNewThread = useNewThreadHandler();
   const openAddProject = useOpenAddProjectCommandPalette();
+  const [headlinePhrase] = useState(pickDraftHeroPhrase);
+  const [headlineBefore = "", headlineAfter = ""] = headlinePhrase.split(DRAFT_HERO_PROJECT_TOKEN);
 
   const orderedProjects = useMemo(
     () => sortScopedProjectsForSidebar(projects, threads, "updated_at"),
@@ -117,7 +123,11 @@ export function DraftHeroHeadline({
   return (
     <h1 className="mx-auto w-full max-w-5xl text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
       {hasResolvedProject ? (
-        <>What should we build in {projectSelector}?</>
+        <>
+          {headlineBefore}
+          {projectSelector}
+          {headlineAfter}
+        </>
       ) : canChooseProject ? (
         <>{projectSelector} to start</>
       ) : (

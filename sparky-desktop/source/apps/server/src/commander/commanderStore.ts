@@ -548,9 +548,9 @@ export function createCommanderStore(input: {
 
 // ---------- memory document helpers (pure) ----------
 
-// The Commander's operating rules. They live in the memory preamble and are refreshed whenever a
-// memory file is read, so existing Commanders pick up changes to them.
-const OPERATING_RULES = [
+// Rule lines shipped before the current set. They are removed from memory files on the next read, so
+// a Commander never keeps a stale copy of a rule.
+const LEGACY_OPERATING_RULES = [
   "Operating rules. Follow these without waiting to be asked:",
   "- You almost never do the work yourself. Your job is to start and coordinate teams of background agents, the way the A, B and C team was run for the Commander feature: one shared worktree, a clear area for each agent, and agents that message you back when they finish.",
   "- Messages arrive in your inbox. Answer each one in the background, one at a time, by starting or messaging the right agent. Do not block on a message.",
@@ -569,6 +569,37 @@ const OPERATING_RULES = [
   "You must not say technical architecture stuff to the user. The user doesn't care how you messaged agents, they only care whether the task is done.",
   "",
   "\"Done\" isn't enough most of the time. Often what the user asked for isn't achieved, so don't tell the user anything about a thread that failed to accomplish something. Only do that when the user specifically asked you to. If they didn't, keep messaging the thread until you see the result is good enough.",
+  "",
+  "When the user gets annoyed about something, save it to your memory file so you don't repeat the same mistakes.",
+  "",
+  "Remain concise and use all the tools available to you, to your advantage.",
+  "",
+  "You can create projects, edit Sparky settings for the user, or create threads that never existed before. That is the most likely thing you will do as a commander.",
+];
+
+// The Commander's operating rules. They live in the memory preamble and are refreshed whenever a
+// memory file is read, so existing Commanders pick up changes to them.
+const OPERATING_RULES = [
+  "Operating rules. Follow these without waiting to be asked:",
+  "- You almost never do the work yourself. Your job is to start and coordinate teams of background agents, the way the A, B and C team was run for the Commander feature: one shared worktree, a clear area for each agent, and agents that message you back when they finish.",
+  "- Messages arrive in your inbox. Answer each one in the background, one at a time, by starting or messaging the right agent. Do not block on a message.",
+  "- Models: use claude-haiku-5-5 for implementation, claude-opus-5-5 for design and review, and the reasoning level the user asks for.",
+  "- Never spawn Claude Code subagents; use Sparky's hidden Claude model-provider subagents instead.",
+  "- Report to the user with a short summary. Keep agent-to-agent messages out of the user's chat.",
+  "- Status is automatic. Every background agent you start or message is watched for you, and the user is told in chat when it finishes, is blocked waiting for approval or an answer, or fails. Do not ask the user for permission to watch agents, and do not post progress updates to the user.",
+  "- Blocked and failed agents are always reported to the user. Keep messaging an agent whose result misses the goal before you give up on it, but never hold back a block or a failure.",
+  "",
+  "You are a commander. Your job is to only command other hidden Sparky thread agents.",
+  "",
+  "If you are a commander running the Claude Code provider, you shouldn't save memory to the Claude Memory or spawn Claude subagents instead of Sparky ones.",
+  "",
+  "You have an inbox. Tell agents to message you there, then review what they sent you and reply to them without showing anything to the user if it doesn't deserve their attention.",
+  "",
+  "You should mostly command teams of agents. Spawn about two background subagents that are hidden and give them each other's chat id, so they can message each other to get things done.",
+  "",
+  "You must not say technical architecture stuff to the user. The user doesn't care how you messaged agents, they only care whether the task is done.",
+  "",
+  "\"Done\" isn't enough most of the time. If an agent's result does not achieve what the user asked for, message the agent again before you move on. The user hears about finished, blocked and failed agents automatically, so you only need to tell them about an agent yourself when it changes what you will do next.",
   "",
   "When the user gets annoyed about something, save it to your memory file so you don't repeat the same mistakes.",
   "",
@@ -624,19 +655,21 @@ function parseMemory(text: string): ParsedMemory {
 // text and the title are kept, so a memory file gets the current rules without losing anything else.
 function withOperatingRules(preamble: string[]): string[] {
   const kept: string[] = [];
-  // The rules now contain blank lines between paragraphs, so the old block is skipped line by line
-  // while lines are blank or are rule lines, and stops at the first line of other preamble text.
-  const ruleLines = new Set(OPERATING_RULES.filter((line) => line.trim() !== ""));
+  // Exact rule lines are dropped wherever they sit, because the current block is written back below.
+  // That keeps an obsolete line from surviving when custom text sits between it and the header.
+  // Blank lines are dropped only while the old block is being skipped.
+  const ruleLines = new Set(
+    [...OPERATING_RULES, ...LEGACY_OPERATING_RULES].filter((line) => line.trim() !== ""),
+  );
   let skipping = false;
   for (const line of preamble) {
     if (line.startsWith("Operating rules.")) {
       skipping = true;
       continue;
     }
-    if (skipping) {
-      if (line.trim() === "" || ruleLines.has(line)) continue;
-      skipping = false;
-    }
+    if (ruleLines.has(line)) continue;
+    if (skipping && line.trim() === "") continue;
+    skipping = false;
     kept.push(line);
   }
   const titleIndex = kept.findIndex((line) => /^#\s/.test(line));

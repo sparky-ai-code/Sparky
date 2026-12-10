@@ -4,6 +4,13 @@ import * as RpcGroup from "effect/unstable/rpc/RpcGroup";
 
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
+  ThreadHeartbeatClearInput,
+  ThreadHeartbeatClearResult,
+  ThreadHeartbeatError,
+  ThreadHeartbeatListInput,
+  ThreadHeartbeatListResult,
+} from "./threadHeartbeat.ts";
+import {
   AuthAccessStreamError,
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
@@ -46,6 +53,11 @@ import {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
 } from "./review.ts";
+import {
+  ThreadSearchMessagesError,
+  ThreadSearchMessagesInput,
+  ThreadSearchMessagesResult,
+} from "./threadSearch.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import {
   ClientOrchestrationCommand,
@@ -217,6 +229,9 @@ export const WS_METHODS = {
   projectsWriteFile: "projects.writeFile",
   projectsListSkills: "projects.listSkills",
 
+  // Thread methods
+  threadsSearchMessages: "threads.searchMessages",
+
   // Shell methods
   shellOpenInEditor: "shell.openInEditor",
 
@@ -309,6 +324,8 @@ export const WS_METHODS = {
   commanderActivityList: "commander.activity.list",
   commanderRecommand: "commander.recommand",
   subscribeCommanderRecommand: "subscribeCommanderRecommand",
+  threadHeartbeatList: "threadHeartbeats.list",
+  threadHeartbeatClear: "threadHeartbeats.clear",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -588,6 +605,20 @@ export const WsSubscribeCommanderRecommandRpc = Rpc.make(WS_METHODS.subscribeCom
   success: CommanderRecommandEvent,
   error: CommanderRpcError,
   stream: true,
+});
+
+const ThreadHeartbeatRpcError = Schema.Union([ThreadHeartbeatError, EnvironmentAuthorizationError]);
+
+export const WsThreadHeartbeatListRpc = Rpc.make(WS_METHODS.threadHeartbeatList, {
+  payload: ThreadHeartbeatListInput,
+  success: ThreadHeartbeatListResult,
+  error: ThreadHeartbeatRpcError,
+});
+
+export const WsThreadHeartbeatClearRpc = Rpc.make(WS_METHODS.threadHeartbeatClear, {
+  payload: ThreadHeartbeatClearInput,
+  success: ThreadHeartbeatClearResult,
+  error: ThreadHeartbeatRpcError,
 });
 
 export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -914,6 +945,12 @@ export const WsOrchestrationReplayEventsRpc = Rpc.make(ORCHESTRATION_WS_METHODS.
   error: Schema.Union([OrchestrationReplayEventsError, EnvironmentAuthorizationError]),
 });
 
+export const WsThreadsSearchMessagesRpc = Rpc.make(WS_METHODS.threadsSearchMessages, {
+  payload: ThreadSearchMessagesInput,
+  success: ThreadSearchMessagesResult,
+  error: Schema.Union([ThreadSearchMessagesError, EnvironmentAuthorizationError]),
+});
+
 export const WsOrchestrationGetArchivedShellSnapshotRpc = Rpc.make(
   ORCHESTRATION_WS_METHODS.getArchivedShellSnapshot,
   {
@@ -1017,6 +1054,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsCommanderActivityListRpc,
   WsCommanderRecommandRpc,
   WsSubscribeCommanderRecommandRpc,
+  WsThreadHeartbeatListRpc,
+  WsThreadHeartbeatClearRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,
@@ -1074,6 +1113,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationGetFullThreadDiffRpc,
   WsOrchestrationReplayEventsRpc,
   WsOrchestrationGetArchivedShellSnapshotRpc,
+  WsThreadsSearchMessagesRpc,
   WsOrchestrationSubscribeShellRpc,
   WsOrchestrationSubscribeThreadRpc,
 );

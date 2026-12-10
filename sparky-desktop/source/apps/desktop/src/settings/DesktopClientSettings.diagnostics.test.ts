@@ -53,8 +53,14 @@ const readWithLogs = (fileSystemLayer: Layer.Layer<FileSystem.FileSystem>) => {
   return Effect.gen(function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const settings = yield* DesktopClientSettings.DesktopClientSettings;
+    const outcome = yield* settings.get.pipe(
+      Effect.match({
+        onFailure: (error) => ({ _tag: "failure" as const, error }),
+        onSuccess: (value) => ({ _tag: "success" as const, value }),
+      }),
+    );
     return {
-      result: yield* settings.get,
+      outcome,
       settingsPath: environment.clientSettingsPath,
       records,
     };
@@ -73,7 +79,9 @@ describe("DesktopClientSettings diagnostics", () => {
     Effect.gen(function* () {
       const result = yield* readWithLogs(FileSystem.layerNoop({}));
 
-      assert.isTrue(Option.isNone(result.result));
+      assert.equal(result.outcome._tag, "success");
+      if (result.outcome._tag !== "success") return;
+      assert.isTrue(Option.isNone(result.outcome.value));
       assert.deepEqual(result.records, []);
     }),
   );
@@ -93,7 +101,10 @@ describe("DesktopClientSettings diagnostics", () => {
         }),
       );
 
-      assert.isTrue(Option.isNone(result.result));
+      assert.equal(result.outcome._tag, "failure");
+      if (result.outcome._tag !== "failure") return;
+      assert.instanceOf(result.outcome.error, DesktopClientSettings.DesktopClientSettingsReadError);
+      assert.equal(result.outcome.error.path, result.settingsPath);
       assert.equal(result.records.length, 1);
       assert.deepEqual(result.records[0]?.message, [
         "Could not read desktop client settings.",
@@ -111,7 +122,9 @@ describe("DesktopClientSettings diagnostics", () => {
         }),
       );
 
-      assert.isTrue(Option.isNone(result.result));
+      assert.equal(result.outcome._tag, "failure");
+      if (result.outcome._tag !== "failure") return;
+      assert.instanceOf(result.outcome.error, DesktopClientSettings.DesktopClientSettingsReadError);
       assert.equal(result.records.length, 1);
       const message = result.records[0]?.message;
       if (!Array.isArray(message)) {

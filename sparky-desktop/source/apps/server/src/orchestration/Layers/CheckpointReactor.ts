@@ -23,6 +23,10 @@ import { makeDrainableWorker } from "@sparky/shared/DrainableWorker";
 
 import { parseTurnDiffFilesFromUnifiedDiff } from "../../checkpointing/Diffs.ts";
 import {
+  claimCheckpointRevert,
+  releaseCheckpointRevert,
+} from "../checkpointRevertLedger.ts";
+import {
   checkpointRefForThreadTurn,
   resolveThreadWorkspaceCwd,
 } from "../../checkpointing/Utils.ts";
@@ -817,6 +821,16 @@ const make = Effect.gen(function* () {
     }
 
     if (event.type === "thread.checkpoint-revert-requested") {
+      const commandKey = event.commandId === null ? null : String(event.commandId);
+      // The caller may have refused this revert while it was still queued; a
+      // refused revert must not rewind the thread, so skip it.
+      if (commandKey !== null && !claimCheckpointRevert(commandKey)) {
+        yield* Effect.logInfo("skipping checkpoint revert abandoned by its caller", {
+          threadId: event.payload.threadId,
+          turnCount: event.payload.turnCount,
+        });
+        return;
+      }
       yield* handleRevertRequested(event).pipe(
         Effect.catch((error) =>
           Effect.flatMap(nowIso, (createdAt) =>
@@ -827,6 +841,13 @@ const make = Effect.gen(function* () {
               createdAt,
             }),
           ),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (commandKey !== null) {
+              releaseCheckpointRevert(commandKey);
+            }
+          }),
         ),
       );
       return;

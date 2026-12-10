@@ -283,14 +283,15 @@ export const pickFileOrFolder = DesktopIpc.makeIpcMethod({
     });
     if (Option.isNone(selectedPath)) return null;
     if (!useWsl) return selectedPath.value;
-    return yield* convertToTargetEnvironmentPath(selectedPath.value, wslDistro);
+    const targetPath = yield* convertToTargetEnvironmentPath(selectedPath.value, wslDistro);
+    return targetPath ?? selectedPath.value;
   }),
 });
 
 /**
  * Converts a local path into the form a WSL thread uses: a Linux path, not a
- * Windows path. Paths that are already Linux paths, or that cannot be
- * converted, come back unchanged.
+ * Windows path. Returns null when the path cannot be converted, so callers
+ * never pass a Windows path on to a WSL thread by mistake.
  */
 const convertToTargetEnvironmentPath = Effect.fn(
   "desktop.ipc.window.convertToTargetEnvironmentPath",
@@ -302,7 +303,7 @@ const convertToTargetEnvironmentPath = Effect.fn(
     extractDistroFromUncPath(localPath) ?? wslDistro,
     localPath,
   );
-  return Option.getOrElse(converted, () => localPath);
+  return Option.getOrNull(converted);
 });
 
 const ResolveEnvironmentPathOptionsSchema = Schema.Struct({
@@ -310,11 +311,11 @@ const ResolveEnvironmentPathOptionsSchema = Schema.Struct({
   targetEnvironmentId: Schema.optionalKey(Schema.String),
 });
 
-/** Converts a dropped folder's local path for the environment a thread targets. */
+/** Converts a dropped folder's local path for the environment a thread targets; null if it cannot be. */
 export const resolveEnvironmentPath = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.RESOLVE_ENVIRONMENT_PATH_CHANNEL,
   payload: ResolveEnvironmentPathOptionsSchema,
-  result: Schema.String,
+  result: Schema.NullOr(Schema.String),
   handler: Effect.fn("desktop.ipc.window.resolveEnvironmentPath")(function* (input) {
     const { wslDistroFromTarget, useWsl } = resolvePickerTarget(input);
     if (!useWsl) return input.path;

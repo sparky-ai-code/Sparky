@@ -4564,6 +4564,16 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const sendCtx = composerRef.current?.getSendContext();
     if (!sendCtx) return;
+    if (sendCtx.attachmentsPending) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: "Still preparing dropped folders.",
+          description: "Send again once they appear in the composer.",
+        }),
+      );
+      return;
+    }
     const {
       prompt: promptForSend,
       images: composerImages,
@@ -5237,6 +5247,16 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const sendCtx = composerRef.current?.getSendContext();
     if (!sendCtx) return;
+    if (sendCtx.attachmentsPending) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: "Still preparing dropped folders.",
+          description: "Queue the message again once they appear in the composer.",
+        }),
+      );
+      return;
+    }
     // A queued turn carries only images for now. Files and folders would be lost.
     if (sendCtx.images.some((attachment) => attachment.type !== "image")) {
       toastManager.add(

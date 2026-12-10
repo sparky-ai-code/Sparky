@@ -118,6 +118,13 @@ export type RetryUploadAttachment =
       readonly path: string;
     };
 
+/** Replaces the MIME type of a base64 data URL, keeping its payload. */
+function withDataUrlMimeType(dataUrl: string, mimeType: string): string {
+  const commaIndex = dataUrl.indexOf(",");
+  if (commaIndex === -1) return dataUrl;
+  return `data:${mimeType};base64,${dataUrl.slice(commaIndex + 1)}`;
+}
+
 /**
  * Re-reads every image and file of the failed message so it can be uploaded
  * again. Folders carry only a path, so they are re-sent as they are. Stored
@@ -137,13 +144,15 @@ export async function rebuildRetryAttachments(input: {
       try {
         const url = input.resolveUrl(attachment.id);
         if (url === undefined) return null;
-        const dataUrl = await input.readDataUrl(url);
+        const fetched = await input.readDataUrl(url);
         return {
           type: attachment.type,
           name: attachment.name,
           mimeType: attachment.mimeType,
           sizeBytes: attachment.sizeBytes,
-          dataUrl,
+          // Stored files are served as application/octet-stream, so the recorded type wins.
+          dataUrl:
+            attachment.type === "file" ? withDataUrlMimeType(fetched, attachment.mimeType) : fetched,
         };
       } catch {
         return null;

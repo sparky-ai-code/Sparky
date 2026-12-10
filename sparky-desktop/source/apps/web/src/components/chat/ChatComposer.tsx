@@ -489,6 +489,8 @@ export interface ChatComposerHandle {
     activeThreadId: string | null;
     prompt: string;
     images: ComposerAttachment[];
+    /** True while dropped folders are still being converted; they are not in `images` yet. */
+    attachmentsPending: boolean;
     terminalContexts: TerminalContextDraft[];
     elementContexts: ElementContextDraft[];
     previewAnnotations: PreviewAnnotationPayload[];
@@ -1838,6 +1840,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const composerFileInputRef = useRef<HTMLInputElement>(null);
+  // Dropped folders are converted asynchronously. Send waits on this count, so a
+  // message cannot be sent without the folders that were dropped before it.
+  const pendingFolderConversionsRef = useRef(0);
 
   /** Turns picked or pasted files into drafts; oversize files are skipped with an error. */
   const buildComposerFileAttachments = (files: File[]) => {
@@ -2022,7 +2027,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       commitDroppedItems({ paths: [], failedCount: 0 });
     } else {
       // A WSL thread needs folder paths in the distro's form, which only the desktop can compute.
-      void convertDroppedFolderPaths(folderPaths, environmentId, bridge).then(commitDroppedItems);
+      pendingFolderConversionsRef.current += 1;
+      void convertDroppedFolderPaths(folderPaths, environmentId, bridge).then((converted) => {
+        pendingFolderConversionsRef.current -= 1;
+        commitDroppedItems(converted);
+      });
     }
     focusComposer();
   };
@@ -2182,6 +2191,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         activeThreadId,
         prompt: promptRef.current,
         images: composerImagesRef.current,
+        attachmentsPending: pendingFolderConversionsRef.current > 0,
         terminalContexts: composerTerminalContextsRef.current,
         elementContexts: composerElementContextsRef.current,
         previewAnnotations: composerPreviewAnnotations,

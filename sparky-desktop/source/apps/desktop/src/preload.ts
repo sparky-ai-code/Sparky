@@ -118,8 +118,11 @@ type ExtendedDesktopBridge = DesktopBridge & {
   pickFileOrFolder: (options: PickFileOrFolderOptions) => Promise<string | null>;
   /** Absolute local path for a File dropped into the renderer (Electron webUtils). */
   getPathForFile: (file: File) => string;
-  /** Converts a local path into the form the target environment uses (WSL paths for WSL threads). */
-  resolveEnvironmentPath: (input: { path: string; targetEnvironmentId?: string }) => Promise<string>;
+  /** Converts a local path into the form the target environment uses; null if it cannot be converted. */
+  resolveEnvironmentPath: (input: {
+    path: string;
+    targetEnvironmentId?: string;
+  }) => Promise<string | null>;
   getGitHubCliStatus: () => Promise<GitHubCliStatus>;
   installGitHubCli: () => Promise<GitHubCliStatus>;
   startGitHubCliAuth: () => Promise<GitHubCliStatus>;

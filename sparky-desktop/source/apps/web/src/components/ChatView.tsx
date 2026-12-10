@@ -5486,7 +5486,9 @@ function ChatViewContent(props: ChatViewProps) {
       if (isUnscopedChatThread || !composerDraftTarget) {
         return;
       }
-      const message = activeThread?.messages.find((entry) => entry.id === messageId);
+      // Use the timeline copy: it carries the preview URLs resolved for
+      // attachments, which the raw thread messages do not have after a reload.
+      const message = timelineMessages.find((entry) => entry.id === messageId);
       if (!message) {
         return;
       }
@@ -5506,12 +5508,12 @@ function ChatViewContent(props: ChatViewProps) {
       });
     },
     [
-      activeThread,
       composerDraftTarget,
       composerRef,
       isUnscopedChatThread,
       onRevertUserMessage,
       setComposerDraftPrefill,
+      timelineMessages,
     ],
   );
 

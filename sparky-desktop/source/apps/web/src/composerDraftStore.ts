@@ -2596,6 +2596,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           });
         },
         prefillDraft: (threadRef, draft) => {
+          // The replacement prompt has no inline placeholders for the draft's
+          // current terminal contexts, so drop them. Otherwise the send path
+          // would still attach contexts the composer no longer shows.
+          get().setTerminalContexts(threadRef, []);
           get().setPrompt(threadRef, draft.prompt);
           get().addImages(threadRef, draft.images);
         },

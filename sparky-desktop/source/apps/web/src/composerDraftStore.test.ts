@@ -369,6 +369,16 @@ describe("composerDraftStore terminal contexts", () => {
     expect(draft?.terminalContexts.map((context) => context.id)).toEqual(["ctx-1"]);
   });
 
+  it("drops existing terminal contexts when prefilling an edited message", () => {
+    const store = useComposerDraftStore.getState();
+    store.addTerminalContext(threadRef, makeTerminalContext({ id: "ctx-1" }));
+    store.prefillDraft(threadRef, { prompt: "original prompt", images: [] });
+
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.prompt).toBe("original prompt");
+    expect(draft?.terminalContexts).toEqual([]);
+  });
+
   it("clears terminal contexts when clearing composer content", () => {
     useComposerDraftStore
       .getState()

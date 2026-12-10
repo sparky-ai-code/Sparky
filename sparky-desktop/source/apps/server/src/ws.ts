@@ -1,6 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -350,6 +351,45 @@ const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 // past this gap a single O(active-threads) snapshot is cheaper and bounded.
 // Matches the event store's default page size (DEFAULT_READ_FROM_SEQUENCE_LIMIT).
 const SHELL_RESUME_MAX_GAP = 1_000;
+
+// How long a checkpoint revert request waits for the checkpoint reactor to
+// report that the filesystem and conversation were actually rolled back.
+const CHECKPOINT_REVERT_OUTCOME_TIMEOUT = Duration.seconds(60);
+
+type CheckpointRevertOutcome =
+  | { readonly _tag: "reverted" }
+  | { readonly _tag: "failed"; readonly detail: string };
+
+/**
+ * Maps a domain event onto the outcome of a checkpoint revert for one thread
+ * and turn. The reactor reports success with `thread.reverted` and failure
+ * with a `checkpoint.revert.failed` activity.
+ */
+function matchCheckpointRevertOutcome(
+  event: OrchestrationEvent,
+  input: { readonly threadId: string; readonly turnCount: number },
+): Option.Option<CheckpointRevertOutcome> {
+  if (event.type === "thread.reverted") {
+    return event.payload.threadId === input.threadId && event.payload.turnCount === input.turnCount
+      ? Option.some({ _tag: "reverted" as const })
+      : Option.none();
+  }
+  if (
+    event.type === "thread.activity-appended" &&
+    event.payload.threadId === input.threadId &&
+    event.payload.activity.kind === "checkpoint.revert.failed"
+  ) {
+    const payload = event.payload.activity.payload;
+    if (typeof payload === "object" && payload !== null && "turnCount" in payload) {
+      if (payload.turnCount !== input.turnCount) {
+        return Option.none();
+      }
+      const detail = "detail" in payload && typeof payload.detail === "string" ? payload.detail : "";
+      return Option.some({ _tag: "failed" as const, detail });
+    }
+  }
+  return Option.none();
+}
 
 const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [ORCHESTRATION_WS_METHODS.dispatchCommand, AuthOrchestrationOperateScope],
@@ -1168,6 +1208,42 @@ const makeWsRpcLayer = (
           );
         });
 
+      // Starts listening for the reactor's outcome of a checkpoint revert. Call
+      // this before dispatching the command; the returned effect resolves once
+      // the revert is reported as completed, fails if it is reported as failed,
+      // and fails on timeout.
+      const watchCheckpointRevertOutcome = Effect.fn("watchCheckpointRevertOutcome")(
+        function* (input: { readonly threadId: string; readonly turnCount: number }) {
+          const outcome = yield* Deferred.make<CheckpointRevertOutcome>();
+          yield* orchestrationEngine.streamDomainEvents.pipe(
+            Stream.filterMap((event) => matchCheckpointRevertOutcome(event, input)),
+            Stream.take(1),
+            Stream.runForEach((match) => Deferred.succeed(outcome, match)),
+            Effect.timeoutOption(CHECKPOINT_REVERT_OUTCOME_TIMEOUT),
+            Effect.forkDetach({ startImmediately: true }),
+          );
+          return Effect.gen(function* () {
+            const match = yield* Deferred.await(outcome).pipe(
+              Effect.timeoutOption(CHECKPOINT_REVERT_OUTCOME_TIMEOUT),
+            );
+            if (Option.isNone(match)) {
+              return yield* Effect.fail(
+                new OrchestrationDispatchCommandError({
+                  message: "Timed out waiting for the checkpoint revert to finish.",
+                }),
+              );
+            }
+            if (match.value._tag === "failed") {
+              return yield* Effect.fail(
+                new OrchestrationDispatchCommandError({
+                  message: match.value.detail.trim() || "Checkpoint revert failed.",
+                }),
+              );
+            }
+          });
+        },
+      );
+
       const dispatchNormalizedCommand = (
         normalizedCommand: OrchestrationCommand,
       ): Effect.Effect<{ readonly sequence: number }, OrchestrationDispatchCommandError> => {
@@ -1234,6 +1310,15 @@ const makeWsRpcLayer = (
             ORCHESTRATION_WS_METHODS.dispatchCommand,
             Effect.gen(function* () {
               const normalizedCommand = yield* normalizeDispatchCommand(command);
+              // Attach the revert watcher before dispatching so the reactor's
+              // outcome event cannot be published ahead of the subscription.
+              const checkpointRevertWatch =
+                normalizedCommand.type === "thread.checkpoint.revert"
+                  ? yield* watchCheckpointRevertOutcome({
+                      threadId: normalizedCommand.threadId,
+                      turnCount: normalizedCommand.turnCount,
+                    })
+                  : null;
               const shouldStopSessionAfterArchive =
                 normalizedCommand.type === "thread.archive"
                   ? yield* projectionSnapshotQuery
@@ -1250,6 +1335,10 @@ const makeWsRpcLayer = (
                       )
                   : false;
               const result = yield* dispatchNormalizedCommand(normalizedCommand);
+              if (checkpointRevertWatch !== null) {
+                // Succeeds only once the reactor reports the revert completed.
+                yield* checkpointRevertWatch;
+              }
               if (normalizedCommand.type === "thread.archive") {
                 if (shouldStopSessionAfterArchive) {
                   yield* Effect.gen(function* () {

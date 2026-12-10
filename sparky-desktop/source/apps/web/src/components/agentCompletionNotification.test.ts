@@ -328,6 +328,17 @@ describe("buildAgentAttentionBody", () => {
     expect(body).toBe("Needs your approval to run pnpm test");
   });
 
+  it("keeps command text literal, including underscores and asterisks", () => {
+    const body = buildAgentAttentionBody("approval", [
+      activity("e1", "approval.requested", {
+        requestId: "r1",
+        requestKind: "command",
+        detail: "cat __init__.py *.md",
+      }),
+    ]);
+    expect(body).toBe("Needs your approval to run cat __init__.py *.md");
+  });
+
   it("uses the generic approval line when no activity is loaded", () => {
     expect(buildAgentAttentionBody("approval", [])).toBe(AGENT_ATTENTION_APPROVAL_FALLBACK);
   });

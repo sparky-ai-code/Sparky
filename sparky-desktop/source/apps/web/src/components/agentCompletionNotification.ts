@@ -299,8 +299,10 @@ export function buildAgentAttentionBody(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): string {
   if (kind === "approval") {
+    // The command is literal text, so it is not run through Markdown conversion:
+    // `cat __init__.py` must keep its underscores.
     const detail = derivePendingApprovals(activities).at(-1)?.detail;
-    const plain = detail ? markdownToPlainText(detail) : "";
+    const plain = detail ? detail.replace(/\s+/g, " ").trim() : "";
     const text =
       plain.length > 0 ? `Needs your approval to run ${plain}` : AGENT_ATTENTION_APPROVAL_FALLBACK;
     return truncateAtWordBoundary(text, AGENT_NOTIFICATION_MAX_CHARS);

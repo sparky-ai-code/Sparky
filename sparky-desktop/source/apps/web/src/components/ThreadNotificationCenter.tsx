@@ -4,13 +4,17 @@ import type { ScopedThreadRef, TurnId } from "@sparky/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 
+import { useClientSettings } from "../hooks/useSettings";
 import { renderNotificationBadgeDataUrl, isWindowsUserAgent } from "../notificationBadgeIcon";
-import { useThreadDetail, useThreadShells } from "../state/entities";
+import { readThreadDetail, useThreadDetail, useThreadShells } from "../state/entities";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import {
   AGENT_NOTIFICATION_FALLBACK_BODY,
+  type AttentionTrackingState,
+  advanceAttentionTracking,
   advanceTurnTracking,
+  buildAgentAttentionBody,
   buildAgentFailureNotificationBody,
   buildAgentNotificationBody,
   resolveAssistantMessageForTurn,
@@ -20,6 +24,7 @@ import {
 // Lives outside React so tracking survives the watcher unmounting when the
 // sidebar list changes. Without this, a finished turn could be announced twice.
 const turnTrackingByThreadKey = new Map<string, TurnTrackingState>();
+const attentionTrackingByThreadKey = new Map<string, AttentionTrackingState>();
 
 const NOTIFICATION_TITLE_MAX_CHARS = 120;
 const NO_TURNS: ReadonlyArray<TurnId> = [];
@@ -106,6 +111,7 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
   const awaitingTurnIds = useThreadNotificationStore(
     (state) => state.awaitingReplyTurnIdsByThreadKey[threadKey] ?? NO_TURNS,
   );
+  const notifyOnAgentAttention = useClientSettings((settings) => settings.notifyOnAgentAttention);
 
   useEffect(() => {
     // Hidden Commander background threads have no sidebar entry and no
@@ -140,6 +146,28 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
     // Completed turns need the reply text, which the thread detail provides.
     store.addAwaitingReply(threadKey, outcome.turnId);
   }, [shell, threadKey, threadRef]);
+
+  useEffect(() => {
+    // Same rule as turn tracking: hidden Commander threads never notify.
+    if (shell.hidden === true) return;
+    // State is recorded even when the setting is off, so turning it back on
+    // does not announce requests that were already waiting.
+    const previous = attentionTrackingByThreadKey.get(threadKey) ?? null;
+    const { state, attention } = advanceAttentionTracking(previous, shell);
+    attentionTrackingByThreadKey.set(threadKey, state);
+    if (attention === null || !notifyOnAgentAttention) return;
+
+    // The thread on screen in a focused window is already in front of the user.
+    const { viewedThreadKey } = useThreadNotificationStore.getState();
+    if (viewedThreadKey === threadKey && document.hasFocus()) return;
+
+    useThreadNotificationStore.getState().recordFinishedThread(threadKey);
+    showThreadNotification({
+      threadRef,
+      title: shell.title,
+      body: buildAgentAttentionBody(attention, readThreadDetail(threadRef)?.activities ?? []),
+    });
+  }, [notifyOnAgentAttention, shell, threadKey, threadRef]);
 
   return (
     <>

@@ -497,6 +497,9 @@ export function GeneralSettingsPanel() {
   );
   const sidebarLayout = useClientSettings((clientSettings) => clientSettings.sidebarLayout);
   const autoScrollThreads = useClientSettings((clientSettings) => clientSettings.autoScrollThreads);
+  const notifyOnAgentAttention = useClientSettings(
+    (clientSettings) => clientSettings.notifyOnAgentAttention,
+  );
   const updateClientSettings = useUpdateClientSettings();
   const observability = useAtomValue(primaryServerObservabilityAtom);
   const serverProviders = useAtomValue(primaryServerProvidersAtom);
@@ -610,6 +613,20 @@ export function GeneralSettingsPanel() {
                 updateClientSettings({ autoScrollThreads: Boolean(checked) })
               }
               aria-label="Auto-scroll threads"
+            />
+          }
+        />
+
+        <SettingsRow
+          title="Notify when an agent needs approval or input"
+          description="Show a desktop notification when a background thread stops and waits for your approval to run a tool or answer a question."
+          control={
+            <Switch
+              checked={notifyOnAgentAttention}
+              onCheckedChange={(checked) =>
+                updateClientSettings({ notifyOnAgentAttention: Boolean(checked) })
+              }
+              aria-label="Notify when an agent needs approval or input"
             />
           }
         />

@@ -12,6 +12,7 @@ import {
 import { memo, useMemo } from "react";
 
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+import { isFlash } from "../flash";
 import { useProject, useThread } from "../state/entities";
 import { useIsMobile } from "../hooks/useMediaQuery";
 import {
@@ -120,7 +121,7 @@ const MobileRunContextSelector = memo(function MobileRunContextSelector({
 
   if (isLocked) {
     return (
-      <span className="inline-flex h-7 min-w-0 max-w-[48%] flex-1 items-center justify-start gap-1 rounded-md border border-transparent px-[calc(--spacing(2)-1px)] text-sm font-medium text-muted-foreground/70 sm:h-6 md:hidden">
+      <span className="inline-flex h-7 min-w-0 max-w-[48%] flex-1 items-center justify-start gap-1 rounded-md border border-transparent px-[calc(--spacing(2)-1px)] text-sm font-medium text-muted-foreground sm:h-6 md:hidden">
         {triggerContent}
       </span>
     );
@@ -130,7 +131,7 @@ const MobileRunContextSelector = memo(function MobileRunContextSelector({
     <Menu>
       <MenuTrigger
         render={<Button variant="ghost" size="xs" />}
-        className="min-w-0 max-w-[48%] flex-1 justify-start text-muted-foreground/70 hover:text-foreground/80 md:hidden"
+        className="min-w-0 max-w-[48%] flex-1 justify-start text-muted-foreground hover:text-foreground md:hidden"
       >
         {triggerContent}
         <ChevronDownIcon className="size-3 shrink-0 opacity-50" />
@@ -147,7 +148,11 @@ const MobileRunContextSelector = memo(function MobileRunContextSelector({
                 {availableEnvironments.map((env) => {
                   const Icon = env.isPrimary ? MonitorIcon : CloudIcon;
                   return (
-                    <MenuRadioItem key={env.environmentId} disabled={envLocked} value={env.environmentId}>
+                    <MenuRadioItem
+                      key={env.environmentId}
+                      disabled={envLocked}
+                      value={env.environmentId}
+                    >
                       <span className="flex min-w-0 items-center gap-1.5">
                         <Icon className="size-3" />
                         <span className="min-w-0 truncate">{env.label}</span>
@@ -273,9 +278,7 @@ export const BranchToolbar = memo(function BranchToolbar({
                   envLocked={envLocked}
                   environmentId={environmentId}
                   availableEnvironments={availableEnvironments}
-                  {...(showEnvironmentPicker && onEnvironmentChange
-                    ? { onEnvironmentChange }
-                    : {})}
+                  {...(showEnvironmentPicker && onEnvironmentChange ? { onEnvironmentChange } : {})}
                 />
                 <Separator orientation="vertical" className="mx-0.5 h-3.5!" />
               </>
@@ -296,22 +299,16 @@ export const BranchToolbar = memo(function BranchToolbar({
           {...(draftId ? { draftId } : {})}
           envLocked={envLocked}
           {...(effectiveEnvModeOverride ? { effectiveEnvModeOverride } : {})}
-          {...(activeThreadBranchOverride !== undefined
-            ? { activeThreadBranchOverride }
-            : {})}
-          {...(onActiveThreadBranchOverrideChange
-            ? { onActiveThreadBranchOverrideChange }
-            : {})}
+          {...(activeThreadBranchOverride !== undefined ? { activeThreadBranchOverride } : {})}
+          {...(onActiveThreadBranchOverrideChange ? { onActiveThreadBranchOverrideChange } : {})}
           startFromOrigin={startFromOrigin}
           onStartFromOriginChange={onStartFromOriginChange}
-          {...(onCheckoutPullRequestRequest
-            ? { onCheckoutPullRequestRequest }
-            : {})}
+          {...(onCheckoutPullRequestRequest ? { onCheckoutPullRequestRequest } : {})}
           {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
         />
       </div>
 
-      <ComposerPluginDock {...(onPluginSelect ? { onPluginSelect } : {})} />
+      {isFlash ? null : <ComposerPluginDock {...(onPluginSelect ? { onPluginSelect } : {})} />}
     </div>
   );
 });

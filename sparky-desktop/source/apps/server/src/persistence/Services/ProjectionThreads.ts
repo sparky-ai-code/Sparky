@@ -25,6 +25,8 @@ import type { ProjectionRepositoryError } from "../Errors.ts";
 
 export const ProjectionThread = Schema.Struct({
   threadId: ThreadId,
+  /** Commander background thread. Stored as 0/1; absent means visible. */
+  hidden: Schema.optional(Schema.Boolean),
   projectId: ProjectId,
   title: Schema.String,
   modelSelection: ModelSelection,

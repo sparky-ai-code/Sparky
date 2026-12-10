@@ -12,6 +12,9 @@ pub struct CompletionOptions {
     pub max_tokens: Option<u32>,
     pub reasoning_effort: Option<String>,
     pub thinking_level: ThinkingLevel,
+    /// Enables provider-supported prompt caching hints. Providers without an
+    /// explicit cache API continue to use their native automatic caching.
+    pub prompt_cache: bool,
     pub tools: Vec<ToolParamSchema>,
 }
 
@@ -23,6 +26,7 @@ impl Default for CompletionOptions {
             max_tokens: Some(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
             reasoning_effort: None,
             thinking_level: ThinkingLevel::Off,
+            prompt_cache: true,
             tools: Vec::new(),
         }
     }

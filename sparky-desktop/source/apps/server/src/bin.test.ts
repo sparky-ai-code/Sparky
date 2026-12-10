@@ -91,6 +91,7 @@ const makeCliTestServerConfig = (baseDir: string) =>
       logWebSocketEvents: false,
       tailscaleServeEnabled: false,
       tailscaleServePort: 443,
+      flash: false,
     } satisfies ServerConfig.ServerConfig["Service"];
   });
 

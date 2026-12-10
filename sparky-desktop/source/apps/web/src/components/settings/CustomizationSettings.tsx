@@ -1,0 +1,302 @@
+import { useState } from "react";
+import type { UiDesign } from "@sparky/contracts";
+import { ArchiveIcon, ArchiveRestoreIcon, CopyIcon, PencilIcon, Trash2Icon } from "lucide-react";
+
+import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
+import { randomUUID } from "../../lib/utils";
+import { Button } from "../ui/button";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  designJsStatus,
+  designOfLiveContent,
+  partitionDesigns,
+  type DesignJsStatus,
+} from "./customizationLibrary";
+
+const JS_STATUS_LABEL: Record<DesignJsStatus, string> = {
+  none: "CSS only",
+  approved: "JavaScript on",
+  "needs-approval": "JavaScript waiting for approval",
+};
+
+const NAME_INPUT_CLASS =
+  "h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring";
+
+function formatUpdated(updatedAt: number): string {
+  if (!updatedAt) return "Saved before dates were recorded";
+  return `Updated ${new Date(updatedAt).toLocaleString()}`;
+}
+
+function SaveCurrentDesign(props: { readonly onSave: (name: string) => void }) {
+  const [name, setName] = useState("");
+  const trimmed = name.trim();
+  return (
+    <form
+      className="flex min-w-0 flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!trimmed) return;
+        props.onSave(trimmed);
+        setName("");
+      }}
+    >
+      <input
+        aria-label="Name for the current design"
+        placeholder="Name this design"
+        value={name}
+        onChange={(event) => setName(event.currentTarget.value)}
+        className={NAME_INPUT_CLASS}
+      />
+      <Button type="submit" size="sm" disabled={!trimmed} className="sm:shrink-0">
+        Save to library
+      </Button>
+    </form>
+  );
+}
+
+function DesignRow(props: {
+  readonly design: UiDesign;
+  readonly isCurrent: boolean;
+  readonly onUse: () => void;
+  readonly onArchive: () => void;
+  readonly onUnarchive: () => void;
+  readonly onDelete: () => void;
+  readonly onRename: (name: string) => void;
+  readonly onDuplicate: () => void;
+}) {
+  const { design, isCurrent } = props;
+  const status = designJsStatus(design);
+  const [renaming, setRenaming] = useState(false);
+  const [draftName, setDraftName] = useState(design.name);
+  const trimmedDraft = draftName.trim();
+
+  const startRename = () => {
+    setDraftName(design.name);
+    setRenaming(true);
+  };
+  const finishRename = () => {
+    if (trimmedDraft && trimmedDraft !== design.name) props.onRename(trimmedDraft);
+    setRenaming(false);
+  };
+
+  return (
+    <div className="min-w-0 space-y-2 border-t border-border px-4 py-3 first:border-t-0 sm:px-5">
+      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-1">
+          {renaming ? (
+            <form
+              className="flex min-w-0 flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                finishRename();
+              }}
+            >
+              <input
+                aria-label="Design name"
+                autoFocus
+                value={draftName}
+                onChange={(event) => setDraftName(event.currentTarget.value)}
+                className={`${NAME_INPUT_CLASS} min-w-40`}
+              />
+              <Button type="submit" size="sm" disabled={!trimmedDraft}>
+                Save name
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setRenaming(false)}>
+                Cancel
+              </Button>
+            </form>
+          ) : (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="min-w-0 break-words text-sm font-medium text-foreground">
+                {design.name}
+              </span>
+              {isCurrent ? (
+                <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-xs text-primary">
+                  In use
+                </span>
+              ) : null}
+            </div>
+          )}
+          <p className="break-words text-xs text-muted-foreground">
+            {JS_STATUS_LABEL[status]} · {formatUpdated(design.updatedAt)}
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-wrap gap-2 sm:shrink-0 sm:justify-end">
+          {isCurrent ? null : (
+            <Button variant="outline" size="sm" onClick={props.onUse}>
+              Use this design
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={startRename} disabled={renaming}>
+            <PencilIcon className="size-3.5" />
+            Rename
+          </Button>
+          <Button variant="outline" size="sm" onClick={props.onDuplicate}>
+            <CopyIcon className="size-3.5" />
+            Duplicate
+          </Button>
+          {design.archived ? (
+            <Button variant="outline" size="sm" onClick={props.onUnarchive}>
+              <ArchiveRestoreIcon className="size-3.5" />
+              Restore
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" onClick={props.onArchive}>
+              <ArchiveIcon className="size-3.5" />
+              Archive
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={props.onDelete}>
+            <Trash2Icon className="size-3.5" />
+            Delete
+          </Button>
+        </div>
+      </div>
+      <details className="min-w-0 text-xs">
+        <summary className="cursor-pointer text-muted-foreground">Show code</summary>
+        <pre className="mt-2 max-h-48 max-w-full overflow-auto rounded-md border border-border bg-muted/40 p-3 whitespace-pre-wrap break-words">
+          {design.css || "/* no CSS */"}
+          {design.js ? `\n\n// JavaScript\n${design.js}` : ""}
+        </pre>
+      </details>
+    </div>
+  );
+}
+
+export function CustomizationSettingsPanel() {
+  const ui = usePrimarySettings((settings) => settings.uiCustomization);
+  const updateSettings = useUpdatePrimarySettings();
+  const [showArchived, setShowArchived] = useState(false);
+
+  const { active, archived } = partitionDesigns(ui.designs);
+  const current = designOfLiveContent(ui);
+  const hasCustomUi = ui.css.length > 0 || ui.js.length > 0;
+  const hasPrevious = ui.previousCss !== ui.css || ui.previousJs !== ui.js;
+  const jsAwaitingApproval = ui.js.trim().length > 0 && !ui.jsApproved;
+  const canSaveCurrent = hasCustomUi && current === undefined;
+
+  const sendDesignAction = (
+    type: "activate" | "archive" | "unarchive" | "delete",
+    design: UiDesign,
+  ) => {
+    if (type === "delete") {
+      const warning =
+        current?.id === design.id
+          ? `Delete "${design.name}"? It is the design in use, so Sparky's look will reset.`
+          : `Delete "${design.name}" from your library?`;
+      if (!window.confirm(warning)) return;
+    }
+    void updateSettings({ uiCustomization: { designAction: { type, id: design.id } } });
+  };
+
+  const renameDesign = (design: UiDesign, name: string) => {
+    void updateSettings({ uiCustomization: { designRename: { id: design.id, name } } });
+  };
+
+  const duplicateDesign = (design: UiDesign) => {
+    void updateSettings({
+      uiCustomization: {
+        designDuplicate: { sourceId: design.id, id: randomUUID(), name: `${design.name} copy` },
+      },
+    });
+  };
+
+  const saveCurrentDesign = (name: string) => {
+    void updateSettings({ uiCustomization: { designCreate: { id: randomUUID(), name } } });
+  };
+
+  const renderDesignRow = (design: UiDesign) => (
+    <DesignRow
+      key={design.id}
+      design={design}
+      isCurrent={current?.id === design.id}
+      onUse={() => sendDesignAction("activate", design)}
+      onArchive={() => sendDesignAction("archive", design)}
+      onUnarchive={() => sendDesignAction("unarchive", design)}
+      onDelete={() => sendDesignAction("delete", design)}
+      onRename={(name) => renameDesign(design, name)}
+      onDuplicate={() => duplicateDesign(design)}
+    />
+  );
+
+  return (
+    <SettingsPageContainer>
+      <SettingsSection title="Current design" className="space-y-2">
+        <SettingsRow
+          title={current ? current.name : hasCustomUi ? "Unsaved customization" : "Default look"}
+          description={
+            hasCustomUi
+              ? `Revision ${ui.revision}. If a design hides Settings, press Ctrl+Alt+Shift+U to turn safe mode on or off.`
+              : "Sparky uses its default look. Ask Sparky in chat to design one; each design is saved below."
+          }
+          className="py-2.5"
+          control={
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!hasPrevious}
+                onClick={() => void updateSettings({ uiCustomization: { action: "undo" } })}
+              >
+                Undo last change
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!hasCustomUi}
+                onClick={() => void updateSettings({ uiCustomization: { action: "remove" } })}
+              >
+                Stop using custom design
+              </Button>
+            </div>
+          }
+        />
+        {jsAwaitingApproval ? (
+          <SettingsRow
+            title="The JavaScript in this design is waiting for your approval"
+            description="It does not run until you review it. It runs with the same access as Sparky itself, so only approve code you trust."
+            className="py-2.5"
+            control={
+              <Button
+                size="sm"
+                onClick={() =>
+                  void updateSettings({ uiCustomization: { approveRevision: ui.revision } })
+                }
+              >
+                Approve and run
+              </Button>
+            }
+          />
+        ) : null}
+      </SettingsSection>
+
+      <SettingsSection title="Library" className="space-y-2">
+        {canSaveCurrent ? <SaveCurrentDesign onSave={saveCurrentDesign} /> : null}
+        {active.length === 0 ? (
+          <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5">
+            No designs yet. Each change Sparky makes to its look is saved here, so you can switch
+            back to any of them.
+          </p>
+        ) : (
+          active.map(renderDesignRow)
+        )}
+      </SettingsSection>
+
+      {archived.length > 0 ? (
+        <SettingsSection title="Archived" className="space-y-2">
+          <SettingsRow
+            title={`${archived.length} archived ${archived.length === 1 ? "design" : "designs"}`}
+            description="Archived designs are hidden from the library until you restore them."
+            className="py-2.5"
+            control={
+              <Button variant="outline" size="sm" onClick={() => setShowArchived((open) => !open)}>
+                {showArchived ? "Hide archived" : "Show archived"}
+              </Button>
+            }
+          />
+          {showArchived ? archived.map(renderDesignRow) : null}
+        </SettingsSection>
+      ) : null}
+    </SettingsPageContainer>
+  );
+}

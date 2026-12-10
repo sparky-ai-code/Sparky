@@ -10,7 +10,9 @@ import {
   OrchestrationShellSnapshot,
   OrchestrationThread,
   OrchestrationThreadDetailSnapshot,
+  OrchestrationThreadMessagePage,
   ProjectScript,
+  THREAD_MESSAGE_WINDOW_THRESHOLD,
   TurnId,
   type OrchestrationCheckpointSummary,
   type OrchestrationLatestTurn,
@@ -62,6 +64,7 @@ import {
 const decodeReadModel = Schema.decodeUnknownEffect(OrchestrationReadModel);
 const decodeShellSnapshot = Schema.decodeUnknownEffect(OrchestrationShellSnapshot);
 const decodeThread = Schema.decodeUnknownEffect(OrchestrationThread);
+const decodeThreadMessagePage = Schema.decodeUnknownEffect(OrchestrationThreadMessagePage);
 const ProjectionProjectDbRowSchema = ProjectionProject.mapFields(
   Struct.assign({
     defaultModelSelection: Schema.NullOr(Schema.fromJsonString(ModelSelection)),
@@ -70,13 +73,35 @@ const ProjectionProjectDbRowSchema = ProjectionProject.mapFields(
 );
 const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
   Struct.assign({
+    hidden: Schema.Number,
     isStreaming: Schema.Number,
     attachments: Schema.NullOr(Schema.fromJsonString(Schema.Array(ChatAttachment))),
   }),
 );
 const ProjectionThreadProposedPlanDbRowSchema = ProjectionThreadProposedPlan;
+
+type ProjectionThreadMessageDbRow = typeof ProjectionThreadMessageDbRowSchema.Type;
+
+function mapThreadMessageRow(row: ProjectionThreadMessageDbRow): OrchestrationMessage {
+  const message = {
+    id: row.messageId,
+    role: row.role,
+    text: row.text,
+    turnId: row.turnId,
+    streaming: row.isStreaming === 1,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    ...(row.hidden === 1 ? { hidden: true } : {}),
+  };
+  if (row.attachments !== null) {
+    return Object.assign(message, { attachments: row.attachments });
+  }
+  return message;
+}
+
 const ProjectionThreadDbRowSchema = ProjectionThread.mapFields(
   Struct.assign({
+    hidden: Schema.optional(Schema.Number),
     modelSelection: Schema.fromJsonString(ModelSelection),
   }),
 );
@@ -338,8 +363,10 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           pending_approval_count AS "pendingApprovalCount",
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
-          deleted_at AS "deletedAt"
+          deleted_at AS "deletedAt",
+          hidden AS "hidden"
         FROM projection_threads
+        WHERE hidden = 0
         ORDER BY created_at ASC, thread_id ASC
       `,
   });
@@ -366,9 +393,11 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           pending_approval_count AS "pendingApprovalCount",
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
-          deleted_at AS "deletedAt"
+          deleted_at AS "deletedAt",
+          hidden AS "hidden"
         FROM projection_threads
         WHERE deleted_at IS NULL
+          AND hidden = 0
           AND archived_at IS NULL
         ORDER BY project_id ASC, created_at ASC, thread_id ASC
       `,
@@ -396,9 +425,11 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           pending_approval_count AS "pendingApprovalCount",
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
-          deleted_at AS "deletedAt"
+          deleted_at AS "deletedAt",
+          hidden AS "hidden"
         FROM projection_threads
         WHERE deleted_at IS NULL
+          AND hidden = 0
           AND archived_at IS NOT NULL
         ORDER BY project_id ASC, archived_at DESC, thread_id DESC
       `,
@@ -417,6 +448,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           text,
           attachments_json AS "attachments",
           is_streaming AS "isStreaming",
+          hidden AS "hidden",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
         FROM projection_thread_messages
@@ -712,6 +744,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         WHERE project_id = ${projectId}
           AND deleted_at IS NULL
           AND archived_at IS NULL
+          AND hidden = 0
         ORDER BY created_at ASC, thread_id ASC
         LIMIT 1
       `,
@@ -758,7 +791,8 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           pending_approval_count AS "pendingApprovalCount",
           pending_user_input_count AS "pendingUserInputCount",
           has_actionable_proposed_plan AS "hasActionableProposedPlan",
-          deleted_at AS "deletedAt"
+          deleted_at AS "deletedAt",
+          hidden AS "hidden"
         FROM projection_threads
         WHERE thread_id = ${threadId}
           AND deleted_at IS NULL
@@ -780,6 +814,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           text,
           attachments_json AS "attachments",
           is_streaming AS "isStreaming",
+          hidden AS "hidden",
           created_at AS "createdAt",
           updated_at AS "updatedAt"
         FROM projection_thread_messages
@@ -787,6 +822,95 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         ORDER BY created_at ASC, message_id ASC
       `,
   });
+
+  // Newest-first; callers reverse the result to get chronological order.
+  const listThreadMessageRowsNewestFirst = SqlSchema.findAll({
+    Request: Schema.Struct({ threadId: ThreadId, limit: Schema.Number }),
+    Result: ProjectionThreadMessageDbRowSchema,
+    execute: ({ threadId, limit }) =>
+      sql`
+        SELECT
+          message_id AS "messageId",
+          thread_id AS "threadId",
+          turn_id AS "turnId",
+          role,
+          text,
+          attachments_json AS "attachments",
+          is_streaming AS "isStreaming",
+          hidden AS "hidden",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+        FROM projection_thread_messages
+        WHERE thread_id = ${threadId}
+        ORDER BY created_at DESC, message_id DESC
+        LIMIT ${limit}
+      `,
+  });
+
+  // Messages strictly older than the cursor message, newest-first. A cursor
+  // that does not belong to this thread matches nothing, so the page is empty.
+  const listThreadMessagePageRows = SqlSchema.findAll({
+    Request: Schema.Struct({
+      threadId: ThreadId,
+      beforeMessageId: Schema.NullOr(MessageId),
+      limit: Schema.Number,
+    }),
+    Result: ProjectionThreadMessageDbRowSchema,
+    execute: ({ threadId, beforeMessageId, limit }) =>
+      sql`
+        SELECT
+          message_id AS "messageId",
+          thread_id AS "threadId",
+          turn_id AS "turnId",
+          role,
+          text,
+          attachments_json AS "attachments",
+          is_streaming AS "isStreaming",
+          hidden AS "hidden",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+        FROM projection_thread_messages
+        WHERE thread_id = ${threadId}
+          AND (
+            ${beforeMessageId} IS NULL
+            OR created_at < (
+              SELECT cursor.created_at FROM projection_thread_messages AS cursor
+              WHERE cursor.thread_id = ${threadId} AND cursor.message_id = ${beforeMessageId}
+            )
+            OR (
+              created_at = (
+                SELECT cursor.created_at FROM projection_thread_messages AS cursor
+                WHERE cursor.thread_id = ${threadId} AND cursor.message_id = ${beforeMessageId}
+              )
+              AND message_id < ${beforeMessageId}
+            )
+          )
+        ORDER BY created_at DESC, message_id DESC
+        LIMIT ${limit}
+      `,
+  });
+
+  // Threads at or under the threshold load in full. Longer threads load only
+  // the newest `messageLimit` messages.
+  const listThreadMessageRowsForDetail = (input: {
+    readonly threadId: ThreadId;
+    readonly messageLimit: number | undefined;
+  }) => {
+    const { threadId, messageLimit } = input;
+    if (messageLimit === undefined) {
+      return listThreadMessageRowsByThread({ threadId });
+    }
+    return listThreadMessageRowsNewestFirst({
+      threadId,
+      limit: Math.max(THREAD_MESSAGE_WINDOW_THRESHOLD, messageLimit) + 1,
+    }).pipe(
+      Effect.map((rows) =>
+        rows.length > THREAD_MESSAGE_WINDOW_THRESHOLD
+          ? rows.slice(0, messageLimit).reverse()
+          : rows.slice().reverse(),
+      ),
+    );
+  };
 
   const listThreadProposedPlanRowsByThread = SqlSchema.findAll({
     Request: ThreadIdLookupInput,
@@ -1892,10 +2016,14 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         hasPendingApprovals: threadRow.value.pendingApprovalCount > 0,
         hasPendingUserInput: threadRow.value.pendingUserInputCount > 0,
         hasActionableProposedPlan: threadRow.value.hasActionableProposedPlan > 0,
+        ...(threadRow.value.hidden === 1 ? { hidden: true } : {}),
       } satisfies OrchestrationThreadShell);
     });
 
-  const getThreadDetailById: ProjectionSnapshotQueryShape["getThreadDetailById"] = (threadId) =>
+  const getThreadDetailById: ProjectionSnapshotQueryShape["getThreadDetailById"] = (
+    threadId,
+    options,
+  ) =>
     Effect.gen(function* () {
       const [
         threadRow,
@@ -1914,7 +2042,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             ),
           ),
         ),
-        listThreadMessageRowsByThread({ threadId }).pipe(
+        listThreadMessageRowsForDetail({ threadId, messageLimit: options?.messageLimit }).pipe(
           Effect.mapError(
             toPersistenceSqlOrDecodeError(
               "ProjectionSnapshotQuery.getThreadDetailById:listMessages:query",
@@ -1982,21 +2110,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         updatedAt: threadRow.value.updatedAt,
         archivedAt: threadRow.value.archivedAt,
         deletedAt: null,
-        messages: messageRows.map((row) => {
-          const message = {
-            id: row.messageId,
-            role: row.role,
-            text: row.text,
-            turnId: row.turnId,
-            streaming: row.isStreaming === 1,
-            createdAt: row.createdAt,
-            updatedAt: row.updatedAt,
-          };
-          if (row.attachments !== null) {
-            return Object.assign(message, { attachments: row.attachments });
-          }
-          return message;
-        }),
+        messages: messageRows.map(mapThreadMessageRow),
         proposedPlans: proposedPlanRows.map(mapProposedPlanRow),
         activities: activityRows.map((row) => {
           const activity = {
@@ -2034,8 +2148,50 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
       );
     });
 
+  const getThreadMessagePage: ProjectionSnapshotQueryShape["getThreadMessagePage"] = (
+    threadId,
+    input,
+  ) =>
+    Effect.gen(function* () {
+      const threadRow = yield* getActiveThreadRowById({ threadId }).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "ProjectionSnapshotQuery.getThreadMessagePage:getThread:query",
+            "ProjectionSnapshotQuery.getThreadMessagePage:getThread:decodeRow",
+          ),
+        ),
+      );
+      if (Option.isNone(threadRow)) {
+        return Option.none<OrchestrationThreadMessagePage>();
+      }
+      // Fetch one extra row to learn whether older messages exist beyond this page.
+      const rows = yield* listThreadMessagePageRows({
+        threadId,
+        beforeMessageId: input.beforeMessageId ?? null,
+        limit: input.limit + 1,
+      }).pipe(
+        Effect.mapError(
+          toPersistenceSqlOrDecodeError(
+            "ProjectionSnapshotQuery.getThreadMessagePage:listMessages:query",
+            "ProjectionSnapshotQuery.getThreadMessagePage:listMessages:decodeRows",
+          ),
+        ),
+      );
+      return Option.some(
+        yield* decodeThreadMessagePage({
+          messages: rows.slice(0, input.limit).reverse().map(mapThreadMessageRow),
+          hasOlderMessages: rows.length > input.limit,
+        }).pipe(
+          Effect.mapError(
+            toPersistenceDecodeError("ProjectionSnapshotQuery.getThreadMessagePage:decodePage"),
+          ),
+        ),
+      );
+    });
+
   const getThreadDetailSnapshot: ProjectionSnapshotQueryShape["getThreadDetailSnapshot"] = (
     threadId,
+    options,
   ) =>
     // Read the thread detail and the snapshot sequence within a single
     // transaction so the sequence is consistent with the returned state; a
@@ -2045,7 +2201,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     sql
       .withTransaction(
         Effect.gen(function* () {
-          const thread = yield* getThreadDetailById(threadId);
+          const thread = yield* getThreadDetailById(threadId, options);
           if (Option.isNone(thread)) {
             return Option.none<OrchestrationThreadDetailSnapshot>();
           }
@@ -2078,6 +2234,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     getThreadShellById,
     getThreadDetailById,
     getThreadDetailSnapshot,
+    getThreadMessagePage,
   } satisfies ProjectionSnapshotQueryShape;
 });
 

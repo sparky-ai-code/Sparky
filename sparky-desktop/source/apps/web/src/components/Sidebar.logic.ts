@@ -108,7 +108,7 @@ export interface ThreadStatusPill {
     | "Working"
     | "Connecting"
     | "Error"
-    | "Completed"
+    | "Done"
     | "Pending Approval"
     | "Awaiting Input"
     | "Plan Ready";
@@ -144,7 +144,7 @@ const THREAD_STATUS_PRIORITY: Record<ThreadStatusPill["label"], number> = {
   Working: 3,
   Connecting: 3,
   "Plan Ready": 2,
-  Completed: 1,
+  Done: 1,
 };
 
 type ThreadStatusInput = Pick<
@@ -459,14 +459,14 @@ export function resolveThreadRowClassName(input: {
   if (input.isSelected && input.isActive) {
     return cn(
       baseClassName,
-      "!bg-white/[0.1] text-foreground font-medium hover:!bg-white/[0.14] hover:text-foreground dark:!bg-white/[0.1] dark:hover:!bg-white/[0.14]",
+      "!bg-black/[0.08] text-foreground font-medium hover:!bg-black/[0.11] hover:text-foreground dark:!bg-white/[0.1] dark:hover:!bg-white/[0.14]",
     );
   }
 
   if (input.isSelected) {
     return cn(
       baseClassName,
-      "!bg-white/[0.07] text-foreground hover:!bg-white/[0.11] hover:text-foreground dark:!bg-white/[0.07] dark:hover:!bg-white/[0.11]",
+      "!bg-black/[0.05] text-foreground hover:!bg-black/[0.08] hover:text-foreground dark:!bg-white/[0.07] dark:hover:!bg-white/[0.11]",
     );
   }
 
@@ -553,7 +553,7 @@ export function resolveThreadStatusPill(input: {
 
   if (hasUnseenCompletion(thread)) {
     return {
-      label: "Completed",
+      label: "Done",
       colorClass: "text-emerald-600 dark:text-emerald-300/90",
       dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
       pulse: false,

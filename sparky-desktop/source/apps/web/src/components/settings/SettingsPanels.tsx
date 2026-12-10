@@ -349,9 +349,7 @@ function AboutVersionSection() {
                 aria-label="Update track"
                 disabled={isChangingUpdateChannel}
               >
-                <SelectValue>
-                  {selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}
-                </SelectValue>
+                <SelectValue>{selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value="latest">
@@ -498,6 +496,7 @@ export function GeneralSettingsPanel() {
     (clientSettings) => clientSettings.sidebarThreadsGroupedByProject,
   );
   const sidebarLayout = useClientSettings((clientSettings) => clientSettings.sidebarLayout);
+  const autoScrollThreads = useClientSettings((clientSettings) => clientSettings.autoScrollThreads);
   const updateClientSettings = useUpdateClientSettings();
   const observability = useAtomValue(primaryServerObservabilityAtom);
   const serverProviders = useAtomValue(primaryServerProvidersAtom);
@@ -602,6 +601,20 @@ export function GeneralSettingsPanel() {
         />
 
         <SettingsRow
+          title="Auto-scroll threads"
+          description="Keep the conversation at the latest message as new content arrives."
+          control={
+            <Switch
+              checked={autoScrollThreads}
+              onCheckedChange={(checked) =>
+                updateClientSettings({ autoScrollThreads: Boolean(checked) })
+              }
+              aria-label="Auto-scroll threads"
+            />
+          }
+        />
+
+        <SettingsRow
           title="Sidebar layout"
           description="Full lists every action with labels at the top. Focused keeps New chat at the top and moves the other actions to icons beside Settings."
           control={
@@ -645,26 +658,6 @@ export function GeneralSettingsPanel() {
             }
           />
         ) : null}
-
-        <SettingsRow
-          title="Focus Mode"
-          description="Dim working and inactive threads so completed work stays easy to scan."
-          resetAction={
-            settings.focusMode !== DEFAULT_UNIFIED_SETTINGS.focusMode ? (
-              <SettingResetButton
-                label="focus mode"
-                onClick={() => updateSettings({ focusMode: DEFAULT_UNIFIED_SETTINGS.focusMode })}
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.focusMode}
-              onCheckedChange={(checked) => updateSettings({ focusMode: Boolean(checked) })}
-              aria-label="Focus Mode"
-            />
-          }
-        />
 
         <SettingsRow
           title="Time format"
@@ -789,7 +782,8 @@ export function GeneralSettingsPanel() {
           title="Prewarm Sparky process"
           description="Keep one idle Sparky process ready so new threads can start faster."
           resetAction={
-            settings.sparkyProcessPrewarming !== DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
+            settings.sparkyProcessPrewarming !==
+            DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
               <SettingResetButton
                 label="Sparky process prewarming"
                 onClick={() =>

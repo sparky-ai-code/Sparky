@@ -30,6 +30,7 @@ function makeTransport(options?: {
   readonly projectDefaultModelSelection?: { readonly instanceId: string; readonly model: string };
 }) {
   const dispatch = vi.fn(async (_environment: string, _command: ClientOrchestrationCommand) => ({ sequence: 1 }));
+  const enqueueAgentMessage = vi.fn(async (_environment: string, _input: unknown) => ({ inboxId: "queued", status: "queued" }));
   const shell = {
     projects: [{ id: "remote-project", title: "Another repo", workspaceRoot: "/remote/project", defaultModelSelection: options?.projectDefaultModelSelection ?? null }],
     threads: [{ id: "remote-thread", projectId: "remote-project", title: "Remote peer", runtimeMode: "approval-required", interactionMode: "default", modelSelection: source.modelSelection }],
@@ -72,8 +73,9 @@ function makeTransport(options?: {
     }),
     removeWorktree: async () => undefined,
     dispatch,
+    enqueueAgentMessage,
   };
-  return { transport, dispatch, shell, thread };
+  return { transport, dispatch, enqueueAgentMessage, shell, thread };
 }
 
 describe("cross-environment agent thread collaboration", () => {
@@ -139,32 +141,26 @@ describe("cross-environment agent thread collaboration", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it("steers a running agent with durable source environment attribution", async () => {
-    const { transport, dispatch } = makeTransport({ running: true });
+  it("queues a steer for a running remote agent in its hidden inbox with source attribution", async () => {
+    const { transport, dispatch, enqueueAgentMessage } = makeTransport({ running: true });
     const result = await runThreadCollaboration({
       operation: "steer",
       payload: { environmentId: "remote-env", threadId: "remote-thread", message: "Focus on tests" },
       source,
     }, transport);
-    expect(result).toMatchObject({ environmentId: "remote-env", delivery: "steer", status: "accepted" });
-    expect(dispatch).toHaveBeenCalledTimes(1);
-    const command = dispatch.mock.calls[0]?.[1];
-    expect(command).toMatchObject({
-      type: "thread.turn.start",
+    expect(result).toMatchObject({ environmentId: "remote-env", delivery: "inbox", status: "queued" });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(enqueueAgentMessage).toHaveBeenCalledTimes(1);
+    expect(enqueueAgentMessage.mock.calls[0]?.[1]).toMatchObject({
       threadId: "remote-thread",
-      runtimeMode: "approval-required",
+      sourceThreadId: "origin-thread",
+      sourceEnvironmentId: "source-env",
+      message: "Focus on tests",
     });
-    if (command?.type === "thread.turn.start") {
-      expect(command.message.text).toContain("origin-thread (environment source-env)");
-      expect(command.message.text).toContain(
-        'sparky_thread_message(threadId="origin-thread", environmentId="source-env")',
-      );
-      expect(command.message.text).toContain("Focus on tests");
-    }
   });
 
-  it("includes the sender's reply address in ordinary remote messages", async () => {
-    const { transport, dispatch } = makeTransport();
+  it("queues ordinary remote messages in the hidden inbox instead of a destination turn", async () => {
+    const { transport, dispatch, enqueueAgentMessage } = makeTransport();
     const result = await runThreadCollaboration({
       operation: "message",
       payload: { environmentId: "remote-env", threadId: "remote-thread", message: "Can you review?" },
@@ -173,14 +169,16 @@ describe("cross-environment agent thread collaboration", () => {
     expect(result).toMatchObject({
       fromThreadId: "origin-thread",
       fromEnvironmentId: "source-env",
-      status: "accepted",
+      delivery: "inbox",
+      status: "queued",
     });
-    const command = dispatch.mock.calls[0]?.[1];
-    if (command?.type !== "thread.turn.start") throw new Error("Expected a start command");
-    expect(command.message.text).toContain(
-      'sparky_thread_message(threadId="origin-thread", environmentId="source-env")',
-    );
-    expect(command.message.text.endsWith("\n\nCan you review?")).toBe(true);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(enqueueAgentMessage.mock.calls[0]?.[1]).toMatchObject({
+      threadId: "remote-thread",
+      sourceThreadId: "origin-thread",
+      sourceEnvironmentId: "source-env",
+      message: "Can you review?",
+    });
   });
 
   it("does not claim steering succeeds for an idle remote thread", async () => {

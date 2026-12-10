@@ -2,14 +2,12 @@ import * as Equal from "effect/Equal";
 import {
   formatDuration,
   workEntryIndicatesToolNeutralStatus,
-  workLogEntryIsToolLike,
   type TimelineEntry,
   type WorkLogEntry,
 } from "../../session-logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import { type MessageId, type OrchestrationLatestTurn, type TurnId } from "@sparky/contracts";
 
-export const MAX_VISIBLE_WORK_LOG_ENTRIES = 1;
 export const TIMELINE_MINIMAP_ITEM_SPACING = 8;
 export const TIMELINE_MINIMAP_MIN_ITEMS = 2;
 export const TIMELINE_MINIMAP_MAX_HEIGHT_CSS = "calc(100vh - 18rem)";
@@ -24,13 +22,20 @@ export interface AgentThreadAttribution {
 }
 
 export function parseAgentThreadAttribution(text: string): AgentThreadAttribution | null {
-  const match = /^\[Message from Sparky agent in thread (.+?) \(environment (.+?)\)\]\nReply to this agent with sparky_thread_message\(threadId=("(?:[^"\\]|\\.)*"), environmentId=("(?:[^"\\]|\\.)*")\)\. A reply in this conversation alone is not delivered to the sender\.\n\n([\s\S]*)$/.exec(text);
+  const match =
+    /^\[Message from Sparky agent in thread (.+?) \(environment (.+?)\)\]\nReply to this agent with sparky_thread_message\(threadId=("(?:[^"\\]|\\.)*"), environmentId=("(?:[^"\\]|\\.)*")\)\. A reply in this conversation alone is not delivered to the sender\.\n\n([\s\S]*)$/.exec(
+      text,
+    );
   if (!match) return null;
+  const [, , , threadLiteral, environmentLiteral, message] = match;
+  if (threadLiteral === undefined || environmentLiteral === undefined || message === undefined) {
+    return null;
+  }
   try {
-    const threadId = JSON.parse(match[3]) as unknown;
-    const environmentId = JSON.parse(match[4]) as unknown;
+    const threadId = JSON.parse(threadLiteral) as unknown;
+    const environmentId = JSON.parse(environmentLiteral) as unknown;
     if (typeof threadId !== "string" || typeof environmentId !== "string") return null;
-    return { threadId, environmentId, message: match[5] };
+    return { threadId, environmentId, message };
   } catch {
     return null;
   }
@@ -52,8 +57,21 @@ export function resolveTimelineIsAtEnd(state: TimelineEndState | undefined): boo
   return state?.isNearEnd ?? state?.isAtEnd;
 }
 
+/**
+ * The rail's track always keeps a fixed spacing per tick, so long threads grow
+ * the track instead of squashing the ticks together. The visible rail is capped
+ * at TIMELINE_MINIMAP_MAX_HEIGHT_CSS and scrolls the track inside it.
+ */
+export function resolveTimelineMinimapTrackHeightPx(itemCount: number): number {
+  return Math.max(1, (itemCount - 1) * TIMELINE_MINIMAP_ITEM_SPACING);
+}
+
+export function resolveTimelineMinimapTickOffsetPx(index: number): number {
+  return Math.max(0, index) * TIMELINE_MINIMAP_ITEM_SPACING;
+}
+
 export function resolveTimelineMinimapHeightStyle(itemCount: number): string {
-  const naturalHeight = Math.max(1, (itemCount - 1) * TIMELINE_MINIMAP_ITEM_SPACING);
+  const naturalHeight = resolveTimelineMinimapTrackHeightPx(itemCount);
   return `min(${naturalHeight}px, ${TIMELINE_MINIMAP_MAX_HEIGHT_CSS})`;
 }
 
@@ -162,29 +180,17 @@ export type TimelineLatestTurn = Pick<
 
 export type MessagesTimelineRow =
   | {
-      kind: "work";
-      id: string;
-      createdAt: string;
-      groupedEntries: WorkLogEntry[];
-    }
-  | {
-      kind: "work-live";
-      id: string;
-      createdAt: string;
-      entry: WorkLogEntry;
-      groupedEntries: WorkLogEntry[];
-      groupId: string;
-      expanded: boolean;
-    }
-  | {
-      kind: "work-toggle";
+      kind: "work-activity";
       id: string;
       createdAt: string;
       groupId: string;
-      hiddenCount: number;
-      expanded: boolean;
-      onlyToolEntries: boolean;
+      /** Every visible tool call in this run of work, oldest first. */
+      groupedEntries: WorkLogEntry[];
+      /** The tool call the agent is running right now, or null once the group settles. */
+      activeEntry: WorkLogEntry | null;
+      /** Plain summary shown once the group has settled. */
       summary: string | null;
+      expanded: boolean;
     }
   | {
       kind: "turn-fold";
@@ -240,7 +246,10 @@ export function computeMessageDurationStart(
 }
 
 export function normalizeCompactToolLabel(value: string): string {
-  return value.replace(/_/g, " ").replace(/\s+(?:complete|completed)\s*$/i, "").trim();
+  return value
+    .replace(/_/g, " ")
+    .replace(/\s+(?:complete|completed)\s*$/i, "")
+    .trim();
 }
 
 export function resolveAssistantMessageCopyState({
@@ -577,7 +586,10 @@ export function deriveMessagesTimelineRows(input: {
     input.latestTurn ?? null,
     input.runningTurnId ?? null,
   );
-  const completedAssistantTail = hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
+  // While the provider still reports a running turn, a finished assistant
+  // paragraph is only commentary before the next tool call, not the end of the turn.
+  const completedAssistantTail =
+    !input.runningTurnId && hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
   const effectiveUnsettledTurnId = completedAssistantTail ? null : unsettledTurnId;
   const hasVisibleStreamingAssistant =
     effectiveUnsettledTurnId !== null &&
@@ -647,92 +659,24 @@ export function deriveMessagesTimelineRows(input: {
           !workEntryIndicatesToolNeutralStatus(entry) || entry.toolLifecycleStatus === "inProgress",
       );
       if (visibleGroupedEntries.length > 0) {
-        const activeEntries = visibleGroupedEntries.filter(
-          (entry) =>
-            entry.toolLifecycleStatus === "inProgress" &&
-            effectiveUnsettledTurnId !== null &&
-            entry.turnId === effectiveUnsettledTurnId,
-        );
-        if (activeEntries.length > 0) {
-          const groupId = `work-group:${timelineEntry.id}`;
-          const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
-          const historicalEntries = visibleGroupedEntries.filter(
-            (entry) => !activeEntries.includes(entry),
-          );
-          const hiddenEntries = historicalEntries.slice(0, -MAX_VISIBLE_WORK_LOG_ENTRIES);
-          const latestHistoricalEntries = historicalEntries.slice(-MAX_VISIBLE_WORK_LOG_ENTRIES);
-          const renderedHistoricalEntries = expanded ? historicalEntries : latestHistoricalEntries;
-
-          for (const workEntry of renderedHistoricalEntries) {
-            nextRows.push({
-              kind: "work",
-              id: workEntry.id,
-              createdAt: workEntry.createdAt,
-              groupedEntries: [workEntry],
-            });
-          }
-
-          const latestActiveEntry = activeEntries.at(-1);
-          if (latestActiveEntry) {
-            nextRows.push({
-              kind: "work-live",
-              id: `work-live:${timelineEntry.id}`,
-              createdAt: latestActiveEntry.createdAt,
-              entry: latestActiveEntry,
-              groupedEntries: activeEntries,
-              groupId,
-              expanded,
-            });
-          }
-
-          if (hiddenEntries.length > 0) {
-            nextRows.push({
-              kind: "work-toggle",
-              id: `work-toggle:${timelineEntry.id}`,
-              createdAt: timelineEntry.createdAt,
-              groupId,
-              hiddenCount: hiddenEntries.length,
-              expanded,
-              onlyToolEntries: visibleGroupedEntries.every((entry) =>
-                workLogEntryIsToolLike(entry),
-              ),
-              summary: summarizeToolGroup(hiddenEntries),
-            });
-          }
-        } else if (visibleGroupedEntries.length <= MAX_VISIBLE_WORK_LOG_ENTRIES) {
-          nextRows.push({
-            kind: "work",
-            id: timelineEntry.id,
-            createdAt: timelineEntry.createdAt,
-            groupedEntries: visibleGroupedEntries,
-          });
-        } else {
-          const groupId = `work-group:${timelineEntry.id}`;
-          const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
-          const hiddenEntries = visibleGroupedEntries.slice(0, -MAX_VISIBLE_WORK_LOG_ENTRIES);
-          const visibleEntries = visibleGroupedEntries.slice(-MAX_VISIBLE_WORK_LOG_ENTRIES);
-          const renderedEntries = expanded ? [...hiddenEntries, ...visibleEntries] : visibleEntries;
-
-          for (const workEntry of renderedEntries) {
-            nextRows.push({
-              kind: "work",
-              id: workEntry.id,
-              createdAt: workEntry.createdAt,
-              groupedEntries: [workEntry],
-            });
-          }
-
-          nextRows.push({
-            kind: "work-toggle",
-            id: `work-toggle:${timelineEntry.id}`,
-            createdAt: timelineEntry.createdAt,
-            groupId,
-            hiddenCount: hiddenEntries.length,
-            expanded,
-            onlyToolEntries: visibleGroupedEntries.every((entry) => workLogEntryIsToolLike(entry)),
-            summary: summarizeToolGroup(hiddenEntries),
-          });
-        }
+        const activeEntry =
+          visibleGroupedEntries.findLast(
+            (entry) =>
+              entry.toolLifecycleStatus === "inProgress" &&
+              effectiveUnsettledTurnId !== null &&
+              entry.turnId === effectiveUnsettledTurnId,
+          ) ?? null;
+        const groupId = `work-group:${timelineEntry.id}`;
+        nextRows.push({
+          kind: "work-activity",
+          id: `work-activity:${timelineEntry.id}`,
+          createdAt: timelineEntry.createdAt,
+          groupId,
+          groupedEntries: visibleGroupedEntries,
+          activeEntry,
+          summary: summarizeToolGroup(visibleGroupedEntries),
+          expanded: input.expandedWorkGroupIds?.has(groupId) ?? false,
+        });
       }
       index = cursor - 1;
       continue;
@@ -841,29 +785,15 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "proposed-plan":
       return a.proposedPlan === (b as typeof a).proposedPlan;
 
-    case "work":
-      return Equal.equals(a.groupedEntries, (b as typeof a).groupedEntries);
-
-    case "work-live": {
-      const bw = b as typeof a;
-      return (
-        a.createdAt === bw.createdAt &&
-        Equal.equals(a.entry, bw.entry) &&
-        Equal.equals(a.groupedEntries, bw.groupedEntries) &&
-        a.groupId === bw.groupId &&
-        a.expanded === bw.expanded
-      );
-    }
-
-    case "work-toggle": {
+    case "work-activity": {
       const bw = b as typeof a;
       return (
         a.createdAt === bw.createdAt &&
         a.groupId === bw.groupId &&
-        a.hiddenCount === bw.hiddenCount &&
         a.expanded === bw.expanded &&
-        a.onlyToolEntries === bw.onlyToolEntries &&
-        a.summary === bw.summary
+        a.summary === bw.summary &&
+        Equal.equals(a.activeEntry, bw.activeEntry) &&
+        Equal.equals(a.groupedEntries, bw.groupedEntries)
       );
     }
 
@@ -881,4 +811,39 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
   }
+}
+
+/**
+ * The Claude Code adapter reports a tool call as a `dynamic_tool_call` whose
+ * only identifier is `title` (the Claude tool name, for example "Bash"); it
+ * sends no `toolName`. Sparky's own tools do carry `toolName`.
+ */
+export function resolveWorkEntryToolKey(entry: {
+  readonly toolName?: string | undefined;
+  readonly toolTitle?: string | undefined;
+  readonly itemType?: string | undefined;
+}): string | undefined {
+  if (entry.toolName) return entry.toolName;
+  return entry.itemType === "dynamic_tool_call" ? entry.toolTitle : undefined;
+}
+
+const CLAUDE_CODE_TOOL_HEADINGS: Readonly<Record<string, string>> = {
+  bash: "Run command",
+  read: "Read file",
+  edit: "Edit file",
+  multiedit: "Edit file",
+  write: "Write file",
+  grep: "Search files",
+  glob: "Find files",
+  task: "Run subagent",
+  agent: "Run subagent",
+  todowrite: "Update to-do list",
+  webfetch: "Fetch web page",
+  websearch: "Search the web",
+  notebookedit: "Edit notebook",
+};
+
+/** Readable label for a Claude Code tool name, or undefined for an unknown tool. */
+export function claudeCodeToolHeading(toolKey: string | undefined): string | undefined {
+  return toolKey ? CLAUDE_CODE_TOOL_HEADINGS[toolKey.trim().toLowerCase()] : undefined;
 }

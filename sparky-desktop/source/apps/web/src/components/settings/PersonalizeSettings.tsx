@@ -59,7 +59,7 @@ export function PersonalizeSettingsPanel() {
       <SettingsSection title="Personality">
         <SettingsRow
           title="Default tone"
-          description="Choose a default tone for T3 Code responses"
+          description="Choose a default tone for Sparky responses"
           control={
             <Select
               value={personality}
@@ -70,7 +70,7 @@ export function PersonalizeSettingsPanel() {
                 }
               }}
             >
-              <SelectTrigger className="w-full sm:w-52" aria-label="T3 Code personality">
+              <SelectTrigger className="w-full sm:w-52" aria-label="Sparky personality">
                 <SelectValue>
                   {PERSONALITIES.find((p) => p.id === personality)?.label ?? "For coding"}
                 </SelectValue>
@@ -125,7 +125,7 @@ export function PersonalizeSettingsPanel() {
       <SettingsSection title="Preferences">
         <SettingsRow
           title="Primary use"
-          description="Used to personalize onboarding and future T3 Code improvements."
+          description="Used to personalize onboarding and future Sparky improvements."
           control={
             <Select
               value={settings.onboardingUseCase}
@@ -133,7 +133,7 @@ export function PersonalizeSettingsPanel() {
                 if (value) updateSettings({ onboardingUseCase: value });
               }}
             >
-              <SelectTrigger className="w-full sm:w-64" aria-label="Primary T3 Code use">
+              <SelectTrigger className="w-full sm:w-64" aria-label="Primary Sparky use">
                 <SelectValue>{settings.onboardingUseCase || "Choose a use"}</SelectValue>
               </SelectTrigger>
               <SelectPopup>

@@ -1,8 +1,5 @@
 import { scopeProjectRef } from "@sparky/client-runtime/environment";
-import {
-  runAtomCommand,
-  squashAtomCommandFailure,
-} from "@sparky/client-runtime/state/runtime";
+import { runAtomCommand, squashAtomCommandFailure } from "@sparky/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@sparky/client-runtime/state/shell";
 import type { ContextMenuItem, LocalApi } from "@sparky/contracts";
 
@@ -186,9 +183,9 @@ async function showProjectRemovalDialog(project: EnvironmentProject): Promise<vo
       archiveButton.disabled = nextBusy;
       removeButton.disabled = nextBusy;
       cancelButton.disabled = nextBusy;
-      removeButton.querySelector("[data-project-removal-label]")?.replaceChildren(
-        document.createTextNode(nextBusy ? "Removing…" : "Remove from Sparky"),
-      );
+      removeButton
+        .querySelector("[data-project-removal-label]")
+        ?.replaceChildren(document.createTextNode(nextBusy ? "Removing…" : "Remove from Sparky"));
     };
 
     archiveButton = createProjectRemovalButton({

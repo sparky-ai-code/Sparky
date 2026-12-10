@@ -78,47 +78,65 @@ export function SidebarUpdatePill() {
     const bridge = window.desktopBridge;
     if (!bridge || !state || disabled || action === "none") return;
     if (action === "download") {
-      void bridge.downloadUpdate().then((result) => {
-        if (result.completed) {
-          toastManager.add(stackedThreadToast({
-            type: "success",
-            title: "Update downloaded",
-            description: "Restart the app from the update button to install it.",
-          }));
-        }
-        if (!shouldToastDesktopUpdateActionResult(result)) return;
-        const actionError = getDesktopUpdateActionError(result);
-        if (actionError) toastManager.add(stackedThreadToast({
-          type: "error",
-          title: "Could not download update",
-          description: actionError,
-        }));
-      }).catch(() => {
-        toastManager.add(stackedThreadToast({
-          type: "error",
-          title: "Could not start update download",
-          description: "Sparky couldn't start the update download. Try again in a moment.",
-        }));
-      });
+      void bridge
+        .downloadUpdate()
+        .then((result) => {
+          if (result.completed) {
+            toastManager.add(
+              stackedThreadToast({
+                type: "success",
+                title: "Update downloaded",
+                description: "Restart the app from the update button to install it.",
+              }),
+            );
+          }
+          if (!shouldToastDesktopUpdateActionResult(result)) return;
+          const actionError = getDesktopUpdateActionError(result);
+          if (actionError)
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: "Could not download update",
+                description: actionError,
+              }),
+            );
+        })
+        .catch(() => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not start update download",
+              description: "Sparky couldn't start the update download. Try again in a moment.",
+            }),
+          );
+        });
       return;
     }
     if (action === "install") {
       if (!window.confirm(getDesktopUpdateInstallConfirmationMessage(state))) return;
-      void bridge.installUpdate().then((result) => {
-        if (!shouldToastDesktopUpdateActionResult(result)) return;
-        const actionError = getDesktopUpdateActionError(result);
-        if (actionError) toastManager.add(stackedThreadToast({
-          type: "error",
-          title: "Could not install update",
-          description: actionError,
-        }));
-      }).catch(() => {
-        toastManager.add(stackedThreadToast({
-          type: "error",
-          title: "Could not install update",
-          description: "Sparky couldn't start the update install. Try again later.",
-        }));
-      });
+      void bridge
+        .installUpdate()
+        .then((result) => {
+          if (!shouldToastDesktopUpdateActionResult(result)) return;
+          const actionError = getDesktopUpdateActionError(result);
+          if (actionError)
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: "Could not install update",
+                description: actionError,
+              }),
+            );
+        })
+        .catch(() => {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not install update",
+              description: "Sparky couldn't start the update install. Try again later.",
+            }),
+          );
+        });
     }
   }, [action, disabled, state]);
 

@@ -28,6 +28,8 @@ export const ProjectionThreadMessage = Schema.Struct({
   role: OrchestrationMessageRole,
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
+  /** Commander-internal messages. Stored as 0/1; absent means visible. */
+  hidden: Schema.optional(Schema.Boolean),
   isStreaming: Schema.Boolean,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

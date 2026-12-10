@@ -4,15 +4,20 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { isElectron } from "../env";
+import { isFlash } from "../flash";
 import { getLocalStorageItem } from "../hooks/useLocalStorage";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
+import { ThreadNotificationCenter } from "./ThreadNotificationCenter";
 import ThreadSidebar from "./Sidebar";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+import { DocsSidebarEntry } from "./docs/DocsSidebarEntry";
 import { PluginsSidebarEntry } from "./plugins/PluginsSidebarEntry";
 import { PullRequestsSidebarEntry } from "./pullRequests/PullRequestsSidebarEntry";
+import { SpreadsheetSidebarEntry } from "./spreadsheet/SpreadsheetSidebarEntry";
+import { WhiteboardSidebarEntry } from "./whiteboard/WhiteboardSidebarEntry";
 import {
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
@@ -73,7 +78,7 @@ function SidebarControl() {
 
   return (
     <div
-      className="pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center"
+      className="pointer-events-none fixed start-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center"
       data-sidebar-control=""
     >
       <Tooltip>
@@ -156,6 +161,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
 
   return (
     <SidebarProvider className="h-dvh! min-h-0!" defaultOpen style={sidebarProviderStyle}>
+      {isElectron ? <ThreadNotificationCenter /> : null}
       <Sidebar
         side="left"
         collapsible="offcanvas"
@@ -171,8 +177,11 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         }}
       >
         <ThreadSidebar />
-        <PullRequestsSidebarEntry />
-        <PluginsSidebarEntry />
+        {isFlash ? null : <PullRequestsSidebarEntry />}
+        <WhiteboardSidebarEntry />
+        <SpreadsheetSidebarEntry />
+        <DocsSidebarEntry />
+        {isFlash ? null : <PluginsSidebarEntry />}
         <SidebarRail />
       </Sidebar>
       {children}

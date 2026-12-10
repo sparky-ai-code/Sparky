@@ -9,6 +9,7 @@ import {
   ThreadId,
   UNSCOPED_CHAT_PROJECT_ID,
   type ClientOrchestrationCommand,
+  type OrchestrationEnqueueAgentMessageInput,
   type OrchestrationShellSnapshot,
   type OrchestrationThread,
   type ProviderInteractionMode,
@@ -95,6 +96,11 @@ export interface ThreadCollaborationTransport {
   readonly createWorktree: (environmentId: EnvironmentId, input: VcsCreateWorktreeInput) => Promise<VcsCreateWorktreeResult>;
   readonly removeWorktree: (environmentId: EnvironmentId, cwd: string, path: string) => Promise<unknown>;
   readonly dispatch: (environmentId: EnvironmentId, command: ClientOrchestrationCommand) => Promise<unknown>;
+  // Agent messages are queued in the destination's hidden inbox, never dispatched as turns.
+  readonly enqueueAgentMessage: (
+    environmentId: EnvironmentId,
+    input: OrchestrationEnqueueAgentMessageInput,
+  ) => Promise<unknown>;
 }
 
 function ensureTarget(transport: ThreadCollaborationTransport, rawEnvironmentId: string): EnvironmentId {
@@ -437,19 +443,13 @@ export async function runThreadCollaboration(
     if (request.operation === "steer" && thread.latestTurn?.state !== "running") {
       throw new Error("Target thread is not running; use sparky_thread_message.");
     }
-    const messageId = MessageId.make(id());
-    await transport.dispatch(target, {
-      type: "thread.turn.start",
-      commandId: commandId(),
+    const messageId = id();
+    await transport.enqueueAgentMessage(target, {
       threadId: thread.id,
-      message: {
-        messageId, role: "user",
-        text: attribution(source, input.message),
-        attachments: [],
-      },
-      modelSelection: thread.modelSelection,
-      runtimeMode: thread.runtimeMode,
-      interactionMode: thread.interactionMode,
+      inboxId: messageId,
+      sourceThreadId: source.threadId,
+      sourceEnvironmentId: source.environmentId,
+      message: nonEmpty(input.message, "message"),
       createdAt: nowIso(),
     });
     return {
@@ -458,9 +458,9 @@ export async function runThreadCollaboration(
       fromThreadId: source.threadId,
       fromEnvironmentId: source.environmentId,
       messageId,
-      delivery: thread.latestTurn?.state === "running" ? "steer" : "turn",
-      status: "accepted",
-      note: "The destination agent runs independently; read its thread to confirm results.",
+      delivery: "inbox",
+      status: "queued",
+      note: "The message is in the destination's hidden inbox. It does not start a turn; the recipient reads it with sparky_inbox_check.",
     };
   }
 

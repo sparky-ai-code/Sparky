@@ -829,7 +829,7 @@ describe("resolveThreadStatusPill", () => {
           },
         },
       }),
-    ).toMatchObject({ label: "Completed" });
+    ).toMatchObject({ label: "Done" });
   });
 
   it("shows completed when there is an unseen completion and no active blocker", () => {
@@ -848,7 +848,7 @@ describe("resolveThreadStatusPill", () => {
         },
       }),
     ).toMatchObject({
-      label: "Completed",
+      label: "Done",
       colorClass: "text-emerald-600 dark:text-emerald-300/90",
       dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
       pulse: false,
@@ -859,17 +859,19 @@ describe("resolveThreadStatusPill", () => {
 describe("resolveThreadRowClassName", () => {
   it("uses the darker selected palette when a thread is both selected and active", () => {
     const className = resolveThreadRowClassName({ isActive: true, isSelected: true });
-    expect(className).toContain("!bg-white/[0.1]");
-    expect(className).toContain("hover:!bg-white/[0.14]");
+    expect(className).toContain("!bg-black/[0.08]");
+    expect(className).toContain("hover:!bg-black/[0.11]");
     expect(className).toContain("dark:!bg-white/[0.1]");
+    expect(className).toContain("dark:hover:!bg-white/[0.14]");
     expect(className).not.toContain("bg-accent/85");
   });
 
   it("uses selected hover colors for selected threads", () => {
     const className = resolveThreadRowClassName({ isActive: false, isSelected: true });
-    expect(className).toContain("!bg-white/[0.07]");
-    expect(className).toContain("hover:!bg-white/[0.11]");
+    expect(className).toContain("!bg-black/[0.05]");
+    expect(className).toContain("hover:!bg-black/[0.08]");
     expect(className).toContain("dark:!bg-white/[0.07]");
+    expect(className).toContain("dark:hover:!bg-white/[0.11]");
     expect(className).not.toContain("hover:bg-accent");
   });
 
@@ -889,7 +891,7 @@ describe("resolveProjectStatusIndicator", () => {
     expect(
       resolveProjectStatusIndicator([
         {
-          label: "Completed",
+          label: "Done",
           colorClass: "text-emerald-600",
           dotClass: "bg-emerald-500",
           pulse: false,
@@ -914,7 +916,7 @@ describe("resolveProjectStatusIndicator", () => {
     expect(
       resolveProjectStatusIndicator([
         {
-          label: "Completed",
+          label: "Done",
           colorClass: "text-emerald-600",
           dotClass: "bg-emerald-500",
           pulse: false,

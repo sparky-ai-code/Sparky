@@ -194,7 +194,6 @@ function ProviderCustomColorPicker(props: {
             type="button"
             className={cn(
               "flex size-6 cursor-pointer items-center justify-center rounded-full text-white transition-transform duration-200 active:scale-90",
-              "hover:scale-105",
             )}
             style={{
               backgroundColor: normalized,

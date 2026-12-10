@@ -6,7 +6,7 @@ use sparky_ai::{
 use sparky_compaction::CompactionEngine;
 use sparky_config::{max_output_tokens_for_model, DEFAULT_CONTEXT_WINDOW_TOKENS};
 use sparky_extensions::{EventBus, SparkyEvent};
-use sparky_prompt::PromptBuilder;
+use sparky_prompt::{PromptBuilder, RuntimeIdentity};
 use sparky_session::SessionManager;
 use sparky_tools::{ToolExecutionMode, ToolExecutionResult, ToolRegistry, END_TASK_TOOL_NAME};
 use std::collections::{HashMap, HashSet};
@@ -53,7 +53,7 @@ pub fn requires_tool_approval(mode: AccessMode, tool_name: &str) -> bool {
     if matches!(
         tool_name,
         "read" | "ls" | "grep" | "find" | "web_search" | "memory_search"
-            | "bash_monitor" | "update_plan" | "end_task" | "ask_user"
+            | "bash_monitor" | "update_plan" | "end_task"
     ) {
         return false;
     }
@@ -73,6 +73,7 @@ pub struct AgentLoopOptions {
     pub context_window_tokens: Option<usize>,
     pub memory_context: Option<String>,
     pub interaction_mode: InteractionMode,
+    pub prompt_cache: bool,
 }
 
 #[cfg(test)]
@@ -1175,6 +1176,7 @@ impl Default for AgentLoopOptions {
             context_window_tokens: Some(DEFAULT_CONTEXT_WINDOW_TOKENS),
             memory_context: None,
             interaction_mode: InteractionMode::Build,
+            prompt_cache: true,
         }
     }
 }
@@ -1374,9 +1376,15 @@ impl AgentLoop {
         let plan_mode = self.options.interaction_mode == InteractionMode::Plan;
         let tools_schemas = self.tool_registry.get_schemas_for_mode(plan_mode);
 
+        // Report the provider and model this run actually sends requests to.
+        let runtime_identity = RuntimeIdentity {
+            provider_id: self.provider.provider_name().to_string(),
+            model: self.options.model_name.clone(),
+        };
         let prompt_builder = PromptBuilder::new(&self.options.cwd)
             .with_workspace_context(self.options.workspace_context)
             .with_append_prompt(self.options.append_system_prompt.clone())
+            .with_runtime_identity(Some(runtime_identity))
             .with_plan_mode(plan_mode);
         let mut system_prompt = prompt_builder.build().await;
         if let Some(memory_context) = self
@@ -1433,6 +1441,7 @@ impl AgentLoop {
                 max_tokens: Some(max_output_tokens_for_model(&self.options.model_name)),
                 reasoning_effort: self.options.reasoning_effort.clone(),
                 tools: tools_schemas.clone(),
+                prompt_cache: self.options.prompt_cache,
                 ..Default::default()
             };
 

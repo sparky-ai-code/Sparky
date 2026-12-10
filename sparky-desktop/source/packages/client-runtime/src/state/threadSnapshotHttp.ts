@@ -1,4 +1,9 @@
-import type { OrchestrationThreadDetailSnapshot, ThreadId } from "@sparky/contracts";
+import type {
+  MessageId,
+  OrchestrationThreadDetailSnapshot,
+  OrchestrationThreadMessagePage,
+  ThreadId,
+} from "@sparky/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -33,6 +38,8 @@ export const fetchEnvironmentThreadSnapshot = Effect.fn(
   readonly threadId: ThreadId;
   readonly signer: Option.Option<ManagedRelayDpopSigner["Service"]>;
   readonly timeoutMs?: number;
+  /** Load only the newest N messages of threads longer than the window threshold. */
+  readonly messageLimit?: number;
 }) {
   const requestUrl = environmentEndpointUrl(
     input.prepared.httpBaseUrl,
@@ -52,6 +59,7 @@ export const fetchEnvironmentThreadSnapshot = Effect.fn(
       input.prepared.httpAuthorization,
       client.orchestration.threadSnapshot({
         params: { threadId: input.threadId },
+        query: input.messageLimit === undefined ? {} : { messageLimit: input.messageLimit },
         headers,
       }),
     ),
@@ -59,6 +67,45 @@ export const fetchEnvironmentThreadSnapshot = Effect.fn(
 });
 
 export type FetchEnvironmentThreadSnapshotError = RemoteEnvironmentRequestError;
+
+/**
+ * Load one page of a thread's messages older than `beforeMessageId`, newest
+ * first within the page. Used when the user scrolls above the loaded window.
+ */
+export const fetchEnvironmentThreadMessagePage = Effect.fn(
+  "clientRuntime.state.fetchEnvironmentThreadMessagePage",
+)(function* (input: {
+  readonly prepared: PreparedConnection;
+  readonly threadId: ThreadId;
+  readonly signer: Option.Option<ManagedRelayDpopSigner["Service"]>;
+  readonly beforeMessageId: MessageId;
+  readonly limit: number;
+  readonly timeoutMs?: number;
+}) {
+  const requestUrl = environmentEndpointUrl(
+    input.prepared.httpBaseUrl,
+    `/api/orchestration/threads/${input.threadId}/messages`,
+  );
+  const client = yield* makeEnvironmentHttpApiClient(input.prepared.httpBaseUrl);
+  const headers = yield* buildEnvironmentAuthHeaders(
+    input.prepared.httpAuthorization,
+    "GET",
+    requestUrl,
+    input.signer,
+  );
+  return yield* executeEnvironmentHttpRequest(
+    requestUrl,
+    input.timeoutMs ?? DEFAULT_THREAD_SNAPSHOT_TIMEOUT_MS,
+    withEnvironmentCredentials(
+      input.prepared.httpAuthorization,
+      client.orchestration.threadMessages({
+        params: { threadId: input.threadId },
+        query: { beforeMessageId: input.beforeMessageId, limit: input.limit },
+        headers,
+      }),
+    ),
+  );
+});
 
 /**
  * Loads a thread's detail snapshot over HTTP, returning `Option.none()` when it
@@ -72,7 +119,14 @@ export class ThreadSnapshotLoader extends Context.Service<
     readonly load: (
       prepared: PreparedConnection,
       threadId: ThreadId,
+      options?: { readonly messageLimit?: number },
     ) => Effect.Effect<Option.Option<OrchestrationThreadDetailSnapshot>>;
+    /** Loads an older page of messages. Failures surface to the caller. */
+    readonly loadMessagePage: (
+      prepared: PreparedConnection,
+      threadId: ThreadId,
+      input: { readonly beforeMessageId: MessageId; readonly limit: number },
+    ) => Effect.Effect<OrchestrationThreadMessagePage, FetchEnvironmentThreadSnapshotError>;
   }
 >()("@sparky/client-runtime/state/threadSnapshotHttp/ThreadSnapshotLoader") {}
 
@@ -89,8 +143,21 @@ export const threadSnapshotLoaderLayer: Layer.Layer<
     // connections work without one).
     const signer = yield* Effect.serviceOption(ManagedRelayDpopSigner);
     return ThreadSnapshotLoader.of({
-      load: (prepared: PreparedConnection, threadId: ThreadId) =>
-        fetchEnvironmentThreadSnapshot({ prepared, threadId, signer }).pipe(
+      loadMessagePage: (prepared, threadId, input) =>
+        fetchEnvironmentThreadMessagePage({
+          prepared,
+          threadId,
+          signer,
+          beforeMessageId: input.beforeMessageId,
+          limit: input.limit,
+        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient)),
+      load: (prepared: PreparedConnection, threadId: ThreadId, options) =>
+        fetchEnvironmentThreadSnapshot({
+          prepared,
+          threadId,
+          signer,
+          ...(options?.messageLimit === undefined ? {} : { messageLimit: options.messageLimit }),
+        }).pipe(
           Effect.map(Option.some<OrchestrationThreadDetailSnapshot>),
           Effect.provideService(HttpClient.HttpClient, httpClient),
           // A genuinely missing thread (404) is expected — the socket

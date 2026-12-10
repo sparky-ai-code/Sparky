@@ -1,5 +1,6 @@
 import {
   type ProjectEntry,
+  type ProjectSkill,
   type ProviderDriverKind,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
@@ -9,6 +10,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
 import { formatProviderSkillInstallSource } from "~/providerSkillPresentation";
+import { isFlash } from "~/flash";
 import { cn } from "~/lib/utils";
 import { PluginLogo } from "../plugins/PluginLogo";
 import { searchPlugins, type PluginDefinition } from "../plugins/pluginCatalog";
@@ -54,6 +56,13 @@ export type ComposerCommandItem =
       skill: ServerProviderSkill;
       label: string;
       description: string;
+    }
+  | {
+      id: string;
+      type: "claude-skill";
+      skill: ProjectSkill;
+      label: string;
+      description: string;
     };
 
 type ComposerCommandGroup = {
@@ -78,6 +87,12 @@ const PATH_PLAN_MODE_ITEM: Extract<ComposerCommandItem, { type: "slash-command" 
   command: "plan",
   label: "Plan mode",
   description: "Switch this chat to planning",
+};
+
+const CLAUDE_SKILL_SOURCE_LABEL: Record<ProjectSkill["source"], string> = {
+  personal: "Personal",
+  project: "Project",
+  plugin: "Plugin",
 };
 
 function SkillGlyph(props: { className?: string }) {
@@ -113,13 +128,23 @@ function groupCommandItems(
 
   const builtInItems = items.filter((item) => item.type === "slash-command");
   const providerItems = items.filter((item) => item.type === "provider-slash-command");
+  const claudeSkillItems = items.filter((item) => item.type === "claude-skill");
 
   const groups: ComposerCommandGroup[] = [];
   if (builtInItems.length > 0) {
     groups.push({ id: "built-in", label: "Built-in", items: builtInItems });
   }
   if (providerItems.length > 0) {
-    groups.push({ id: "provider", label: "Provider", items: providerItems });
+    // OpenCode's commands get their own group so they are not mixed with other providers'.
+    const isOpenCode = providerItems[0]?.provider === "opencode";
+    groups.push({
+      id: isOpenCode ? "opencode" : "provider",
+      label: isOpenCode ? "OpenCode" : "Provider",
+      items: providerItems,
+    });
+  }
+  if (claudeSkillItems.length > 0) {
+    groups.push({ id: "claude-skills", label: "Skills", items: claudeSkillItems });
   }
   return groups;
 }
@@ -160,7 +185,11 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       ),
     [props.items],
   );
-  const pluginItems = useMemo(() => searchPlugins(props.pluginQuery), [props.pluginQuery]);
+  // Flash ships without plugins, so the composer menu never suggests them.
+  const pluginItems = useMemo(
+    () => (isFlash ? [] : searchPlugins(props.pluginQuery)),
+    [props.pluginQuery],
+  );
   const pathPicker = props.triggerKind === "path";
 
   useEffect(() => {
@@ -395,7 +424,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   compactPath?: boolean;
 }) {
   const skillSourceLabel =
-    props.item.type === "skill" ? formatProviderSkillInstallSource(props.item.skill) : null;
+    props.item.type === "skill"
+      ? formatProviderSkillInstallSource(props.item.skill)
+      : props.item.type === "claude-skill"
+        ? CLAUDE_SKILL_SOURCE_LABEL[props.item.skill.source]
+        : null;
 
   return (
     <CommandItem
@@ -432,7 +465,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           <SkillGlyph className="size-3.5" />
         </span>
       ) : null}
-      {props.item.type === "skill" ? (
+      {props.item.type === "skill" || props.item.type === "claude-skill" ? (
         <span className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground/80">
           <SkillGlyph className="size-3.5" />
         </span>

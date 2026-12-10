@@ -15,6 +15,7 @@ import {
   IsoDateTime,
   MessageId,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ProviderItemId,
   ThreadId,
@@ -28,6 +29,7 @@ export const UNSCOPED_CHAT_PROJECT_ID = ProjectId.make("__sparky_unscoped_chat__
 
 export const ORCHESTRATION_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  enqueueAgentMessage: "orchestration.enqueueAgentMessage",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   replayEvents: "orchestration.replayEvents",
@@ -243,6 +245,8 @@ export const OrchestrationMessage = Schema.Struct({
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
   isSteered: Schema.optional(Schema.Boolean),
+  /** Set for Commander-internal turns (inbox, silent retries). Hidden from the chat. */
+  hidden: Schema.optional(Schema.Boolean),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -421,6 +425,8 @@ export const OrchestrationThreadShell = Schema.Struct({
   hasPendingApprovals: Schema.Boolean,
   hasPendingUserInput: Schema.Boolean,
   hasActionableProposedPlan: Schema.Boolean,
+  /** Commander background thread. Hidden threads are never listed in the sidebar. */
+  hidden: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationThreadShell = typeof OrchestrationThreadShell.Type;
 
@@ -501,6 +507,12 @@ export const OrchestrationSubscribeThreadInput = Schema.Struct({
    * snapshot or catch-up replay and before it begins emitting live events.
    */
   requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+  /**
+   * When provided, a thread with more than THREAD_MESSAGE_WINDOW_THRESHOLD
+   * messages returns only its most recent `messageLimit` messages in the
+   * snapshot. Shorter threads are returned in full. Omitted means full history.
+   */
+  messageLimit: Schema.optionalKey(PositiveInt),
 });
 export type OrchestrationSubscribeThreadInput = typeof OrchestrationSubscribeThreadInput.Type;
 
@@ -509,6 +521,20 @@ export const OrchestrationThreadDetailSnapshot = Schema.Struct({
   thread: OrchestrationThread,
 });
 export type OrchestrationThreadDetailSnapshot = typeof OrchestrationThreadDetailSnapshot.Type;
+
+/**
+ * Long threads open with a window of recent messages. Threads with at most
+ * THREAD_MESSAGE_WINDOW_THRESHOLD messages are always loaded in full; longer
+ * threads load THREAD_MESSAGE_WINDOW_SIZE messages at a time.
+ */
+export const THREAD_MESSAGE_WINDOW_THRESHOLD = 200;
+export const THREAD_MESSAGE_WINDOW_SIZE = 100;
+
+export const OrchestrationThreadMessagePage = Schema.Struct({
+  messages: Schema.Array(OrchestrationMessage),
+  hasOlderMessages: Schema.Boolean,
+});
+export type OrchestrationThreadMessagePage = typeof OrchestrationThreadMessagePage.Type;
 
 export const ProjectCreateCommand = Schema.Struct({
   type: Schema.Literal("project.create"),
@@ -552,6 +578,8 @@ const ThreadCreateCommand = Schema.Struct({
   branch: Schema.NullOr(TrimmedNonEmptyString),
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
+  /** Commander background thread: left out of thread lists. */
+  hidden: Schema.optional(Schema.Boolean),
 });
 
 const ThreadDeleteCommand = Schema.Struct({
@@ -634,6 +662,8 @@ export const ThreadTurnStartCommand = Schema.Struct({
     role: Schema.Literal("user"),
     text: Schema.String,
     attachments: Schema.Array(ChatAttachment),
+    /** Commander-internal turn: its prompt and replies stay out of the chat. */
+    hidden: Schema.optional(Schema.Boolean),
   }),
   modelSelection: Schema.optional(ModelSelection),
   workspaceContext: Schema.optional(ProviderWorkspaceContext),
@@ -914,6 +944,8 @@ export const ThreadCreatedPayload = Schema.Struct({
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
+  /** Commander background thread: left out of thread lists. */
+  hidden: Schema.optional(Schema.Boolean),
 });
 
 export const ThreadDeletedPayload = Schema.Struct({
@@ -961,6 +993,7 @@ export const ThreadMessageSentPayload = Schema.Struct({
   role: OrchestrationMessageRole,
   text: Schema.String,
   attachments: Schema.optional(Schema.Array(ChatAttachment)),
+  hidden: Schema.optional(Schema.Boolean),
   turnId: Schema.NullOr(TurnId),
   streaming: Schema.Boolean,
   createdAt: IsoDateTime,
@@ -1286,6 +1319,26 @@ export type OrchestrationReplayEventsInput = typeof OrchestrationReplayEventsInp
 
 const OrchestrationReplayEventsResult = Schema.Array(OrchestrationEvent);
 export type OrchestrationReplayEventsResult = typeof OrchestrationReplayEventsResult.Type;
+
+// Agent-to-agent messages are queued in the recipient's hidden inbox. They are never
+// dispatched as user turns, so they cannot appear in the recipient's chat.
+export const OrchestrationEnqueueAgentMessageInput = Schema.Struct({
+  threadId: ThreadId,
+  inboxId: TrimmedNonEmptyString,
+  sourceThreadId: TrimmedNonEmptyString,
+  sourceEnvironmentId: TrimmedNonEmptyString,
+  message: TrimmedNonEmptyString,
+  createdAt: IsoDateTime,
+});
+export type OrchestrationEnqueueAgentMessageInput =
+  typeof OrchestrationEnqueueAgentMessageInput.Type;
+
+export const OrchestrationEnqueueAgentMessageResult = Schema.Struct({
+  inboxId: TrimmedNonEmptyString,
+  status: Schema.Literal("queued"),
+});
+export type OrchestrationEnqueueAgentMessageResult =
+  typeof OrchestrationEnqueueAgentMessageResult.Type;
 
 export const OrchestrationRpcSchemas = {
   dispatchCommand: {

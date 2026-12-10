@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { EnvironmentId, ThreadId } from "@sparky/contracts";
+import { AsyncResult } from "effect/unstable/reactivity";
 
+import { toastManager } from "../components/ui/toast";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -28,7 +30,12 @@ export function useThreadHeartbeat(environmentId: EnvironmentId | undefined, thr
 
   const clear = useCallback(async () => {
     if (environmentId === undefined) return;
-    await clearCommand({ environmentId, input: { threadId } });
+    const result = await clearCommand({ environmentId, input: { threadId } });
+    if (AsyncResult.isFailure(result)) {
+      // The default reporter only logs, so the user would otherwise see nothing.
+      toastManager.add({ type: "error", title: "Could not clear the heartbeat" });
+      return;
+    }
     refreshRef.current();
   }, [clearCommand, environmentId, threadId]);
 

@@ -9,6 +9,7 @@ import * as Schedule from "effect/Schedule";
 import {
   THREAD_HEARTBEAT_TICK_MS,
   decideThreadHeartbeatTick,
+  heartbeatNowIso,
 } from "./threadHeartbeatSchedule.ts";
 import {
   listDueThreadHeartbeats,
@@ -37,7 +38,10 @@ export interface ThreadHeartbeatPorts {
   readonly readThread: (
     threadId: string,
   ) => Effect.Effect<HeartbeatThreadState | null, ThreadHeartbeatPortError>;
-  /** Sends the prompt as a new user turn on an idle thread. */
+  /**
+   * Sends the prompt as a new user turn on an idle thread. The turn takes the
+   * thread's current model when it is accepted, not the snapshot read above.
+   */
   readonly startTurn: (input: {
     readonly threadId: string;
     readonly prompt: string;
@@ -54,11 +58,19 @@ export interface ThreadHeartbeatTickSummary {
 }
 
 /**
- * One pass over every due heartbeat. The database write comes before the turn is
- * sent, and it is conditional, so each beat fires at most once even if the server
- * crashes mid-tick. A failure on one thread is logged and the others still run.
+ * One pass over every due heartbeat. `nowIso` selects which rows are due. The
+ * clock is read again after each thread lookup, so the decision and the recorded
+ * times reflect when the turn is actually sent, even if the lookup was slow.
+ *
+ * The database write comes before the turn is sent, and it is conditional, so each
+ * beat fires at most once even if the server crashes mid-tick. A failure on one
+ * thread is logged and the others still run.
  */
-export const runThreadHeartbeatTick = (ports: ThreadHeartbeatPorts, nowIso: string) =>
+export const runThreadHeartbeatTick = (
+  ports: ThreadHeartbeatPorts,
+  nowIso: string,
+  clock: () => string = () => nowIso,
+) =>
   Effect.gen(function* () {
     const due = yield* listDueThreadHeartbeats(nowIso);
     const summary = { fired: 0, skipped: 0, stopped: 0, conflicts: 0 };
@@ -66,13 +78,14 @@ export const runThreadHeartbeatTick = (ports: ThreadHeartbeatPorts, nowIso: stri
     for (const heartbeat of due) {
       yield* Effect.gen(function* () {
         const thread = yield* ports.readThread(heartbeat.threadId);
+        const at = clock();
         const decision = decideThreadHeartbeatTick({
           schedule: {
             delaySeconds: heartbeat.delaySeconds,
             recurring: heartbeat.recurring,
             nextFireAt: heartbeat.nextFireAt,
           },
-          nowIso,
+          nowIso: at,
           thread: thread ? { running: thread.running } : null,
         });
         if (decision.kind === "wait") return;
@@ -80,7 +93,7 @@ export const runThreadHeartbeatTick = (ports: ThreadHeartbeatPorts, nowIso: stri
         const claim = {
           threadId: heartbeat.threadId,
           expectedNextFireAt: heartbeat.nextFireAt,
-          nowIso,
+          nowIso: at,
         };
 
         if (decision.kind === "stop") {
@@ -102,7 +115,7 @@ export const runThreadHeartbeatTick = (ports: ThreadHeartbeatPorts, nowIso: stri
             active: true,
             nextFireAt: decision.nextFireAt,
             firedAt: null,
-            skippedAt: nowIso,
+            skippedAt: at,
           });
           if (claimed) summary.skipped += 1;
           else summary.conflicts += 1;
@@ -113,7 +126,7 @@ export const runThreadHeartbeatTick = (ports: ThreadHeartbeatPorts, nowIso: stri
           ...claim,
           active: decision.active,
           nextFireAt: decision.nextFireAt,
-          firedAt: nowIso,
+          firedAt: at,
           skippedAt: null,
         });
         if (!claimed || !thread) {
@@ -135,19 +148,20 @@ export const runThreadHeartbeatTick = (ports: ThreadHeartbeatPorts, nowIso: stri
   });
 
 /**
- * Forks the tick loop into the caller's scope. The clock is read inside the loop
- * so each tick sees the current time. A failed tick is logged and the loop continues.
+ * The tick loop as an effect, to run in the caller's scope. It does not start by
+ * itself: the server runs it only after the provider reactors have subscribed.
+ * Otherwise a heartbeat that comes due at boot would publish its turn request
+ * before anyone is listening, and the one-shot would be consumed without running.
+ * A failed tick is logged and the loop continues.
  */
-export const startThreadHeartbeatScheduler = (
+export const threadHeartbeatLoop = (
   ports: ThreadHeartbeatPorts,
-  now: () => string = () => new Date().toISOString(),
+  now: () => string = heartbeatNowIso,
 ) =>
-  Effect.forkScoped(
-    Effect.flatMap(Effect.sync(now), (nowIso) => runThreadHeartbeatTick(ports, nowIso)).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("thread heartbeat tick failed", { cause: Cause.pretty(cause) }),
-      ),
-      Effect.repeat(Schedule.spaced(Duration.millis(THREAD_HEARTBEAT_TICK_MS))),
-      Effect.asVoid,
+  Effect.flatMap(Effect.sync(now), (nowIso) => runThreadHeartbeatTick(ports, nowIso, now)).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("thread heartbeat tick failed", { cause: Cause.pretty(cause) }),
     ),
+    Effect.repeat(Schedule.spaced(Duration.millis(THREAD_HEARTBEAT_TICK_MS))),
+    Effect.asVoid,
   );

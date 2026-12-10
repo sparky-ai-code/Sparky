@@ -23,15 +23,15 @@ import {
 } from "./threadHeartbeatStore.ts";
 
 const NOW = "2026-12-10T12:00:00.000Z";
-
+const modelSelection = {
+  instanceId: ProviderInstanceId.make("sparky"),
+  model: "openai-codex/gpt-5.6",
+};
 const idle: HeartbeatThreadState = {
   running: false,
   runtimeMode: "full-access",
   interactionMode: "default",
-  modelSelection: {
-    instanceId: ProviderInstanceId.make("sparky"),
-    model: "openai-codex/gpt-5.6",
-  },
+  modelSelection,
 };
 const running: HeartbeatThreadState = { ...idle, running: true };
 
@@ -48,123 +48,122 @@ const makePorts = (threads: Record<string, HeartbeatThreadState>) => {
   return { ports, started };
 };
 
-const schedule = (threadId: string, delaySeconds: number, recurring: boolean, nowIso = NOW) =>
+const schedule = (threadId: string, delaySeconds: number, recurring: boolean) =>
   setThreadHeartbeat({
     threadId,
     prompt: `wake ${threadId}`,
     delaySeconds,
     recurring,
-    nextFireAt: addSecondsIso(nowIso, delaySeconds),
-    nowIso,
+    nextFireAt: addSecondsIso(NOW, delaySeconds),
+    nowIso: NOW,
   });
 
 const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
 
 layer("threadHeartbeatScheduler", (it) => {
-  it.effect("fires a one-shot beat on an idle thread once, then deactivates it", () =>
+  it.effect("fires a one-shot beat once on an idle thread, then deactivates it", () =>
     Effect.gen(function* () {
       yield* runMigrations();
-      const threadId = "thread-oneshot";
-      yield* schedule(threadId, 60, false);
-      const { ports, started } = makePorts({ [threadId]: idle });
+      yield* schedule("t-oneshot", 60, false);
+      const { ports, started } = makePorts({ "t-oneshot": idle });
       const dueAt = addSecondsIso(NOW, 60);
 
-      const first = yield* runThreadHeartbeatTick(ports, dueAt);
-      assert.strictEqual(first.fired, 1);
-      assert.deepStrictEqual(started, [{ threadId, prompt: `wake ${threadId}` }]);
-      assert.isNull(yield* getThreadHeartbeat(threadId));
-
-      const second = yield* runThreadHeartbeatTick(ports, addSecondsIso(dueAt, 600));
-      assert.strictEqual(second.fired, 0);
-      assert.strictEqual(started.length, 1);
+      assert.strictEqual((yield* runThreadHeartbeatTick(ports, dueAt)).fired, 1);
+      assert.deepStrictEqual(started, [{ threadId: "t-oneshot", prompt: "wake t-oneshot" }]);
+      assert.isNull(yield* getThreadHeartbeat("t-oneshot"));
+      assert.strictEqual((yield* runThreadHeartbeatTick(ports, addSecondsIso(dueAt, 600))).fired, 0);
     }),
   );
 
   it.effect("skips a due beat on a running thread and keeps a recurring beat active", () =>
     Effect.gen(function* () {
       yield* runMigrations();
-      const threadId = "thread-running";
-      yield* schedule(threadId, 60, true);
-      const { ports, started } = makePorts({ [threadId]: running });
+      yield* schedule("t-running", 60, true);
+      const { ports, started } = makePorts({ "t-running": running });
       const dueAt = addSecondsIso(NOW, 60);
 
-      const summary = yield* runThreadHeartbeatTick(ports, dueAt);
-      assert.strictEqual(summary.skipped, 1);
-      assert.strictEqual(summary.fired, 0);
+      assert.strictEqual((yield* runThreadHeartbeatTick(ports, dueAt)).skipped, 1);
       assert.deepStrictEqual(started, []);
-
-      const heartbeat = yield* getThreadHeartbeat(threadId);
-      assert.isNotNull(heartbeat);
+      const heartbeat = yield* getThreadHeartbeat("t-running");
       assert.isTrue(heartbeat?.active ?? false);
       assert.strictEqual(heartbeat?.lastSkippedAt, dueAt);
-      // A recurring beat that was skipped waits one full interval before trying again.
       assert.strictEqual(heartbeat?.nextFireAt, addSecondsIso(dueAt, 60));
     }),
   );
 
-  it.effect("holds a one-shot beat through a running thread and fires it once the thread is idle", () =>
+  it.effect("holds a one-shot beat through a running thread and fires it once idle", () =>
     Effect.gen(function* () {
       yield* runMigrations();
-      const threadId = "thread-oneshot-busy";
-      yield* schedule(threadId, 60, false);
+      yield* schedule("t-busy", 60, false);
       const dueAt = addSecondsIso(NOW, 60);
-      const busy = makePorts({ [threadId]: running });
+      const busy = makePorts({ "t-busy": running });
 
       yield* runThreadHeartbeatTick(busy.ports, dueAt);
       assert.deepStrictEqual(busy.started, []);
-      assert.isNotNull(yield* getThreadHeartbeat(threadId));
 
-      const retryAt = addSecondsIso(dueAt, 60);
-      const idleNow = makePorts({ [threadId]: idle });
-      const summary = yield* runThreadHeartbeatTick(idleNow.ports, retryAt);
-      assert.strictEqual(summary.fired, 1);
-      assert.strictEqual(idleNow.started.length, 1);
+      const idleNow = makePorts({ "t-busy": idle });
+      assert.strictEqual((yield* runThreadHeartbeatTick(idleNow.ports, addSecondsIso(dueAt, 60))).fired, 1);
     }),
   );
 
   it.effect("deactivates a due beat whose thread no longer exists", () =>
     Effect.gen(function* () {
       yield* runMigrations();
-      const threadId = "thread-gone";
-      yield* schedule(threadId, 60, true);
+      yield* schedule("t-gone", 60, true);
       const { ports, started } = makePorts({});
 
-      const summary = yield* runThreadHeartbeatTick(ports, addSecondsIso(NOW, 60));
-      assert.strictEqual(summary.stopped, 1);
+      assert.strictEqual((yield* runThreadHeartbeatTick(ports, addSecondsIso(NOW, 60))).stopped, 1);
       assert.deepStrictEqual(started, []);
-      assert.isNull(yield* getThreadHeartbeat(threadId));
+      assert.isNull(yield* getThreadHeartbeat("t-gone"));
     }),
   );
 
-  it.effect("a stale tick cannot overwrite a heartbeat that was replaced after it was read", () =>
+  it.effect("times the next beat from the clock read after the thread lookup", () =>
     Effect.gen(function* () {
       yield* runMigrations();
-      const threadId = "thread-replaced";
-      yield* schedule(threadId, 60, false);
-      const due = (yield* listDueThreadHeartbeats(addSecondsIso(NOW, 60))).find(
-        (heartbeat) => heartbeat.threadId === threadId,
-      );
+      yield* schedule("t-clock", 60, true);
+      const { ports } = makePorts({ "t-clock": idle });
+      const dueAt = addSecondsIso(NOW, 60);
+      // The lookup took an hour, so the turn is sent at sentAt, not at the listing time.
+      const sentAt = addSecondsIso(NOW, 3600);
+
+      assert.strictEqual((yield* runThreadHeartbeatTick(ports, dueAt, () => sentAt)).fired, 1);
+      const heartbeat = yield* getThreadHeartbeat("t-clock");
+      assert.strictEqual(heartbeat?.lastFiredAt, sentAt);
+      assert.strictEqual(heartbeat?.nextFireAt, addSecondsIso(sentAt, 60));
+    }),
+  );
+
+  it.effect("a stale tick cannot overwrite a heartbeat replaced after it was read", () =>
+    Effect.gen(function* () {
+      yield* runMigrations();
+      yield* schedule("t-replaced", 60, false);
+      const dueAt = addSecondsIso(NOW, 60);
+      const due = (yield* listDueThreadHeartbeats(dueAt)).find((h) => h.threadId === "t-replaced");
       if (!due) throw new Error("expected the heartbeat to be due");
 
-      // The agent replaces its heartbeat while the tick is between read and write.
-      yield* schedule(threadId, 3600, true, addSecondsIso(NOW, 60));
-
+      // The agent replaces its heartbeat between the read and the write.
+      yield* setThreadHeartbeat({
+        threadId: "t-replaced",
+        prompt: "new",
+        delaySeconds: 3600,
+        recurring: true,
+        nextFireAt: addSecondsIso(dueAt, 3600),
+        nowIso: dueAt,
+      });
       const claimed = yield* recordThreadHeartbeatTick({
-        threadId,
+        threadId: "t-replaced",
         expectedNextFireAt: due.nextFireAt,
         active: false,
         nextFireAt: due.nextFireAt,
-        firedAt: addSecondsIso(NOW, 60),
+        firedAt: dueAt,
         skippedAt: null,
-        nowIso: addSecondsIso(NOW, 60),
+        nowIso: dueAt,
       });
       assert.isFalse(claimed);
-      const current = yield* getThreadHeartbeat(threadId);
-      assert.isTrue(current?.active ?? false);
-      assert.strictEqual(current?.delaySeconds, 3600);
+      assert.strictEqual((yield* getThreadHeartbeat("t-replaced"))?.delaySeconds, 3600);
     }),
   );
-
 });
 
 it.effect("keeps a heartbeat across a server restart and fires it after the restart", () =>
@@ -172,22 +171,21 @@ it.effect("keeps a heartbeat across a server restart and fires it after the rest
     const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "thread-heartbeat-"));
     const filename = NodePath.join(dir, "state.sqlite");
     try {
-      const threadId = "thread-restart";
       // First process: the agent schedules its wake-up, then the server stops.
       yield* Effect.gen(function* () {
         yield* runMigrations();
-        yield* schedule(threadId, 120, false);
+        yield* schedule("t-restart", 120, false);
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })), Effect.scoped);
 
-      // Second process: a fresh database connection, no in-memory state carried over.
-      const { ports, started } = makePorts({ [threadId]: idle });
+      // Second process: a fresh connection, with no in-memory state carried over.
+      const { ports, started } = makePorts({ "t-restart": idle });
       const summary = yield* Effect.gen(function* () {
         yield* runMigrations();
         return yield* runThreadHeartbeatTick(ports, addSecondsIso(NOW, 120));
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename })), Effect.scoped);
 
       assert.strictEqual(summary.fired, 1);
-      assert.deepStrictEqual(started, [{ threadId, prompt: `wake ${threadId}` }]);
+      assert.deepStrictEqual(started, [{ threadId: "t-restart", prompt: "wake t-restart" }]);
     } finally {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }

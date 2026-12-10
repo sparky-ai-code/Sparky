@@ -9,15 +9,12 @@ import * as NodeSqliteClient from "../NodeSqliteClient.ts";
 const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
 
 layer("040_ThreadHeartbeats", (it) => {
-  it.effect("creates thread_heartbeats with one row per thread and a due-scan index", () =>
+  it.effect("creates thread_heartbeats with a due-scan index and records the migration", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-
       yield* runMigrations();
 
-      const columns = yield* sql<{ readonly name: string }>`
-        PRAGMA table_info(thread_heartbeats)
-      `;
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(thread_heartbeats)`;
       assert.deepStrictEqual(
         columns.map((column) => column.name),
         [
@@ -34,17 +31,13 @@ layer("040_ThreadHeartbeats", (it) => {
         ],
       );
 
-      const indexes = yield* sql<{ readonly name: string }>`
-        PRAGMA index_list(thread_heartbeats)
-      `;
+      const indexes = yield* sql<{ readonly name: string }>`PRAGMA index_list(thread_heartbeats)`;
       assert.isTrue(indexes.some((index) => index.name === "idx_thread_heartbeats_due"));
 
-      const migrations = yield* sql<{ readonly migration_id: number; readonly name: string }>`
-        SELECT migration_id, name
-        FROM effect_sql_migrations
-        WHERE migration_id = 40
+      const migrations = yield* sql<{ readonly name: string }>`
+        SELECT name FROM effect_sql_migrations WHERE migration_id = 40
       `;
-      assert.deepStrictEqual(migrations, [{ migration_id: 40, name: "ThreadHeartbeats" }]);
+      assert.deepStrictEqual(migrations, [{ name: "ThreadHeartbeats" }]);
     }),
   );
 });

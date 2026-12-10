@@ -13,22 +13,13 @@ const idle = { running: false };
 const running = { running: true };
 
 describe("heartbeat delay bounds", () => {
-  it("accepts integer seconds from 60 through 3600 inclusive", () => {
-    expect(isValidThreadHeartbeatDelay(60)).toBe(true);
-    expect(isValidThreadHeartbeatDelay(3600)).toBe(true);
-    expect(isValidThreadHeartbeatDelay(300)).toBe(true);
+  it("accepts integer seconds from 60 through 3600 and rejects the rest", () => {
+    for (const ok of [60, 300, 3600]) expect(isValidThreadHeartbeatDelay(ok)).toBe(true);
+    for (const bad of [0, 59, 3601, 90.5, Number.NaN]) {
+      expect(isValidThreadHeartbeatDelay(bad)).toBe(false);
+    }
   });
 
-  it("rejects values outside the bounds and non-integers", () => {
-    expect(isValidThreadHeartbeatDelay(59)).toBe(false);
-    expect(isValidThreadHeartbeatDelay(3601)).toBe(false);
-    expect(isValidThreadHeartbeatDelay(90.5)).toBe(false);
-    expect(isValidThreadHeartbeatDelay(Number.NaN)).toBe(false);
-    expect(isValidThreadHeartbeatDelay(0)).toBe(false);
-  });
-});
-
-describe("heartbeat timing", () => {
   it("first fires after the delay from creation", () => {
     expect(initialThreadHeartbeatFireAt(NOW, 120)).toBe("2026-12-10T12:02:00.000Z");
   });
@@ -44,7 +35,7 @@ describe("decideThreadHeartbeatTick", () => {
     expect(decision).toEqual({ kind: "wait" });
   });
 
-  it("fires a due one-shot beat on an idle thread and deactivates it", () => {
+  it("fires a due one-shot once and deactivates it", () => {
     const decision = decideThreadHeartbeatTick({
       schedule: { delaySeconds: 60, recurring: false, nextFireAt: NOW },
       nowIso: NOW,
@@ -53,14 +44,10 @@ describe("decideThreadHeartbeatTick", () => {
     expect(decision).toEqual({ kind: "fire", active: false, nextFireAt: NOW });
   });
 
-  it("fires a due recurring beat and measures the next interval from now", () => {
-    // Due 40 minutes late after downtime: one fire, next beat one interval from now.
+  it("fires a late recurring beat once and measures the next interval from now", () => {
+    // Due 40 minutes ago after downtime: one fire, not a replay of every missed beat.
     const decision = decideThreadHeartbeatTick({
-      schedule: {
-        delaySeconds: 300,
-        recurring: true,
-        nextFireAt: "2026-12-10T11:20:00.000Z",
-      },
+      schedule: { delaySeconds: 300, recurring: true, nextFireAt: "2026-12-10T11:20:00.000Z" },
       nowIso: NOW,
       thread: idle,
     });
@@ -71,7 +58,7 @@ describe("decideThreadHeartbeatTick", () => {
     });
   });
 
-  it("skips a due beat on a running thread without sending anything", () => {
+  it("skips a recurring beat on a running thread and waits one interval", () => {
     const decision = decideThreadHeartbeatTick({
       schedule: { delaySeconds: 600, recurring: true, nextFireAt: NOW },
       nowIso: NOW,

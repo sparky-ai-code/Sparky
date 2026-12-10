@@ -69,8 +69,31 @@ export const CommanderRecord = Schema.Struct({
   promotedBy: CommanderActor,
   /** False after un-command. The memory file and activity log are kept. */
   active: Schema.Boolean,
+  /** Set on a backed-up thread: the Commander thread that replaced it by re-command. */
+  replacedBy: Schema.optional(Schema.String),
+  /** Set on a regenerated thread: the Commander thread it replaced. */
+  replaces: Schema.optional(Schema.String),
 });
 export type CommanderRecord = typeof CommanderRecord.Type;
+
+export const CommanderRecommandResult = Schema.Struct({
+  /** The Commander thread that was backed up. */
+  threadId: Schema.String,
+  /** The new Commander thread that replaces it. */
+  newThreadId: Schema.String,
+});
+export type CommanderRecommandResult = typeof CommanderRecommandResult.Type;
+
+export const CommanderRecommandEvent = Schema.Struct({
+  commanderId: Schema.String,
+  status: Schema.Literals(["running", "done", "failed"]),
+  /** Set on "done": the new Commander thread. */
+  newThreadId: Schema.optional(Schema.String),
+  /** Set on "failed": why it failed. */
+  message: Schema.optional(Schema.String),
+  recordedAt: Schema.String,
+});
+export type CommanderRecommandEvent = typeof CommanderRecommandEvent.Type;
 
 export const CommanderPromoteInput = Schema.Struct({
   threadId: Schema.String,

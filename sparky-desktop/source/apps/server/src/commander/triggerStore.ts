@@ -63,6 +63,8 @@ export interface TriggerStore {
   readonly disableAllFor: (commanderId: string) => Promise<number>;
   /** Drop every trigger and registry row for a Commander (delete Commander). */
   readonly removeAllFor: (commanderId: string) => Promise<number>;
+  /** Hand every trigger and background thread of one Commander to another (re-command). */
+  readonly moveCommander: (fromCommanderId: string, toCommanderId: string) => Promise<void>;
   /** Record that a thread was started as a background thread of a Commander. */
   readonly registerBackgroundThread: (threadId: string, commanderId: string) => Promise<void>;
   /** Commander that owns a background thread, or null when the thread is not one of ours. */
@@ -241,6 +243,23 @@ export function createTriggerStore(input: {
           result: file.triggers.length - triggers.length,
         };
       }),
+
+    moveCommander: (fromCommanderId, toCommanderId) =>
+      mutate((file) => ({
+        file: {
+          ...file,
+          triggers: file.triggers.map((t) =>
+            t.commanderId === fromCommanderId ? { ...t, commanderId: toCommanderId } : t,
+          ),
+          background: Object.fromEntries(
+            Object.entries(file.background).map(([threadId, owner]) => [
+              threadId,
+              owner === fromCommanderId ? toCommanderId : owner,
+            ]),
+          ),
+        },
+        result: undefined,
+      })),
 
     registerBackgroundThread: (threadId, commanderId) =>
       mutate((file) => ({

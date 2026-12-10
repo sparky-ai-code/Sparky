@@ -148,6 +148,8 @@ import {
   CommanderMemoryWriteInput,
   CommanderPromoteInput,
   CommanderRecord,
+  CommanderRecommandEvent,
+  CommanderRecommandResult,
   CommanderSetIconInput,
   CommanderThreadInput,
 } from "./commander.ts";
@@ -305,6 +307,8 @@ export const WS_METHODS = {
   commanderMemoryRead: "commander.memory.read",
   commanderMemoryWrite: "commander.memory.write",
   commanderActivityList: "commander.activity.list",
+  commanderRecommand: "commander.recommand",
+  subscribeCommanderRecommand: "subscribeCommanderRecommand",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -571,6 +575,19 @@ export const WsCommanderActivityListRpc = Rpc.make(WS_METHODS.commanderActivityL
   payload: CommanderActivityListInput,
   success: CommanderActivityListResult,
   error: CommanderRpcError,
+});
+
+export const WsCommanderRecommandRpc = Rpc.make(WS_METHODS.commanderRecommand, {
+  payload: CommanderThreadInput,
+  success: CommanderRecommandResult,
+  error: CommanderRpcError,
+});
+
+export const WsSubscribeCommanderRecommandRpc = Rpc.make(WS_METHODS.subscribeCommanderRecommand, {
+  payload: Schema.Struct({}),
+  success: CommanderRecommandEvent,
+  error: CommanderRpcError,
+  stream: true,
 });
 
 export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -998,6 +1015,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsCommanderMemoryReadRpc,
   WsCommanderMemoryWriteRpc,
   WsCommanderActivityListRpc,
+  WsCommanderRecommandRpc,
+  WsSubscribeCommanderRecommandRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,

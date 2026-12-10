@@ -14,6 +14,7 @@ import {
 } from "@sparky/contracts";
 import { randomUUID } from "node:crypto";
 import * as Fs from "node:fs/promises";
+import * as Path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -224,12 +225,22 @@ export const saveTextFile = DesktopIpc.makeIpcMethod({
 
     const filePath = selectedPath.value;
     // Write beside the destination, then rename over it, so a failed write leaves any previous
-    // file at that path intact.
-    const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
+    // file at that path intact. The temporary basename is kept short and fixed-length so long
+    // export titles cannot exceed the filesystem's name limit.
+    const temporaryPath = Path.join(Path.dirname(filePath), `.sparky-export-${randomUUID()}.tmp`);
     yield* Effect.tryPromise({
       try: async () => {
         try {
+          // Carry over the existing destination's permission bits so overwriting an export does
+          // not widen or narrow access to it.
+          const existingMode = await Fs.stat(filePath).then(
+            (stats) => stats.mode & 0o7777,
+            () => null,
+          );
           await Fs.writeFile(temporaryPath, options.contents, "utf8");
+          if (existingMode !== null) {
+            await Fs.chmod(temporaryPath, existingMode);
+          }
           await Fs.rename(temporaryPath, filePath);
         } catch (error) {
           await Fs.rm(temporaryPath, { force: true }).catch(() => undefined);

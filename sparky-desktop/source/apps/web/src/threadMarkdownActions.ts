@@ -1,4 +1,5 @@
 import type { OrchestrationMessage, ScopedThreadRef } from "@sparky/contracts";
+import { scopedThreadKey } from "@sparky/client-runtime/environment";
 import { runAtomCommand } from "@sparky/client-runtime/state/runtime";
 
 import { appAtomRegistry } from "./rpc/atomRegistry";
@@ -45,13 +46,46 @@ async function loadAllThreadMessages(
   return [...older, ...windowMessages];
 }
 
+/**
+ * Threads whose user message is still optimistic, i.e. sent from the composer but not yet
+ * acknowledged by the server. The server transcript cannot include those messages, so every export
+ * entry point (header, command palette, sidebar) refuses to run for them.
+ */
+const threadsWithPendingUserMessage = new Set<string>();
+
+/** Records whether a thread has an unacknowledged user message. Called by the chat view. */
+export function setThreadPendingUserMessage(threadRef: ScopedThreadRef, pending: boolean): void {
+  const key = scopedThreadKey(threadRef);
+  if (pending) {
+    threadsWithPendingUserMessage.add(key);
+  } else {
+    threadsWithPendingUserMessage.delete(key);
+  }
+}
+
+function hasPendingUserMessageForExport(threadRef: ScopedThreadRef): boolean {
+  return threadsWithPendingUserMessage.has(scopedThreadKey(threadRef));
+}
+
 /** Serializes a thread's full transcript. Returns null when the thread detail is not loaded. */
 async function readThreadMarkdown(
   threadRef: ScopedThreadRef,
 ): Promise<{ markdown: string; fileName: string } | null> {
   const thread = readThreadDetail(threadRef);
   if (!thread) return null;
+  const newestMessageId = thread.messages.at(-1)?.id;
   const messages = await loadAllThreadMessages(threadRef, thread.messages);
+  // A checkpoint revert can remove the cursor mid-export. The server then answers with an empty,
+  // terminal page, which looks like the start of history. Reverts remove the newest messages, so
+  // if the newest message captured at the start is gone, the transcript is stale and must not be
+  // reported as complete.
+  const current = readThreadDetail(threadRef);
+  if (
+    !current ||
+    (newestMessageId !== undefined && !current.messages.some((m) => m.id === newestMessageId))
+  ) {
+    throw new Error("The thread changed while its history was loading. Try the export again.");
+  }
   return {
     markdown: buildThreadMarkdown({
       title: thread.title,
@@ -78,6 +112,10 @@ function showExportError(description: string) {
 async function exportThreadOrReport(
   threadRef: ScopedThreadRef,
 ): Promise<{ markdown: string; fileName: string } | null> {
+  if (hasPendingUserMessageForExport(threadRef)) {
+    showExportError("Wait for the message to be sent, then export the thread again.");
+    return null;
+  }
   try {
     const exported = await readThreadMarkdown(threadRef);
     if (exported) return exported;

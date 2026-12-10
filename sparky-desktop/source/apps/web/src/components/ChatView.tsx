@@ -228,6 +228,7 @@ import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
+import { setThreadPendingUserMessage } from "~/threadMarkdownActions";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { NoActiveThreadState } from "./NoActiveThreadState";
@@ -2365,6 +2366,16 @@ function ChatViewContent(props: ChatViewProps) {
     failedOptimisticMessageIds,
     optimisticUserMessages,
   ]);
+  // Share the pending-send state with every export entry point (header, command palette, sidebar),
+  // so none of them copies a transcript that is still missing the message being sent.
+  const exportEnvironmentId = activeThread?.environmentId;
+  const exportThreadId = activeThread?.id;
+  useEffect(() => {
+    if (exportEnvironmentId === undefined || exportThreadId === undefined) return;
+    const threadRef = scopeThreadRef(exportEnvironmentId, exportThreadId);
+    setThreadPendingUserMessage(threadRef, hasPendingUserMessage);
+    return () => setThreadPendingUserMessage(threadRef, false);
+  }, [exportEnvironmentId, exportThreadId, hasPendingUserMessage]);
   const timelineEntries = useMemo(
     () =>
       deriveTimelineEntries(timelineMessages, activeThread?.proposedPlans ?? [], workLogEntries),

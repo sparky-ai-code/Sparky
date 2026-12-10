@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -70,6 +71,7 @@ import * as ServerConfig from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import { normalizeDispatchCommand } from "./orchestration/Normalizer.ts";
+import { abandonQueuedCheckpointRevert } from "./orchestration/checkpointRevertLedger.ts";
 import { threadDetailReplayLimit } from "./orchestration/threadResumeStrategy.ts";
 import * as OrchestrationEngine from "./orchestration/Services/OrchestrationEngine.ts";
 import * as ProjectionSnapshotQuery from "./orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -1211,24 +1213,39 @@ const makeWsRpcLayer = (
         });
 
       // Starts listening for the reactor's outcome of a checkpoint revert. Call
-      // this before dispatching the command; the returned effect resolves once
-      // the revert is reported as completed, fails if it is reported as failed,
-      // and fails on timeout.
+      // this before dispatching the command. `wait` resolves once the revert is
+      // reported as completed, fails if it is reported as failed, and fails on
+      // timeout. `cancel` stops listening when the command is not waited on.
+      //
+      // A timed-out revert is refused only if the reactor has not started it;
+      // the refusal abandons it so it can never run afterwards. A revert the
+      // reactor already started cannot be stopped, so `wait` keeps waiting for
+      // its outcome instead of reporting a refusal that would still rewind the
+      // thread and remove the message.
       const watchCheckpointRevertOutcome = Effect.fn("watchCheckpointRevertOutcome")(
-        function* (input: { readonly threadId: string; readonly turnCount: number }) {
+        function* (input: {
+          readonly threadId: string;
+          readonly turnCount: number;
+          readonly commandId: string;
+        }) {
           const outcome = yield* Deferred.make<CheckpointRevertOutcome>();
-          yield* orchestrationEngine.streamDomainEvents.pipe(
+          const listener = yield* orchestrationEngine.streamDomainEvents.pipe(
             Stream.map((event) => matchCheckpointRevertOutcome(event, input)),
             Stream.filter((match): match is CheckpointRevertOutcome => match !== undefined),
             Stream.take(1),
             Stream.runForEach((match) => Deferred.succeed(outcome, match)),
-            Effect.timeoutOption(CHECKPOINT_REVERT_OUTCOME_TIMEOUT),
             Effect.forkDetach({ startImmediately: true }),
           );
-          return Effect.gen(function* () {
-            const match = yield* Deferred.await(outcome).pipe(
+          let outcomeKnown = false;
+          const wait = Effect.gen(function* () {
+            const first = yield* Deferred.await(outcome).pipe(
               Effect.timeoutOption(CHECKPOINT_REVERT_OUTCOME_TIMEOUT),
             );
+            const match =
+              Option.isSome(first) || !abandonQueuedCheckpointRevert(input.commandId)
+                ? first
+                : Option.some(yield* Deferred.await(outcome));
+            outcomeKnown = true;
             if (Option.isNone(match)) {
               return yield* Effect.fail(
                 new OrchestrationDispatchCommandError({
@@ -1243,7 +1260,19 @@ const makeWsRpcLayer = (
                 }),
               );
             }
-          });
+          }).pipe(
+            // Interrupted before an outcome (for example, the client went away):
+            // keep the queued revert from running, since the caller will not restore the edit.
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (!outcomeKnown) {
+                  abandonQueuedCheckpointRevert(input.commandId);
+                }
+              }),
+            ),
+            Effect.ensuring(Fiber.interrupt(listener)),
+          );
+          return { wait, cancel: Fiber.interrupt(listener) };
         },
       );
 
@@ -1320,6 +1349,7 @@ const makeWsRpcLayer = (
                   ? yield* watchCheckpointRevertOutcome({
                       threadId: normalizedCommand.threadId,
                       turnCount: normalizedCommand.turnCount,
+                      commandId: String(normalizedCommand.commandId),
                     })
                   : null;
               // A fresh command is sequenced after the current head; a replay of an
@@ -1343,14 +1373,22 @@ const makeWsRpcLayer = (
                         Effect.orElseSucceed(() => false),
                       )
                   : false;
-              const result = yield* dispatchNormalizedCommand(normalizedCommand);
+              const result = yield* dispatchNormalizedCommand(normalizedCommand).pipe(
+                Effect.onError(() =>
+                  checkpointRevertWatch !== null ? checkpointRevertWatch.cancel : Effect.void,
+                ),
+              );
               // A replayed revert has no new outcome event to wait for, and its
               // rollback already happened, so only fresh reverts wait on the reactor.
               const isReplayedRevert =
                 revertStartSequence !== null && result.sequence <= revertStartSequence;
-              if (checkpointRevertWatch !== null && !isReplayedRevert) {
-                // Succeeds only once the reactor reports the revert completed.
-                yield* checkpointRevertWatch;
+              if (checkpointRevertWatch !== null) {
+                if (isReplayedRevert) {
+                  yield* checkpointRevertWatch.cancel;
+                } else {
+                  // Succeeds only once the reactor reports the revert completed.
+                  yield* checkpointRevertWatch.wait;
+                }
               }
               if (normalizedCommand.type === "thread.archive") {
                 if (shouldStopSessionAfterArchive) {

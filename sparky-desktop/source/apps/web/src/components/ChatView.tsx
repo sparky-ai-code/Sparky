@@ -157,6 +157,7 @@ import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
 import { resolveSelectableProvider } from "../providerModels";
 import { serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
+import { useCommanderActions } from "../hooks/useCommanderActions";
 import {
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
@@ -1511,8 +1512,34 @@ function ChatViewContent(props: ChatViewProps) {
       olderThreadMessages.loadOlderMessages();
     }
   }, [focusTargetMessageId, olderThreadMessages, visibleServerThread]);
+  // Hidden Commander turns and when each began. The divider needs these, since
+  // their messages are absent from the visible thread.
+  const hiddenTurnStarts = useMemo(() => {
+    if (serverThread === null) return [];
+    const startedAtByTurnId = new Map<TurnId, number>();
+    for (const message of prependOlderMessages(
+      olderThreadMessages.olderMessages,
+      serverThread.messages,
+    )) {
+      if (message.hidden !== true || message.turnId === null) continue;
+      const createdAt = Date.parse(message.createdAt);
+      const existing = startedAtByTurnId.get(message.turnId);
+      if (!Number.isFinite(createdAt) || (existing !== undefined && existing <= createdAt)) continue;
+      startedAtByTurnId.set(message.turnId, createdAt);
+    }
+    return Array.from(startedAtByTurnId, ([turnId, ms]) => ({
+      turnId,
+      startedAt: new Date(ms).toISOString(),
+    }));
+  }, [olderThreadMessages.olderMessages, serverThread]);
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? visibleServerThread : localDraftThread;
+  const { commanderThreadIds } = useCommanderActions();
+  // Only Commander threads get the continued-working divider, labelled with the thread name.
+  const commanderName =
+    activeThread && commanderThreadIds.has(activeThread.id)
+      ? activeThread.title.trim() || "Commander"
+      : null;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
   const threadError = isServerThread
     ? (localServerError ?? serverThread?.session?.lastError ?? null)
@@ -6417,6 +6444,8 @@ function ChatViewContent(props: ChatViewProps) {
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
                 autoScrollThreads={autoScrollThreads}
                 hideEmptyPlaceholder={isDraftHeroState}
+                commanderName={commanderName}
+                hiddenTurnStarts={hiddenTurnStarts}
                 threadFindQuery={threadFindOpen ? threadFindQuery : ""}
                 threadFindActive={threadFindOpen ? threadFindActive : null}
                 threadFindRevealToken={threadFindRevealToken}

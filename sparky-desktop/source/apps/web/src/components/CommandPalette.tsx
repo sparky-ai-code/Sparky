@@ -824,7 +824,12 @@ function OpenCommandPaletteDialog(props: {
           await navigate({
             to: "/$environmentId/$threadId",
             params: buildThreadRouteParams(scopeThreadRef(hit.environmentId, hit.threadId)),
-            search: { messageId: hit.messageId },
+            // A fresh focusRequestId per selection re-triggers the jump even when
+            // the same hit is selected again.
+            search: {
+              messageId: hit.messageId,
+              focusRequestId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            },
           });
         },
       }),

@@ -17,8 +17,8 @@ function paneProps(props: ChatViewProps, ref: ScopedThreadRef, side: SplitChatSi
     routeKind: "server",
     ...(props.onDiffPanelOpen ? { onDiffPanelOpen: props.onDiffPanelOpen } : {}),
     // Only the pane showing the search-hit thread should jump to the message.
-    ...(props.focusMessageId && ref.threadId === props.threadId
-      ? { focusMessageId: props.focusMessageId }
+    ...(props.focusRequest && ref.threadId === props.threadId
+      ? { focusRequest: props.focusRequest }
       : {}),
     forceExpandedMobileComposer: false,
     reserveTitleBarControlInset: side === "right" && props.reserveTitleBarControlInset !== false,

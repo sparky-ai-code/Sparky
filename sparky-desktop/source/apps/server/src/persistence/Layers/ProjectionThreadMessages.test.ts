@@ -332,6 +332,16 @@ layer("ProjectionThreadMessageRepository", (it) => {
         });
       }
 
+      // A hidden (Commander-internal) message in the active thread is newest of all.
+      yield* repository.upsert({
+        ...base,
+        messageId: MessageId.make("message-filter-hidden-message"),
+        threadId: ThreadId.make("thread-filter-active"),
+        text: "ledger entry internal",
+        hidden: true,
+        updatedAt: "2026-03-04T10:00:09.000Z",
+      });
+
       const hits = yield* repository.searchByText({ query: "ledger", limit: 1 });
       assert.equal(hits.length, 1);
       assert.equal(hits[0]?.threadId, ThreadId.make("thread-filter-active"));

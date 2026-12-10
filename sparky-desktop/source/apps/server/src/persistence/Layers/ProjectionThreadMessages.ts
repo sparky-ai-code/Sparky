@@ -260,9 +260,10 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
       `,
   });
 
-  // Messages in archived, deleted, or hidden threads are not openable from the
-  // palette, so they are dropped before ORDER BY and LIMIT. Messages without a
-  // thread row (LEFT JOIN miss) are kept.
+  // Commander-internal messages (hidden = 1) and messages in archived, deleted,
+  // or hidden threads are not openable from the palette, so they are dropped
+  // before ORDER BY and LIMIT. Messages without a thread row (LEFT JOIN miss)
+  // are kept.
   const searchProjectionThreadMessageRows = SqlSchema.findAll({
     Request: SearchProjectionThreadMessageRowsInput,
     Result: SearchProjectionThreadMessageRow,
@@ -275,10 +276,11 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           m.created_at AS "createdAt"
         FROM projection_thread_messages AS m
         LEFT JOIN projection_threads AS t ON t.thread_id = m.thread_id
-        WHERE (
-          t.thread_id IS NULL
-          OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
-        )
+        WHERE m.hidden = 0
+          AND (
+            t.thread_id IS NULL
+            OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
+          )
           AND (${likePattern} IS NULL OR m.text LIKE ${likePattern} ESCAPE '\\')
         ORDER BY m.updated_at DESC, m.message_id ASC
         LIMIT ${sqlLimit}

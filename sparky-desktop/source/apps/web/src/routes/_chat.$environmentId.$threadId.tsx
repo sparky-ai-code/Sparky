@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import { SplitChatView } from "../SplitChatView";
 import { threadHasStarted } from "../components/ChatView.logic";
@@ -15,6 +15,14 @@ function ChatThreadRouteView() {
     select: (params) => resolveThreadRouteRef(params),
   });
   const targetMessageId = Route.useSearch({ select: (search) => search.messageId });
+  const focusRequestId = Route.useSearch({ select: (search) => search.focusRequestId });
+  const focusRequest = useMemo(
+    () =>
+      targetMessageId === undefined
+        ? undefined
+        : { messageId: targetMessageId, requestId: focusRequestId ?? targetMessageId },
+    [focusRequestId, targetMessageId],
+  );
   const shell = useEnvironmentQuery(
     threadRef === null ? null : environmentShell.stateAtom(threadRef.environmentId),
   );
@@ -67,15 +75,21 @@ function ChatThreadRouteView() {
       environmentId={threadRef.environmentId}
       threadId={threadRef.threadId}
       routeKind="server"
-      focusMessageId={targetMessageId}
+      focusRequest={focusRequest}
     />
   );
 }
 
 export const Route = createFileRoute("/_chat/$environmentId/$threadId")({
-  validateSearch: (search: Record<string, unknown>): { messageId?: string } =>
-    typeof search.messageId === "string" && search.messageId.length > 0
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { messageId?: string; focusRequestId?: string } => ({
+    ...(typeof search.messageId === "string" && search.messageId.length > 0
       ? { messageId: search.messageId }
-      : {},
+      : {}),
+    ...(typeof search.focusRequestId === "string" && search.focusRequestId.length > 0
+      ? { focusRequestId: search.focusRequestId }
+      : {}),
+  }),
   component: ChatThreadRouteView,
 });

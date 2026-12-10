@@ -225,6 +225,13 @@ const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "d
 // Props (public API)
 // ---------------------------------------------------------------------------
 
+/** A search hit the user selected: jump to `messageId` once it is rendered. */
+export interface MessageFocusRequest {
+  readonly messageId: string;
+  /** Unique per selection, so selecting the same hit again still jumps. */
+  readonly requestId: string;
+}
+
 interface MessagesTimelineProps {
   isWorking: boolean;
   activeTurnInProgress: boolean;
@@ -258,8 +265,8 @@ interface MessagesTimelineProps {
   hideEmptyPlaceholder?: boolean;
   /** Called when the user scrolls near the top; loads the next page of older messages. */
   onStartReached?: () => void;
-  /** Message to jump to and highlight once its row is in `rows` (from message search). */
-  focusMessageId?: string | undefined;
+  /** Search hit to jump to and highlight once its row is in `rows`. */
+  focusRequest?: MessageFocusRequest | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +305,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   autoScrollThreads = true,
   hideEmptyPlaceholder = false,
   onStartReached,
-  focusMessageId,
+  focusRequest,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -413,26 +420,27 @@ export const MessagesTimeline = memo(function MessagesTimeline({
 
   // Jump to a search hit. LegendList only mounts rows near the viewport, so the
   // list must scroll to the target row index before the DOM highlight can find it.
-  // Rerunning on `rows` covers messages that arrive after the thread opens; the
-  // ref ensures the jump happens once per target.
-  const focusedMessageIdRef = useRef<string | null>(null);
+  // Rerunning on `rows` covers messages that arrive after the thread opens. The
+  // ref is keyed by request id, so each palette selection jumps once, including
+  // a repeated selection of the same message.
+  const handledFocusRequestIdRef = useRef<string | null>(null);
   const cancelFocusHighlightRef = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelFocusHighlightRef.current?.(), []);
   useEffect(() => {
-    if (!focusMessageId || focusedMessageIdRef.current === focusMessageId) {
+    if (!focusRequest || handledFocusRequestIdRef.current === focusRequest.requestId) {
       return;
     }
     const rowIndex = rows.findIndex(
-      (row) => row.kind === "message" && row.message.id === focusMessageId,
+      (row) => row.kind === "message" && row.message.id === focusRequest.messageId,
     );
     if (rowIndex < 0) {
       return;
     }
-    focusedMessageIdRef.current = focusMessageId;
+    handledFocusRequestIdRef.current = focusRequest.requestId;
     void listRef.current?.scrollToIndex({ index: rowIndex, animated: false, viewOffset: 24 });
     cancelFocusHighlightRef.current?.();
-    cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusMessageId);
-  }, [focusMessageId, listRef, rows]);
+    cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusRequest.messageId);
+  }, [focusRequest, listRef, rows]);
 
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(

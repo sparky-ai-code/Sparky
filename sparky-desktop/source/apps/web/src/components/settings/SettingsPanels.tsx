@@ -39,6 +39,7 @@ import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hos
 import { useTheme } from "../../hooks/useTheme";
 import {
   useClientSettings,
+  useClientSettingsHydrated,
   usePrimarySettings,
   useUpdateClientSettings,
   useUpdatePrimarySettings,
@@ -500,6 +501,9 @@ export function GeneralSettingsPanel() {
   const notifyOnAgentAttention = useClientSettings(
     (clientSettings) => clientSettings.notifyOnAgentAttention,
   );
+  // Writes persist the whole settings snapshot, so a toggle made before the
+  // saved settings load could overwrite them with defaults.
+  const clientSettingsHydrated = useClientSettingsHydrated();
   const updateClientSettings = useUpdateClientSettings();
   const observability = useAtomValue(primaryServerObservabilityAtom);
   const serverProviders = useAtomValue(primaryServerProvidersAtom);
@@ -623,6 +627,7 @@ export function GeneralSettingsPanel() {
           control={
             <Switch
               checked={notifyOnAgentAttention}
+              disabled={!clientSettingsHydrated}
               onCheckedChange={(checked) =>
                 updateClientSettings({ notifyOnAgentAttention: Boolean(checked) })
               }

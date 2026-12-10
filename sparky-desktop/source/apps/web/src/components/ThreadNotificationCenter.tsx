@@ -4,7 +4,7 @@ import type { ScopedThreadRef, TurnId } from "@sparky/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 
-import { useClientSettings } from "../hooks/useSettings";
+import { useClientSettings, useClientSettingsHydrated } from "../hooks/useSettings";
 import { renderNotificationBadgeDataUrl, isWindowsUserAgent } from "../notificationBadgeIcon";
 import { readThreadDetail, useThreadDetail, useThreadShells } from "../state/entities";
 import { useThreadNotificationStore } from "../threadNotificationStore";
@@ -112,6 +112,8 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
     (state) => state.awaitingReplyTurnIdsByThreadKey[threadKey] ?? NO_TURNS,
   );
   const notifyOnAgentAttention = useClientSettings((settings) => settings.notifyOnAgentAttention);
+  // Until saved settings load, the preference reads as its default, so it cannot be trusted.
+  const settingsHydrated = useClientSettingsHydrated();
 
   useEffect(() => {
     // Hidden Commander background threads have no sidebar entry and no
@@ -155,19 +157,26 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
     const previous = attentionTrackingByThreadKey.get(threadKey) ?? null;
     const { state, attention } = advanceAttentionTracking(previous, shell);
     attentionTrackingByThreadKey.set(threadKey, state);
-    if (attention === null || !notifyOnAgentAttention) return;
+    if (attention === null || !settingsHydrated || !notifyOnAgentAttention) return;
 
     // The thread on screen in a focused window is already in front of the user.
     const { viewedThreadKey } = useThreadNotificationStore.getState();
     if (viewedThreadKey === threadKey && document.hasFocus()) return;
 
+    // The shell and the detail stream are separate subscriptions, so cached
+    // activities can name a request the shell has already moved past. Use them
+    // only once the detail has caught up with the shell.
+    const detail = readThreadDetail(threadRef);
+    const caughtUp = detail !== null && detail.updatedAt === shell.updatedAt;
+    const activities = caughtUp ? detail.activities : [];
+
     useThreadNotificationStore.getState().recordFinishedThread(threadKey);
     showThreadNotification({
       threadRef,
       title: shell.title,
-      body: buildAgentAttentionBody(attention, readThreadDetail(threadRef)?.activities ?? []),
+      body: buildAgentAttentionBody(attention, activities),
     });
-  }, [notifyOnAgentAttention, shell, threadKey, threadRef]);
+  }, [notifyOnAgentAttention, settingsHydrated, shell, threadKey, threadRef]);
 
   return (
     <>

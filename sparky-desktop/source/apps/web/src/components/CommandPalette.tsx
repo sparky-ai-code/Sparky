@@ -61,7 +61,10 @@ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useEnvironments, usePrimaryEnvironment } from "../state/environments";
 import { useProjects, useThread, useThreadShells } from "../state/entities";
 import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
-import { toastManager } from "./ui/toast";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "../logicalProject";
 import {
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
@@ -461,6 +464,7 @@ function OpenCommandPaletteDialog(props: {
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const clientSettings = useClientSettings();
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
@@ -915,9 +919,17 @@ function OpenCommandPaletteDialog(props: {
       title: "Continue in new thread",
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
+        const continueProject = projects.find(
+          (candidate) =>
+            candidate.id === routeServerThread.projectId &&
+            candidate.environmentId === routeServerThread.environmentId,
+        );
         const started = await continueThreadInNewDraft({
           thread: routeServerThread,
           handleNewThread,
+          logicalProjectKey: continueProject
+            ? deriveLogicalProjectKeyFromSettings(continueProject, projectGroupingSettings)
+            : undefined,
         });
         if (!started) {
           toastManager.add({

@@ -289,7 +289,14 @@ export function useThreadActions() {
         }
       }
 
-      if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
+      // The awaits above can take a while, and "Continue in new thread" can open a draft on
+      // this worktree in that time. Re-check right before removal so that worktree is kept.
+      if (
+        !shouldDeleteWorktree ||
+        !orphanedWorktreePath ||
+        !threadProject ||
+        hasUnsentDraftForWorktree(orphanedWorktreePath)
+      ) {
         return deleteResult;
       }
 

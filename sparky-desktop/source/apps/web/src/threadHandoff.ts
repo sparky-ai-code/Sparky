@@ -169,10 +169,15 @@ export function canContinueThreadInNewDraft(thread: {
 export async function continueThreadInNewDraft(input: {
   thread: ContinueThreadSource;
   handleNewThread: NewDraftHandler;
+  /**
+   * Logical key of the source project. Projects that share a repository can map to one
+   * draft slot, so an unsent draft in a sibling project must also block the continuation.
+   */
+  logicalProjectKey?: string | undefined;
 }): Promise<boolean> {
   const { thread } = input;
   const projectRef = scopeProjectRef(thread.environmentId, thread.projectId);
-  if (hasUnsentDraftContentForProject(projectRef)) {
+  if (hasUnsentDraftContentForProject(projectRef, input.logicalProjectKey)) {
     return false;
   }
   const brief = buildThreadHandoffBrief(thread);
@@ -184,7 +189,9 @@ export async function continueThreadInNewDraft(input: {
     onDraftCreated: ({ draftId, threadId }) => {
       const draftStore = useComposerDraftStore.getState();
       draftStore.setPrompt(draftId, brief);
-      draftStore.setModelSelection(draftId, thread.modelSelection);
+      // Replace inherited sticky options too: the source's own options are kept when present,
+      // and cleared when it has none.
+      draftStore.setModelSelection(draftId, thread.modelSelection, { replaceOptions: true });
       useUiStateStore.getState().setThreadContinuedFrom(threadId, {
         environmentId: thread.environmentId,
         threadId: thread.id,

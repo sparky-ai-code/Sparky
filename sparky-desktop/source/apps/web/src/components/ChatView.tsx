@@ -5152,18 +5152,27 @@ function ChatViewContent(props: ChatViewProps) {
     if (!visibleServerThread || !canContinueThreadInNewDraft(visibleServerThread)) {
       return;
     }
-    void continueThreadInNewDraft({ thread: visibleServerThread, handleNewThread }).then(
-      (started) => {
-        if (!started) {
-          toastManager.add({
-            type: "warning",
-            title: "Unsent draft in this project",
-            description: "Send or clear it before continuing in a new thread.",
-          });
-        }
-      },
+    const continueProject = allProjects.find(
+      (candidate) =>
+        candidate.id === visibleServerThread.projectId &&
+        candidate.environmentId === visibleServerThread.environmentId,
     );
-  }, [handleNewThread, visibleServerThread]);
+    void continueThreadInNewDraft({
+      thread: visibleServerThread,
+      handleNewThread,
+      logicalProjectKey: continueProject
+        ? deriveLogicalProjectKeyFromSettings(continueProject, projectGroupingSettings)
+        : undefined,
+    }).then((started) => {
+      if (!started) {
+        toastManager.add({
+          type: "warning",
+          title: "Unsent draft in this project",
+          description: "Send or clear it before continuing in a new thread.",
+        });
+      }
+    });
+  }, [allProjects, handleNewThread, projectGroupingSettings, visibleServerThread]);
   const onImplementPlanInNewThread = useCallback(async () => {
     if (
       !activeThread ||

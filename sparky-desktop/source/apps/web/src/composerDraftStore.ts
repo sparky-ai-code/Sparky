@@ -406,6 +406,10 @@ interface ComposerDraftStoreState {
   setModelSelection: (
     threadRef: ComposerThreadTarget,
     modelSelection: ModelSelection | null | undefined,
+    options?: {
+      /** Drop the provider's inherited options when the selection carries none. */
+      readonly replaceOptions?: boolean;
+    },
   ) => void;
   /** Replace the model options for one or more providers in the draft. */
   setModelOptions: (
@@ -2616,7 +2620,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        setModelSelection: (threadRef, modelSelection) => {
+        setModelSelection: (threadRef, modelSelection, setOptions) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
             return;
@@ -2635,11 +2639,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 // Explicit options provided → use them
                 nextMap[normalized.instanceId] = normalized as ModelSelection;
               } else {
-                // No options in selection → preserve existing options, update provider+model
+                // No options in selection → preserve existing options, update provider+model,
+                // unless the caller asked to replace inherited options.
                 nextMap[normalized.instanceId] = createModelSelection(
                   normalized.instanceId,
                   normalized.model,
-                  current?.options,
+                  setOptions?.replaceOptions === true ? undefined : current?.options,
                 );
               }
             }
@@ -3417,18 +3422,26 @@ export function hasUnsentDraftForWorktree(worktreePath: string): boolean {
 /**
  * True when the project already has an unsent draft with content. Opening a new
  * draft in that project would replace it, so callers should refuse instead.
+ * Drafts in another environment still count when they share the logical project key,
+ * because a new draft for that key replaces the shared draft slot.
  */
-export function hasUnsentDraftContentForProject(projectRef: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-}): boolean {
+export function hasUnsentDraftContentForProject(
+  projectRef: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  },
+  logicalProjectKey?: string,
+): boolean {
   const state = composerDraftStore.getState();
   return Object.entries(state.draftThreadsByThreadKey).some(([draftKey, draft]) => {
-    if (
-      draft.promotedTo != null ||
-      draft.environmentId !== projectRef.environmentId ||
-      draft.projectId !== projectRef.projectId
-    ) {
+    if (draft.promotedTo != null) {
+      return false;
+    }
+    const sameProject =
+      draft.environmentId === projectRef.environmentId && draft.projectId === projectRef.projectId;
+    const sameLogicalProject =
+      logicalProjectKey !== undefined && draft.logicalProjectKey === logicalProjectKey;
+    if (!sameProject && !sameLogicalProject) {
       return false;
     }
     const composer = state.draftsByThreadKey[draftKey];
@@ -3437,7 +3450,8 @@ export function hasUnsentDraftContentForProject(projectRef: {
       (composer.prompt.trim().length > 0 ||
         composer.images.length > 0 ||
         composer.terminalContexts.length > 0 ||
-        composer.elementContexts.length > 0)
+        composer.elementContexts.length > 0 ||
+        composer.reviewComments.length > 0)
     );
   });
 }

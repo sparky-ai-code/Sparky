@@ -1,4 +1,4 @@
-import type { OrchestrationMessage, ScopedThreadRef } from "@sparky/contracts";
+import type { MessageId, OrchestrationMessage, ScopedThreadRef } from "@sparky/contracts";
 import { scopedThreadKey } from "@sparky/client-runtime/environment";
 import { runAtomCommand } from "@sparky/client-runtime/state/runtime";
 
@@ -52,12 +52,15 @@ async function loadAllThreadMessages(
  * command palette, sidebar) refuses to run while any remain. Entries are per message rather than
  * per view, so a remounted chat view cannot clear a send that is still in flight.
  */
-const pendingUserMessageIdsByThread = new Map<string, Set<string>>();
+const pendingUserMessageIdsByThread = new Map<string, Set<MessageId>>();
 
 /** Records an unacknowledged user message for a thread. Called by the chat view. */
-export function markThreadPendingUserMessage(threadRef: ScopedThreadRef, messageId: string): void {
+export function markThreadPendingUserMessage(
+  threadRef: ScopedThreadRef,
+  messageId: MessageId,
+): void {
   const key = scopedThreadKey(threadRef);
-  const ids = pendingUserMessageIdsByThread.get(key) ?? new Set<string>();
+  const ids = pendingUserMessageIdsByThread.get(key) ?? new Set<MessageId>();
   ids.add(messageId);
   pendingUserMessageIdsByThread.set(key, ids);
 }
@@ -65,7 +68,7 @@ export function markThreadPendingUserMessage(threadRef: ScopedThreadRef, message
 /** Forgets a pending user message, e.g. once its send has failed. Called by the chat view. */
 export function unmarkThreadPendingUserMessage(
   threadRef: ScopedThreadRef,
-  messageId: string,
+  messageId: MessageId,
 ): void {
   const key = scopedThreadKey(threadRef);
   const ids = pendingUserMessageIdsByThread.get(key);

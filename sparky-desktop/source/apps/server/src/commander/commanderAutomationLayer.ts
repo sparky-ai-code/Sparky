@@ -172,6 +172,15 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       );
       return { projectId, runtimeMode, modelSelection };
     },
+    readAgent: async (threadId) => {
+      const readModel = await Effect.runPromise(snapshots.getSnapshot());
+      const thread = readModel.threads.find((entry) => entry.id === threadId);
+      if (!thread) return null;
+      return {
+        sessionStatus: thread.session?.status ?? null,
+        lastError: thread.session?.lastError ?? null,
+      };
+    },
     newId: () => NodeCrypto.randomUUID(),
     now: () => new Date().toISOString(),
   });

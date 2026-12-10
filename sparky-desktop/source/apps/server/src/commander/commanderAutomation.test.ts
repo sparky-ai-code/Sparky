@@ -102,6 +102,7 @@ describe("makeCommanderAutomation", () => {
       },
       judgeFor: () => async () => ({ matchesGoal: verdicts.shift() === '{"matches": true}' }),
       commanderThread: async () => commanderThreadFake,
+      readAgent: async () => null,
       newId: () => `id-${++counter}`,
       now: () => "2026-12-05T10:00:00.000Z",
     });
@@ -135,6 +136,7 @@ describe("makeCommanderAutomation", () => {
       dispatch: async () => undefined,
       judgeFor: () => async () => ({ matchesGoal: true }),
       commanderThread: async () => commanderThreadFake,
+      readAgent: async () => null,
       newId: () => "x",
       now: () => "2026-12-05T10:00:00.000Z",
     });

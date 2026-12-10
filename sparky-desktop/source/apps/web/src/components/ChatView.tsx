@@ -264,6 +264,7 @@ import {
   readFileAsDataUrl,
   reconcileMountedTerminalThreadIds,
   resolveSendEnvMode,
+  restoreComposerImagesFromAttachments,
   revokeBlobPreviewUrl,
   revokeUserMessagePreviewUrls,
   waitForStartedServerThread,
@@ -1206,6 +1207,7 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
+  const setComposerDraftPrefill = useComposerDraftStore((store) => store.prefillDraft);
   const setComposerDraftTerminalContexts = useComposerDraftStore(
     (store) => store.setTerminalContexts,
   );
@@ -1259,6 +1261,10 @@ function ChatViewContent(props: ChatViewProps) {
   >({});
   const [isConnecting, _setIsConnecting] = useState(false);
   const [isRevertingCheckpoint, setIsRevertingCheckpoint] = useState(false);
+  // Holds the composer locked from the edit's confirm through its prefill, so
+  // text typed meanwhile cannot be overwritten by the restored message.
+  const [isEditingUserMessage, setIsEditingUserMessage] = useState(false);
+  const editInFlightRef = useRef(false);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
   );
@@ -4256,20 +4262,22 @@ function ChatViewContent(props: ChatViewProps) {
   ]);
 
   const onRevertToTurnCount = useCallback(
-    async (turnCount: number) => {
+    async (turnCount: number): Promise<boolean> => {
       const localApi = readLocalApi();
-      if (!workspaceContextEnabled || !localApi || !activeThread || isRevertingCheckpoint) return;
+      if (!workspaceContextEnabled || !localApi || !activeThread || isRevertingCheckpoint) {
+        return false;
+      }
 
       if (activeEnvironmentUnavailable && activeEnvironmentUnavailableLabel) {
         setThreadError(
           activeThread.id,
           `Reconnect ${activeEnvironmentUnavailableLabel} before reverting checkpoints.`,
         );
-        return;
+        return false;
       }
       if (phase === "running" || isSendBusy || isConnecting) {
         setThreadError(activeThread.id, "Interrupt the current turn before reverting checkpoints.");
-        return;
+        return false;
       }
       const confirmed = await localApi.dialogs.confirm(
         [
@@ -4279,7 +4287,7 @@ function ChatViewContent(props: ChatViewProps) {
         ].join("\n"),
       );
       if (!confirmed) {
-        return;
+        return false;
       }
 
       setIsRevertingCheckpoint(true);
@@ -4291,6 +4299,7 @@ function ChatViewContent(props: ChatViewProps) {
           turnCount,
         },
       });
+      const reverted = result._tag === "Success";
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
@@ -4299,6 +4308,7 @@ function ChatViewContent(props: ChatViewProps) {
         );
       }
       setIsRevertingCheckpoint(false);
+      return reverted;
     },
     [
       activeThread,
@@ -5466,17 +5476,83 @@ function ChatViewContent(props: ChatViewProps) {
   const onRevertToTurnCountRef = useRef(onRevertToTurnCount);
   onRevertToTurnCountRef.current = onRevertToTurnCount;
   const onRevertUserMessage = useCallback(
-    (messageId: MessageId) => {
+    async (messageId: MessageId): Promise<boolean> => {
       if (isUnscopedChatThread) {
-        return;
+        return false;
       }
       const targetTurnCount = revertTurnCountRef.current.get(messageId);
       if (typeof targetTurnCount !== "number") {
-        return;
+        return false;
       }
-      void onRevertToTurnCountRef.current(targetTurnCount);
+      return onRevertToTurnCountRef.current(targetTurnCount);
     },
     [isUnscopedChatThread],
+  );
+  // Edit and resend: revert to the message's checkpoint, then put the original
+  // text and attachments back into the composer with the caret at the end.
+  const onEditUserMessage = useCallback(
+    async (messageId: MessageId) => {
+      // One edit at a time. The ref is checked and set synchronously, so a second
+      // edit started before the first re-renders is rejected too.
+      if (
+        isUnscopedChatThread ||
+        !composerDraftTarget ||
+        !activeThread ||
+        editInFlightRef.current
+      ) {
+        return;
+      }
+      // Use the timeline copy: it carries the preview URLs resolved for
+      // attachments, which the raw thread messages do not have after a reload.
+      const message = timelineMessages.find((entry) => entry.id === messageId);
+      if (!message) {
+        return;
+      }
+      editInFlightRef.current = true;
+      setIsEditingUserMessage(true);
+      try {
+        // Read the attachment previews before reverting: the revert may drop the
+        // message and release its preview URLs.
+        const attachments = message.attachments ?? [];
+        const images = await restoreComposerImagesFromAttachments(attachments);
+        // Never revert when an attachment could not be restored: the revert would
+        // remove the original message and its image with it.
+        if (images.length !== attachments.length) {
+          for (const image of images) {
+            revokeBlobPreviewUrl(image.previewUrl);
+          }
+          setThreadError(
+            activeThread.id,
+            "Some attachments are still loading or unavailable. Try editing again in a moment.",
+          );
+          return;
+        }
+        const reverted = await onRevertUserMessage(messageId);
+        if (!reverted) {
+          for (const image of images) {
+            revokeBlobPreviewUrl(image.previewUrl);
+          }
+          return;
+        }
+        setComposerDraftPrefill(composerDraftTarget, { prompt: message.text, images });
+        requestAnimationFrame(() => {
+          composerRef.current?.focusAtEnd();
+        });
+      } finally {
+        editInFlightRef.current = false;
+        setIsEditingUserMessage(false);
+      }
+    },
+    [
+      activeThread,
+      composerDraftTarget,
+      composerRef,
+      isUnscopedChatThread,
+      onRevertUserMessage,
+      setComposerDraftPrefill,
+      setThreadError,
+      timelineMessages,
+    ],
   );
 
   // Empty state: no active thread
@@ -5678,6 +5754,7 @@ function ChatViewContent(props: ChatViewProps) {
                 onOpenTurnDiff={onOpenTurnDiff}
                 revertTurnCountByUserMessageId={revertTurnCountByUserMessageId}
                 onRevertUserMessage={onRevertUserMessage}
+                onEditUserMessage={onEditUserMessage}
                 isRevertingCheckpoint={isRevertingCheckpoint}
                 onImageExpand={onExpandTimelineImage}
                 markdownCwd={gitCwd ?? undefined}
@@ -5802,6 +5879,7 @@ function ChatViewContent(props: ChatViewProps) {
                         phase={phase}
                         isConnecting={isConnecting}
                         isSendBusy={isSendBusy}
+                        isEditPending={isEditingUserMessage}
                         isPreparingWorktree={isPreparingWorktree}
                         environmentUnavailable={activeEnvironmentUnavailableState}
                         activePendingApproval={activePendingApproval}

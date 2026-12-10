@@ -402,6 +402,11 @@ interface ComposerDraftStoreState {
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
   setStickyModelSelection: (modelSelection: ModelSelection | null | undefined) => void;
   setPrompt: (threadRef: ComposerThreadTarget, prompt: string) => void;
+  /** Replaces the prompt and appends images (deduped by id) in one call, e.g. when editing a sent message. */
+  prefillDraft: (
+    threadRef: ComposerThreadTarget,
+    draft: { prompt: string; images: ComposerImageAttachment[] },
+  ) => void;
   setTerminalContexts: (threadRef: ComposerThreadTarget, contexts: TerminalContextDraft[]) => void;
   setModelSelection: (
     threadRef: ComposerThreadTarget,
@@ -2588,6 +2593,48 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftsByThreadKey[threadKey] = nextDraft;
             }
             return { draftsByThreadKey: nextDraftsByThreadKey };
+          });
+        },
+        prefillDraft: (threadRef, draft) => {
+          // The replacement prompt has no inline placeholders for the draft's
+          // current terminal contexts, so drop them. Otherwise the send path
+          // would still attach contexts the composer no longer shows.
+          get().setTerminalContexts(threadRef, []);
+          get().setPrompt(threadRef, draft.prompt);
+          // Append by attachment id only. addImages also dedupes by name, type
+          // and size, which would drop a restored original that merely matches a
+          // different image already in the draft.
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          if (threadKey.length === 0 || draft.images.length === 0) {
+            return;
+          }
+          set((state) => {
+            const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
+            const existingIds = new Set(existing.images.map((image) => image.id));
+            const acceptedPreviewUrls = new Set(existing.images.map((image) => image.previewUrl));
+            const incoming: ComposerImageAttachment[] = [];
+            for (const image of draft.images) {
+              if (existingIds.has(image.id)) {
+                if (!acceptedPreviewUrls.has(image.previewUrl)) {
+                  revokeObjectPreviewUrl(image.previewUrl);
+                }
+                continue;
+              }
+              existingIds.add(image.id);
+              incoming.push(image);
+            }
+            if (incoming.length === 0) {
+              return state;
+            }
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [threadKey]: {
+                  ...existing,
+                  images: [...existing.images, ...incoming],
+                },
+              },
+            };
           });
         },
         setTerminalContexts: (threadRef, contexts) => {

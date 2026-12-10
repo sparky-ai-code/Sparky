@@ -368,11 +368,11 @@ type CheckpointRevertOutcome =
 function matchCheckpointRevertOutcome(
   event: OrchestrationEvent,
   input: { readonly threadId: string; readonly turnCount: number },
-): Option.Option<CheckpointRevertOutcome> {
+): CheckpointRevertOutcome | undefined {
   if (event.type === "thread.reverted") {
     return event.payload.threadId === input.threadId && event.payload.turnCount === input.turnCount
-      ? Option.some({ _tag: "reverted" as const })
-      : Option.none();
+      ? { _tag: "reverted" }
+      : undefined;
   }
   if (
     event.type === "thread.activity-appended" &&
@@ -380,15 +380,17 @@ function matchCheckpointRevertOutcome(
     event.payload.activity.kind === "checkpoint.revert.failed"
   ) {
     const payload = event.payload.activity.payload;
-    if (typeof payload === "object" && payload !== null && "turnCount" in payload) {
-      if (payload.turnCount !== input.turnCount) {
-        return Option.none();
-      }
+    if (
+      typeof payload === "object" &&
+      payload !== null &&
+      "turnCount" in payload &&
+      payload.turnCount === input.turnCount
+    ) {
       const detail = "detail" in payload && typeof payload.detail === "string" ? payload.detail : "";
-      return Option.some({ _tag: "failed" as const, detail });
+      return { _tag: "failed", detail };
     }
   }
-  return Option.none();
+  return undefined;
 }
 
 const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
@@ -1216,7 +1218,8 @@ const makeWsRpcLayer = (
         function* (input: { readonly threadId: string; readonly turnCount: number }) {
           const outcome = yield* Deferred.make<CheckpointRevertOutcome>();
           yield* orchestrationEngine.streamDomainEvents.pipe(
-            Stream.filterMap((event) => matchCheckpointRevertOutcome(event, input)),
+            Stream.map((event) => matchCheckpointRevertOutcome(event, input)),
+            Stream.filter((match): match is CheckpointRevertOutcome => match !== undefined),
             Stream.take(1),
             Stream.runForEach((match) => Deferred.succeed(outcome, match)),
             Effect.timeoutOption(CHECKPOINT_REVERT_OUTCOME_TIMEOUT),

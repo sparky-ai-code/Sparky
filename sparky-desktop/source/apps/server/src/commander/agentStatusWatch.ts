@@ -416,6 +416,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
       if (delivery.report.commanderId !== commanderId) continue;
       clearTimer(delivery);
       deliveries.delete(delivery);
+      heldDeliveries.delete(delivery);
     }
   };
 

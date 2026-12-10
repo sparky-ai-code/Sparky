@@ -149,14 +149,15 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       return;
     }
 
-    // Terminal outcome: record, then decide what the user sees. The judge above may have run for
-    // a while, and a re-command can have moved the trigger meanwhile, so the owner is read now.
+    // Terminal outcome: record, then decide what the user sees. A re-command can move the trigger
+    // at any point, so the owner is read right before each delivery, not once.
     retryState.delete(key);
-    const commanderId = ports.currentCommanderId ? await ports.currentCommanderId(trigger) : trigger.commanderId;
+    const ownerNow = async (): Promise<string> =>
+      ports.currentCommanderId ? ports.currentCommanderId(trigger) : trigger.commanderId;
     const resolution = resolutionFor(decision);
     const shownInChat = shouldShowInChat(trigger.displayMode, resolution);
     await ports.appendActivity({
-      commanderId,
+      commanderId: await ownerNow(),
       triggerId: trigger.id,
       triggerName: trigger.name,
       threadId: event.threadId,
@@ -167,7 +168,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       shownInChat,
     });
     await ports.reportToInbox({
-      commanderId,
+      commanderId: await ownerNow(),
       message: describeOutcome({
         triggerName: trigger.name,
         threadId: event.threadId,
@@ -178,7 +179,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
     });
     if (shownInChat) {
       await ports.showInChat({
-        commanderId,
+        commanderId: await ownerNow(),
         threadId: event.threadId,
         triggerName: trigger.name,
         resolution,

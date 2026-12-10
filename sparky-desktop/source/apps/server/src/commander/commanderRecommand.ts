@@ -28,6 +28,8 @@ import * as Schema from "effect/Schema";
 export const RECOMMAND_RECENT_MESSAGE_COUNT = 5;
 /** Longest text kept for one message in the handover. */
 export const RECOMMAND_MESSAGE_CHAR_LIMIT = 4000;
+/** Reads of the old thread for messages sent while the replacement is prepared, before the hand-over commits. */
+export const RECOMMAND_CATCH_UP_ROUNDS = 3;
 
 /** The part of a thread that re-command reads. */
 export interface RecommandThreadSnapshot {
@@ -259,6 +261,20 @@ export function makeCommanderRecommandHandler(
       });
       await ports.ask(newThreadId, buildHandoverText({ summary, messages: thread.messages }));
 
+      // The old thread keeps accepting user messages until the hand-over commits, and the handover
+      // text only has the messages from before the summary. Forward the rest now, before the commit,
+      // so a failure here leaves the old Commander the active one. Each round reads again, which
+      // picks up messages sent while the previous forward was running.
+      let seen = thread.messages;
+      for (let round = 0; round < RECOMMAND_CATCH_UP_ROUNDS; round += 1) {
+        const latest = await ports.readThread(threadId);
+        if (!latest) break;
+        const missed = userMessagesAcceptedSince(seen, latest.messages);
+        seen = latest.messages;
+        if (missed.length === 0) break;
+        await ports.ask(newThreadId, buildCatchUpText(missed));
+      }
+
       await ports.handOver(threadId, newThreadId);
       try {
         await ports.moveTriggers(threadId, newThreadId);
@@ -277,14 +293,6 @@ export function makeCommanderRecommandHandler(
           });
         }
         throw cause;
-      }
-
-      // The old thread accepted messages while the summary and the handover were running, and they
-      // are not in the handover text. The hand-over has committed, so a fresh read holds them all.
-      const latest = await ports.readThread(threadId);
-      const missed = latest ? userMessagesAcceptedSince(thread.messages, latest.messages) : [];
-      if (missed.length > 0) {
-        await ports.ask(newThreadId, buildCatchUpText(missed));
       }
 
       publish({ commanderId: threadId, status: "done", newThreadId, recordedAt: ports.now() });

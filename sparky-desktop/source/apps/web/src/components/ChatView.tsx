@@ -4924,6 +4924,11 @@ function ChatViewContent(props: ChatViewProps) {
       },
     });
 
+    // The queue keeps each image as a data URL, so the composer's blob previews are
+    // no longer needed. Clearing the composer does not revoke them.
+    for (const image of images) {
+      if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
+    }
     promptRef.current = "";
     clearComposerDraftContent(composerDraftTarget);
     composerRef.current?.resetCursorState();

@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - The test waits one macrotask for the promise-based status watch queue.
 import { describe, expect, it } from "vite-plus/test";
 import type { OrchestrationEvent } from "@sparky/contracts";
 

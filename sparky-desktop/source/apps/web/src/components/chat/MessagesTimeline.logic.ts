@@ -509,6 +509,14 @@ function isAgentStatusWorkEntry(entry: WorkLogEntry): boolean {
   return entry.sourceActivityKind === "commander.agent.status";
 }
 
+/** A Commander turn whose messages are hidden from the visible timeline. */
+export interface HiddenTurnStart {
+  readonly turnId: TurnId;
+  readonly startedAt: string;
+}
+
+const NO_HIDDEN_TURN_STARTS: ReadonlyArray<HiddenTurnStart> = [];
+
 /**
  * Finds agent-status entries that resume a Commander after its last settled
  * turn. An entry qualifies only when the reply before it is complete and no
@@ -518,17 +526,40 @@ function isAgentStatusWorkEntry(entry: WorkLogEntry): boolean {
 function deriveContinuedWorkingEntryIds(
   timelineEntries: ReadonlyArray<TimelineEntry>,
   unsettledTurnId: TurnId | null,
-  latestTurnId: TurnId | null,
+  hiddenTurnStarts: ReadonlyArray<HiddenTurnStart>,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
+  const hiddenStarts = hiddenTurnStarts
+    .map((turn) => ({ turnId: turn.turnId, ms: Date.parse(turn.startedAt) }))
+    .filter((turn) => Number.isFinite(turn.ms));
+  // A hidden turn that began after the status and no later than `untilMs` means
+  // the status resumed the Commander. A turn already running before it does not.
+  const hiddenTurnStartedWithin = (
+    pending: { readonly turnId: TurnId; readonly ms: number },
+    untilMs: number,
+  ) =>
+    hiddenStarts.some(
+      (turn) => turn.turnId !== pending.turnId && turn.ms >= pending.ms && turn.ms <= untilMs,
+    );
   // Turn of the last reply, while that reply is complete and its turn is not running.
   let settledTurnId: TurnId | null = null;
   // The first agent-status entry after a settled reply. Later ones in the same run reuse it.
-  let candidate: { readonly entryId: string; readonly turnId: TurnId } | null = null;
+  let candidate: {
+    readonly entryId: string;
+    readonly turnId: TurnId;
+    readonly ms: number;
+  } | null = null;
 
   for (const entry of timelineEntries) {
     if (entry.kind === "message") {
       if (entry.message.role === "user") {
+        // A hidden continuation that began before this user message still counts.
+        if (
+          candidate !== null &&
+          hiddenTurnStartedWithin(candidate, Date.parse(entry.createdAt))
+        ) {
+          ids.add(candidate.entryId);
+        }
         // A user message starts its own turn, so this run is not an agent resume.
         settledTurnId = null;
         candidate = null;
@@ -548,7 +579,11 @@ function deriveContinuedWorkingEntryIds(
     if (entry.kind !== "work") continue;
     if (isAgentStatusWorkEntry(entry.entry)) {
       if (candidate === null && settledTurnId !== null) {
-        candidate = { entryId: entry.id, turnId: settledTurnId };
+        candidate = {
+          entryId: entry.id,
+          turnId: settledTurnId,
+          ms: Date.parse(entry.createdAt),
+        };
       }
       continue;
     }
@@ -563,8 +598,8 @@ function deriveContinuedWorkingEntryIds(
     }
   }
   // A resumed turn can be hidden (Commander-internal), so no visible entry shows
-  // it. The thread's newest turn still records that a different turn started.
-  if (candidate !== null && latestTurnId !== null && latestTurnId !== candidate.turnId) {
+  // it. Any hidden turn that began after the status still counts.
+  if (candidate !== null && hiddenTurnStartedWithin(candidate, Number.POSITIVE_INFINITY)) {
     ids.add(candidate.entryId);
   }
   return ids;
@@ -624,6 +659,8 @@ export function deriveMessagesTimelineRows(input: {
   revertTurnCountByUserMessageId: ReadonlyMap<MessageId, number>;
   /** Set only for Commander threads; enables the continued-working divider. */
   commanderName?: string | null;
+  /** Hidden Commander turns and when each began; they are absent from timelineEntries. */
+  hiddenTurnStarts?: ReadonlyArray<HiddenTurnStart>;
 }): MessagesTimelineRow[] {
   const nextRows: MessagesTimelineRow[] = [];
   const durationStartByMessageId = computeMessageDurationStart(
@@ -686,7 +723,7 @@ export function deriveMessagesTimelineRows(input: {
       ? deriveContinuedWorkingEntryIds(
           input.timelineEntries,
           effectiveUnsettledTurnId,
-          input.latestTurn?.turnId ?? null,
+          input.hiddenTurnStarts ?? NO_HIDDEN_TURN_STARTS,
         )
       : null;
   const hasVisibleStreamingAssistant =

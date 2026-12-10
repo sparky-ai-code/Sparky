@@ -159,6 +159,7 @@ import {
   type MessagesTimelineRow,
   TIMELINE_MINIMAP_MIN_ITEMS,
   type TimelineLatestTurn,
+  type HiddenTurnStart,
   CONTINUED_WORKING_DIVIDER_TONE_CLASS,
 } from "./MessagesTimeline.logic";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
@@ -289,6 +290,8 @@ interface MessagesTimelineProps {
   hideEmptyPlaceholder?: boolean;
   /** Commander thread name for the continued-working divider; null for other threads. */
   commanderName?: string | null;
+  /** Hidden Commander turns and their start times, for the continued-working divider. */
+  hiddenTurnStarts?: ReadonlyArray<HiddenTurnStart>;
   threadFindQuery?: string;
   threadFindActive?: ThreadFindActive | null;
   /** Bumped on each explicit find Next/Previous so a repeated hit is revealed again. */
@@ -341,6 +344,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onStartReached,
   focusRequest,
   commanderName = null,
+  hiddenTurnStarts,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -434,9 +438,11 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         turnDiffSummaryByAssistantMessageId,
         revertTurnCountByUserMessageId,
         commanderName,
+        hiddenTurnStarts,
       }),
     [
       commanderName,
+      hiddenTurnStarts,
       timelineEntries,
       latestTurn,
       runningTurnId,

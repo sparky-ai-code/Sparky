@@ -69,4 +69,10 @@ describe("heartbeat instructions", () => {
     expect(HEARTBEAT_INSTRUCTIONS).toContain("heartbeat_clear");
     expect(HEARTBEAT_INSTRUCTIONS).toContain("heartbeat_list");
   });
+
+  // These argument names must match the heartbeat_set schema on the server (PR #231).
+  it("use the server argument names", () => {
+    expect(HEARTBEAT_INSTRUCTIONS).toContain("{ delaySeconds, prompt, recurring }");
+    expect(HEARTBEAT_INSTRUCTIONS).not.toContain("intervalSeconds");
+  });
 });

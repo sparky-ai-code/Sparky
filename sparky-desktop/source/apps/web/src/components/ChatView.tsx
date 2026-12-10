@@ -4847,10 +4847,13 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const threadId = activeThread.id;
     const failedTurnKey = `${threadId}:${retryableTurn.turnId}`;
-    // Read the composer's effective model the way a normal Send does.
+    // The composer handle is shared across split panes, so trust its model only
+    // when it belongs to this thread. Otherwise keep the stored thread model.
     const retrySendContext = composerRef.current?.getSendContext();
     const retryModelSelection: ModelSelection =
-      retrySendContext?.selectedModelSelection ?? activeThread.modelSelection;
+      (retrySendContext?.activeThreadId === threadId
+        ? retrySendContext.selectedModelSelection
+        : null) ?? activeThread.modelSelection;
     sendInFlightRef.current = true;
     setRetryingThreadId(threadId);
     try {
@@ -4898,7 +4901,7 @@ function ChatViewContent(props: ChatViewProps) {
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
         createdAt: new Date().toISOString(),
-        ...(retrySendContext?.selectedModel ? { modelSelection: retryModelSelection } : {}),
+        modelSelection: retryModelSelection,
         runtimeMode,
         interactionMode,
       });

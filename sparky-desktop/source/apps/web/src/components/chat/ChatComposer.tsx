@@ -438,6 +438,8 @@ export interface ChatComposerHandle {
   }) => void;
   addTerminalContext: (selection: TerminalContextSelection) => void;
   getSendContext: () => {
+    /** Thread this composer belongs to; the handle is shared across split panes. */
+    activeThreadId: string | null;
     prompt: string;
     images: ComposerImageAttachment[];
     terminalContexts: TerminalContextDraft[];
@@ -1994,6 +1996,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(nextCollapsedCursor));
       },
       getSendContext: () => ({
+        activeThreadId,
         prompt: promptRef.current,
         images: composerImagesRef.current,
         terminalContexts: composerTerminalContextsRef.current,
@@ -2020,6 +2023,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerElementContextsRef,
       composerPreviewAnnotations,
       composerReviewComments,
+      activeThreadId,
       isConnecting,
       isComposerApprovalState,
       pendingUserInputs.length,

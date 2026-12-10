@@ -1,5 +1,6 @@
 import type {
   EnvironmentId,
+  MessageId,
   ModelSelection,
   ThreadId,
   TurnId,
@@ -47,6 +48,7 @@ function entry(threadKey: string, overrides: Partial<QueuedTurnEntry> = {}): Que
     userReleased: false,
     failureMessage: null,
     payload: {
+      messageId: "message-1" as MessageId,
       text: "next step",
       title: "next step",
       modelSelection: { instanceId: "default", model: "model-a" } as ModelSelection,

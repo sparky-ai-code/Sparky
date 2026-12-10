@@ -64,7 +64,12 @@ export const QueuedMessageCard = memo(function QueuedMessageCard({
       )}
     >
       <div className="min-w-0 flex-1">
-        <p className={cn("text-xs", isHeld ? "text-destructive" : "text-muted-foreground/80")}>
+        {/* Announced as it changes, so a failed send is not missed. The buttons sit outside it. */}
+        <p
+          role="status"
+          aria-live="polite"
+          className={cn("text-xs", isHeld ? "text-destructive" : "text-muted-foreground/80")}
+        >
           {describeStatus(status, failureMessage)}
         </p>
         <p className="mt-0.5 truncate text-foreground/80">

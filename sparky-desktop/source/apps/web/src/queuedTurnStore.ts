@@ -1,4 +1,5 @@
 import type {
+  CommandId,
   EnvironmentId,
   MessageId,
   ModelSelection,
@@ -70,6 +71,12 @@ export interface QueuedTurnEntry {
   readonly failureMessage: string | null;
   readonly payload: QueuedTurnPayload;
   readonly draft: QueuedTurnDraft;
+  /**
+   * The command id of the last start-turn request. It is kept after an ambiguous
+   * failure, so the server can deduplicate a request that did land. It is cleared
+   * after a definitive rejection, so the next Send is a new command.
+   */
+  readonly commandId?: CommandId | null;
 }
 
 export type QueuedTurnShellSnapshot = Pick<
@@ -86,13 +93,18 @@ export type QueuedTurnReadiness = "busy" | "settled" | "failed";
  */
 export function resolveQueuedTurnReadiness(shell: QueuedTurnShellSnapshot): QueuedTurnReadiness {
   if (shell.session?.activeTurnId != null) return "busy";
-  if (shell.hasPendingApprovals || shell.hasPendingUserInput) return "busy";
   const latestTurn = shell.latestTurn;
+  // A terminal failure is classified before pending requests. A provider failure
+  // can leave a stale approval row behind, and it must not block the queue forever.
   if (latestTurn === null) {
     // An interrupted or errored session can lose its latest turn in the projection.
     const status = shell.session?.status;
-    return status === "interrupted" || status === "error" ? "failed" : "settled";
+    if (status === "interrupted" || status === "error") return "failed";
+  } else if (latestTurn.state === "error" || latestTurn.state === "interrupted") {
+    return "failed";
   }
+  if (shell.hasPendingApprovals || shell.hasPendingUserInput) return "busy";
+  if (latestTurn === null) return "settled";
   if (latestTurn.state === "running") return "busy";
   if (latestTurn.state === "completed") return "settled";
   return "failed";
@@ -103,7 +115,7 @@ interface QueuedTurnState {
   readonly enqueue: (entry: QueuedTurnEntry) => void;
   readonly update: (
     threadKey: string,
-    patch: Partial<Pick<QueuedTurnEntry, "status" | "userReleased" | "failureMessage">>,
+    patch: Partial<Pick<QueuedTurnEntry, "status" | "userReleased" | "failureMessage" | "commandId">>,
   ) => void;
   /** Marks a held message for sending now, as if the turn had settled. */
   readonly release: (threadKey: string) => void;

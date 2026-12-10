@@ -4,8 +4,10 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@sparky/client-runtime/state/runtime";
+import type { CommandId } from "@sparky/contracts";
 import { useEffect, useRef } from "react";
 
+import { newCommandId } from "../lib/utils";
 import {
   type QueuedTurnEntry,
   resolveQueuedTurnReadiness,
@@ -20,6 +22,18 @@ function describeFailure(result: AtomCommandResult<unknown, unknown>): string {
   if (isAtomCommandInterrupted(result)) return "the request was interrupted.";
   const error = squashAtomCommandFailure(result);
   return error instanceof Error ? error.message : "the request failed.";
+}
+
+/**
+ * True when the server may already have accepted the command, so a resend must
+ * reuse its id. A transport loss, an interrupt or a defect is ambiguous. A
+ * tagged error from the server is a definitive rejection.
+ */
+function isAmbiguousDispatchFailure(result: AtomCommandResult<unknown, unknown>): boolean {
+  if (isAtomCommandInterrupted(result)) return true;
+  const error: unknown = squashAtomCommandFailure(result);
+  if (typeof error !== "object" || error === null || !("_tag" in error)) return true;
+  return error._tag === "EnvironmentRpcUnavailableError";
 }
 
 /**
@@ -42,13 +56,16 @@ export function QueuedTurnDispatcher() {
 
   // The send closes over the latest command functions. The ref keeps the effect
   // from re-running just because those identities changed.
-  const sendRef = useRef<(entry: QueuedTurnEntry) => Promise<void>>(async () => {});
-  sendRef.current = async (entry) => {
-    const hold = (reason: string) =>
+  const sendRef = useRef<(entry: QueuedTurnEntry, commandId: CommandId) => Promise<void>>(
+    async () => {},
+  );
+  sendRef.current = async (entry, commandId) => {
+    const hold = (reason: string, patch: { readonly commandId?: CommandId | null } = {}) =>
       useQueuedTurnStore.getState().update(entry.threadKey, {
         status: "held",
         userReleased: false,
         failureMessage: `Not sent: ${reason}`,
+        ...patch,
       });
     try {
       // The server builds the turn from the thread's stored settings. The shell
@@ -79,9 +96,12 @@ export function QueuedTurnDispatcher() {
         return hold(describeFailure(interactionResult));
       }
 
+      // The same command id is reused on every Send of this message, so a request
+      // that reached the server before a dropped connection is deduplicated.
       const result = await startThreadTurn({
         environmentId: entry.environmentId,
         input: {
+          commandId,
           threadId: entry.threadId,
           message: {
             messageId: entry.payload.messageId,
@@ -97,11 +117,18 @@ export function QueuedTurnDispatcher() {
           createdAt: new Date().toISOString(),
         },
       });
-      if (result._tag === "Failure") return hold(describeFailure(result));
+      if (result._tag === "Failure") {
+        // A definitive rejection gets a fresh id on the next Send, because the
+        // server keeps rejected command ids and would refuse a retry forever.
+        return hold(describeFailure(result), {
+          commandId: isAmbiguousDispatchFailure(result) ? commandId : null,
+        });
+      }
       useQueuedTurnStore.getState().remove(entry.threadKey);
     } catch (error: unknown) {
       // Never leave the entry in "dispatching", or it would be stuck forever.
-      hold(error instanceof Error ? error.message : "the request failed.");
+      // The request may have landed, so the command id is kept.
+      hold(error instanceof Error ? error.message : "the request failed.", { commandId });
     }
   };
 
@@ -130,8 +157,11 @@ export function QueuedTurnDispatcher() {
         }
       }
       // Mark it before the request leaves, so a re-run of this effect cannot send it twice.
-      store.update(entry.threadKey, { status: "dispatching", failureMessage: null });
-      void sendRef.current(entry);
+      // The command id is persisted with the mark. A reload mid-send then holds the
+      // message with the same id, instead of minting one that could send it again.
+      const commandId = entry.commandId ?? newCommandId();
+      store.update(entry.threadKey, { status: "dispatching", failureMessage: null, commandId });
+      void sendRef.current(entry, commandId);
     }
   }, [entriesByThreadKey, shells]);
 

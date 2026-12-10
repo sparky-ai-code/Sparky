@@ -4943,19 +4943,13 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const store = useQueuedTurnStore.getState();
     store.update(entry.threadKey, { status: "editing" });
-    const images = await Promise.all(
-      entry.draft.images.map(async (image) => {
-        const file = await dataUrlToFile(image.dataUrl, image.name, image.mimeType);
-        return {
-          type: "image" as const,
-          id: image.id,
-          name: image.name,
-          mimeType: image.mimeType,
-          sizeBytes: image.sizeBytes,
-          previewUrl: URL.createObjectURL(file),
-          file,
-        };
-      }),
+    // Object URLs are created only after every guard below passes. Creating them
+    // earlier leaked blob URLs whenever the edit was abandoned.
+    const files = await Promise.all(
+      entry.draft.images.map(async (image) => ({
+        image,
+        file: await dataUrlToFile(image.dataUrl, image.name, image.mimeType),
+      })),
     ).catch((error: unknown) => {
       store.update(entry.threadKey, {
         status: "held",
@@ -4970,7 +4964,7 @@ function ChatViewContent(props: ChatViewProps) {
       );
       return null;
     });
-    if (images === null) return;
+    if (files === null) return;
     // The user may have switched threads while the files were read. The composer
     // on screen is then another thread's, so keep this message held for its own thread.
     if (latestThreadKeyRef.current !== entry.threadKey) {
@@ -4990,7 +4984,18 @@ function ChatViewContent(props: ChatViewProps) {
       return;
     }
     store.remove(entry.threadKey);
-    restoreComposerDraft({ ...entry.draft, images });
+    restoreComposerDraft({
+      ...entry.draft,
+      images: files.map(({ image, file }) => ({
+        type: "image" as const,
+        id: image.id,
+        name: image.name,
+        mimeType: image.mimeType,
+        sizeBytes: image.sizeBytes,
+        previewUrl: URL.createObjectURL(file),
+        file,
+      })),
+    });
   };
 
   const onRemoveQueuedTurn = () => {

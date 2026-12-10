@@ -243,6 +243,22 @@ export function resolveSendEnvMode(input: {
   return input.isGitRepo ? input.requestedEnvMode : "local";
 }
 
+const ATTACHMENT_REFETCH_TIMEOUT_MS = 15_000;
+
+/**
+ * Downloads a stored attachment and returns it as a data URL for re-upload. The
+ * deadline covers the body too, so a stalled transfer rejects instead of holding
+ * the retry's send reservation.
+ */
+export async function fetchAttachmentDataUrl(url: string): Promise<string> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(ATTACHMENT_REFETCH_TIMEOUT_MS) });
+  if (!response.ok) {
+    throw new Error(`Attachment request failed with status ${response.status}.`);
+  }
+  const blob = await response.blob();
+  return readFileAsDataUrl(new File([blob], "attachment", { type: blob.type }));
+}
+
 export function cloneComposerImageForRetry(
   image: ComposerImageAttachment,
 ): ComposerImageAttachment {
@@ -257,6 +273,51 @@ export function cloneComposerImageForRetry(
   } catch {
     return image;
   }
+}
+
+/**
+ * Rebuilds composer image attachments from a sent message's image attachments
+ * so they can be restored into the composer for edit-and-resend. Each image is
+ * re-read from its preview blob URL and given a fresh object URL that the
+ * composer owns. Images whose preview is no longer readable are skipped.
+ */
+export async function restoreComposerImagesFromAttachments(
+  attachments: ReadonlyArray<{
+    id: string;
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    previewUrl?: string | undefined;
+  }>,
+): Promise<ComposerImageAttachment[]> {
+  const restored: ComposerImageAttachment[] = [];
+  for (const attachment of attachments) {
+    if (!attachment.previewUrl) {
+      continue;
+    }
+    try {
+      const response = await fetch(attachment.previewUrl);
+      if (!response.ok) {
+        continue;
+      }
+      const blob = await response.blob();
+      const file = new File([blob], attachment.name, {
+        type: attachment.mimeType,
+        lastModified: Date.now(),
+      });
+      restored.push({
+        id: attachment.id,
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+        previewUrl: URL.createObjectURL(file),
+        file,
+      } as ComposerImageAttachment);
+    } catch {
+      // Preview no longer readable; skip this image rather than failing the edit.
+    }
+  }
+  return restored;
 }
 
 export function deriveComposerSendState(options: {

@@ -38,6 +38,21 @@ export class ElectronDialogPickFileOrFolderError extends Schema.TaggedErrorClass
   }
 }
 
+export class ElectronDialogShowSaveDialogError extends Schema.TaggedErrorClass<ElectronDialogShowSaveDialogError>()(
+  "ElectronDialogShowSaveDialogError",
+  {
+    ownerWindowId: Schema.NullOr(Schema.Number),
+    defaultPath: Schema.NullOr(Schema.String),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    const owner = this.ownerWindowId === null ? "the application" : `window ${this.ownerWindowId}`;
+    const defaultPath = this.defaultPath === null ? "no default path" : this.defaultPath;
+    return `Failed to open the Electron save dialog for ${owner} with ${defaultPath}.`;
+  }
+}
+
 export class ElectronDialogConfirmError extends Schema.TaggedErrorClass<ElectronDialogConfirmError>()(
   "ElectronDialogConfirmError",
   {
@@ -85,6 +100,7 @@ export class ElectronDialogShowErrorBoxError extends Schema.TaggedErrorClass<Ele
 export const ElectronDialogError = Schema.Union([
   ElectronDialogPickFolderError,
   ElectronDialogPickFileOrFolderError,
+  ElectronDialogShowSaveDialogError,
   ElectronDialogConfirmError,
   ElectronDialogShowMessageBoxError,
   ElectronDialogShowErrorBoxError,
@@ -106,6 +122,11 @@ export interface ElectronDialogConfirmInput {
   readonly message: string;
 }
 
+export interface ElectronDialogShowSaveDialogInput {
+  readonly owner: Option.Option<Electron.BrowserWindow>;
+  readonly defaultPath: Option.Option<string>;
+}
+
 export class ElectronDialog extends Context.Service<
   ElectronDialog,
   {
@@ -115,6 +136,9 @@ export class ElectronDialog extends Context.Service<
     readonly pickFileOrFolder: (
       input: ElectronDialogPickFileOrFolderInput,
     ) => Effect.Effect<Option.Option<string>, ElectronDialogPickFileOrFolderError>;
+    readonly showSaveDialog: (
+      input: ElectronDialogShowSaveDialogInput,
+    ) => Effect.Effect<Option.Option<string>, ElectronDialogShowSaveDialogError>;
     readonly confirm: (
       input: ElectronDialogConfirmInput,
     ) => Effect.Effect<boolean, ElectronDialogConfirmError>;
@@ -197,6 +221,38 @@ export const make = ElectronDialog.of({
       return Option.none();
     }
     return Option.fromNullishOr(result.filePaths[0]);
+  }),
+  showSaveDialog: Effect.fn("desktop.electron.dialog.showSaveDialog")(function* (input) {
+    const ownerWindowId = Option.match(input.owner, {
+      onNone: () => null,
+      onSome: (owner) => owner.id,
+    });
+    const defaultPath = Option.getOrNull(input.defaultPath);
+    const saveDialogOptions: Electron.SaveDialogOptions = Option.match(input.defaultPath, {
+      onNone: () => ({ filters: [{ name: "Markdown", extensions: ["md"] }] }),
+      onSome: (selectedDefaultPath) => ({
+        defaultPath: selectedDefaultPath,
+        filters: [{ name: "Markdown", extensions: ["md"] }],
+      }),
+    });
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        Option.match(input.owner, {
+          onNone: () => Electron.dialog.showSaveDialog(saveDialogOptions),
+          onSome: (owner) => Electron.dialog.showSaveDialog(owner, saveDialogOptions),
+        }),
+      catch: (cause) =>
+        new ElectronDialogShowSaveDialogError({
+          ownerWindowId,
+          defaultPath,
+          cause,
+        }),
+    });
+
+    if (result.canceled || !result.filePath) {
+      return Option.none();
+    }
+    return Option.some(result.filePath);
   }),
   confirm: Effect.fn("desktop.electron.dialog.confirm")(function* (input) {
     const normalizedMessage = input.message.trim();

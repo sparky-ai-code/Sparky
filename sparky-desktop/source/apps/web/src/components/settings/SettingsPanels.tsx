@@ -39,6 +39,7 @@ import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hos
 import { useTheme } from "../../hooks/useTheme";
 import {
   useClientSettings,
+  useClientSettingsHydrated,
   usePrimarySettings,
   useUpdateClientSettings,
   useUpdatePrimarySettings,
@@ -497,6 +498,12 @@ export function GeneralSettingsPanel() {
   );
   const sidebarLayout = useClientSettings((clientSettings) => clientSettings.sidebarLayout);
   const autoScrollThreads = useClientSettings((clientSettings) => clientSettings.autoScrollThreads);
+  const notifyOnAgentAttention = useClientSettings(
+    (clientSettings) => clientSettings.notifyOnAgentAttention,
+  );
+  // Writes persist the whole settings snapshot, so a toggle made before the
+  // saved settings load could overwrite them with defaults.
+  const clientSettingsHydrated = useClientSettingsHydrated();
   const updateClientSettings = useUpdateClientSettings();
   const observability = useAtomValue(primaryServerObservabilityAtom);
   const serverProviders = useAtomValue(primaryServerProvidersAtom);
@@ -610,6 +617,21 @@ export function GeneralSettingsPanel() {
                 updateClientSettings({ autoScrollThreads: Boolean(checked) })
               }
               aria-label="Auto-scroll threads"
+            />
+          }
+        />
+
+        <SettingsRow
+          title="Notify when an agent needs approval or input"
+          description="Show a desktop notification when a background thread stops and waits for your approval to run a tool or answer a question."
+          control={
+            <Switch
+              checked={notifyOnAgentAttention}
+              disabled={!clientSettingsHydrated}
+              onCheckedChange={(checked) =>
+                updateClientSettings({ notifyOnAgentAttention: Boolean(checked) })
+              }
+              aria-label="Notify when an agent needs approval or input"
             />
           }
         />

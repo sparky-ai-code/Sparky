@@ -156,8 +156,10 @@ export type ProviderUserInputAnswers = typeof ProviderUserInputAnswers.Type;
 export const PROVIDER_SEND_TURN_MAX_INPUT_CHARS = 120_000;
 export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 8;
 export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 25 * 1024 * 1024;
 const PROVIDER_SEND_TURN_MAX_IMAGE_DATA_URL_CHARS = 14_000_000;
+// Base64 of PROVIDER_SEND_TURN_MAX_FILE_BYTES is about 34.9M chars; the rest is the data URL prefix.
+const PROVIDER_SEND_TURN_MAX_FILE_DATA_URL_CHARS = 36_000_000;
 const CHAT_ATTACHMENT_PATH_MAX_CHARS = 4096;
 const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;
 // Correlation id is command id by design in this model.
@@ -209,16 +211,25 @@ export const ChatFolderAttachment = Schema.Struct({
 });
 export type ChatFolderAttachment = typeof ChatFolderAttachment.Type;
 
-const UploadChatFileAttachment = Schema.Struct({
+/** Upload form of a file: the server assigns the id and stores the bytes. */
+export const UploadChatFileAttachment = Schema.Struct({
   type: Schema.Literal("file"),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
   mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_FILE_BYTES)),
   dataUrl: TrimmedNonEmptyString.check(
-    Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_IMAGE_DATA_URL_CHARS),
+    Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_FILE_DATA_URL_CHARS),
   ),
 });
 export type UploadChatFileAttachment = typeof UploadChatFileAttachment.Type;
+
+/** Upload form of a folder: path only, no bytes. The server assigns the id. */
+export const UploadChatFolderAttachment = Schema.Struct({
+  type: Schema.Literal("folder"),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_ATTACHMENT_PATH_MAX_CHARS)),
+});
+export type UploadChatFolderAttachment = typeof UploadChatFolderAttachment.Type;
 
 export const ChatAttachment = Schema.Union([
   ChatImageAttachment,
@@ -229,7 +240,7 @@ export type ChatAttachment = typeof ChatAttachment.Type;
 const UploadChatAttachment = Schema.Union([
   UploadChatImageAttachment,
   UploadChatFileAttachment,
-  ChatFolderAttachment,
+  UploadChatFolderAttachment,
 ]);
 export type UploadChatAttachment = typeof UploadChatAttachment.Type;
 

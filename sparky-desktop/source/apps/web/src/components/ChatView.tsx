@@ -4534,7 +4534,6 @@ function ChatViewContent(props: ChatViewProps) {
           // Folders are referenced by path; their contents are not uploaded.
           return {
             type: "folder" as const,
-            id: attachment.id,
             name: attachment.name,
             path: attachment.path,
           };

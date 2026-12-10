@@ -23,7 +23,9 @@ export function CommanderRecommendMenuItem({
     <MenuItem
       closeOnClick={false}
       data-testid={`thread-recommand-${threadId}`}
-      onClick={() => {
+      onClick={(event) => {
+        // Keep the click from reaching the thread row, which would navigate and may close the sidebar.
+        event.stopPropagation();
         void handleCommanderMenuChoice({ clicked: "commander-recommand", threadId, commanders });
       }}
     >
@@ -32,7 +34,7 @@ export function CommanderRecommendMenuItem({
         <span aria-hidden="true" className="invisible col-start-1 row-start-1">
           Re-command
         </span>
-        <span className="col-start-1 row-start-1">
+        <span aria-live="polite" className="col-start-1 row-start-1">
           {status === "done" ? "done" : "Re-command"}
         </span>
       </span>

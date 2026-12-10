@@ -165,6 +165,12 @@ import {
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
 } from "../modelSelection";
+import {
+  applyProviderInstanceSettings,
+  deriveProviderInstanceEntries,
+  resolveInheritedComposerInstanceId,
+  sortProviderInstanceEntries,
+} from "../providerInstances";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { resolveNewDraftStartFromOrigin } from "../lib/chatThreadActions";
 import {
@@ -225,11 +231,7 @@ import {
   stepThreadFindIndex,
 } from "./chat/threadFind.logic";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
-import {
-  buildAgentNotificationBody,
-  isAgentTurnCompletion,
-  resolveAssistantMessageForTurn,
-} from "./agentCompletionNotification";
+import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
@@ -1193,6 +1195,7 @@ function ChatViewContent(props: ChatViewProps) {
     (store) => store.setStickyModelSelection,
   );
   const timestampFormat = settings.timestampFormat;
+  const autoScrollThreads = settings.autoScrollThreads;
   const autoOpenPlanSidebar = settings.autoOpenPlanSidebar;
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
@@ -2057,64 +2060,18 @@ function ChatViewContent(props: ChatViewProps) {
   useEffect(() => {
     if (phase !== "running") setSteeringStartedAt(null);
   }, [phase]);
-  const notificationTurnStatesRef = useRef(
-    new Map<
-      string,
-      {
-        turnId: TurnId;
-        observedUnsettled: boolean;
-        settled: boolean;
-        notified: boolean;
-      }
-    >(),
-  );
+  // Completion notifications are raised by ThreadNotificationCenter for every
+  // thread. Here we only record which thread is on screen, so that viewing it
+  // in a focused window clears its unread badge.
+  const viewedThreadKey =
+    isElectron && isServerThread && activeThread
+      ? scopedThreadKey({ environmentId: activeThread.environmentId, threadId: activeThread.id })
+      : null;
   useEffect(() => {
-    if (!isElectron || !activeThread || !activeLatestTurn) return;
-
-    const turnId = activeLatestTurn.turnId;
-    const turnKey = `${activeThread.environmentId}:${activeThread.id}:${String(turnId)}`;
-    const states = notificationTurnStatesRef.current;
-    let state = states.get(turnKey);
-    if (!state) {
-      state = {
-        turnId,
-        observedUnsettled: !latestTurnSettled,
-        settled: latestTurnSettled,
-        notified: false,
-      };
-      states.set(turnKey, state);
-      return;
-    }
-
-    const justCompleted = isAgentTurnCompletion({
-      previousTurnId: state.turnId,
-      previousSettled: state.settled,
-      currentTurnId: turnId,
-      currentSettled: latestTurnSettled,
-    });
-    const wasSettled = state.settled;
-    state.settled = latestTurnSettled;
-    if (!latestTurnSettled) {
-      state.observedUnsettled = true;
-      return;
-    }
-    const canAttemptNotification = justCompleted || (wasSettled && latestTurnSettled);
-    if (!state.observedUnsettled || state.notified || !canAttemptNotification) {
-      return;
-    }
-
-    const assistantMessage = resolveAssistantMessageForTurn(activeThread.messages, turnId);
-    const body = assistantMessage ? buildAgentNotificationBody(assistantMessage.text) : "";
-    if (!body) return;
-
-    const desktopBridge = window.desktopBridge;
-    if (!desktopBridge?.showNotification) return;
-    state.notified = true;
-    const title = desktopBridge.getAppBranding?.()?.displayName ?? "Sparky";
-    void desktopBridge.showNotification({ title, body }).catch((error: unknown) => {
-      console.error("Failed to show agent completion notification.", error);
-    });
-  }, [activeLatestTurn, activeThread, isElectron, latestTurnSettled]);
+    const { setViewedThreadKey } = useThreadNotificationStore.getState();
+    setViewedThreadKey(viewedThreadKey);
+    return () => setViewedThreadKey(null);
+  }, [viewedThreadKey]);
   useEffect(() => {
     attachmentPreviewHandoffByMessageIdRef.current = attachmentPreviewHandoffByMessageId;
   }, [attachmentPreviewHandoffByMessageId]);
@@ -2208,7 +2165,9 @@ function ChatViewContent(props: ChatViewProps) {
     if (!serverMessages) return [];
     return serverMessages.map((message) => {
       if (!message.attachments || message.attachments.length === 0) {
-        return steeredMessageIds.has(String(message.id)) ? { ...message, isSteered: true } : message;
+        return steeredMessageIds.has(String(message.id))
+          ? { ...message, isSteered: true }
+          : message;
       }
       return {
         ...message,
@@ -2501,12 +2460,27 @@ function ChatViewContent(props: ChatViewProps) {
   const selectedProviderInstanceId =
     providerStatuses.find((status) => status.instanceId === selectedProviderByThreadId)
       ?.instanceId ?? null;
-  const activeProviderInstanceId =
-    selectedProviderInstanceId ??
+  const providerInstanceEntries = useMemo(
+    () =>
+      sortProviderInstanceEntries(
+        applyProviderInstanceSettings(deriveProviderInstanceEntries(providerStatuses), settings),
+      ),
+    [providerStatuses, settings],
+  );
+  const inheritedProviderInstanceId =
     activeThread?.session?.providerInstanceId ??
     activeThread?.modelSelection.instanceId ??
     activeProject?.defaultModelSelection?.instanceId ??
     null;
+  // Keep the banner on the same instance the composer resolves: an unstarted
+  // thread whose inherited instance has no models (an unconnected Sparky) must
+  // not surface that instance's "connect a model" status while another
+  // instance, such as Claude Code, is ready.
+  const activeProviderInstanceId =
+    selectedProviderInstanceId ??
+    (lockedProvider
+      ? inheritedProviderInstanceId
+      : resolveInheritedComposerInstanceId(providerInstanceEntries, inheritedProviderInstanceId));
   const activeProviderStatus = useMemo(() => {
     if (activeProviderInstanceId) {
       return (
@@ -2649,12 +2623,9 @@ function ChatViewContent(props: ChatViewProps) {
   }, [focusComposer]);
   const addPluginToComposer = useCallback(
     (pluginId: PluginId) => {
-      composerRef.current?.insertTextAtEnd(
-        `${serializePluginToken(pluginId)} `,
-        {
-          ensureLeadingBoundary: true,
-        },
-      );
+      composerRef.current?.insertTextAtEnd(`${serializePluginToken(pluginId)} `, {
+        ensureLeadingBoundary: true,
+      });
     },
     [composerRef],
   );
@@ -3885,7 +3856,7 @@ function ChatViewContent(props: ChatViewProps) {
   }, []);
 
   useEffect(() => {
-    if (!activeThread?.id) {
+    if (!autoScrollThreads || !activeThread?.id) {
       return;
     }
     if (liveFollowUserScrollGenerationRef.current !== anchorUserScrollGenerationRef.current) {
@@ -3945,6 +3916,7 @@ function ChatViewContent(props: ChatViewProps) {
     };
   }, [
     activeThread?.id,
+    autoScrollThreads,
     timelineEntries,
     getActiveTimelineTurnMetrics,
     timelineRealContentOverflowsViewport,
@@ -5759,6 +5731,7 @@ function ChatViewContent(props: ChatViewProps) {
                 contentInsetEndAdjustment={composerOverlayHeight}
                 onIsAtEndChange={onIsAtEndChange}
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
+                autoScrollThreads={autoScrollThreads}
                 hideEmptyPlaceholder={isDraftHeroState}
                 threadFindQuery={threadFindOpen ? threadFindQuery : ""}
                 threadFindActive={threadFindOpen ? threadFindActive : null}

@@ -498,6 +498,7 @@ export function GeneralSettingsPanel() {
     (clientSettings) => clientSettings.sidebarThreadsGroupedByProject,
   );
   const sidebarLayout = useClientSettings((clientSettings) => clientSettings.sidebarLayout);
+  const autoScrollThreads = useClientSettings((clientSettings) => clientSettings.autoScrollThreads);
   const updateClientSettings = useUpdateClientSettings();
   const observability = useAtomValue(primaryServerObservabilityAtom);
   const serverProviders = useAtomValue(primaryServerProvidersAtom);
@@ -597,6 +598,20 @@ export function GeneralSettingsPanel() {
                 updateClientSettings({ sidebarThreadsGroupedByProject: Boolean(checked) })
               }
               aria-label="Group threads by project"
+            />
+          }
+        />
+
+        <SettingsRow
+          title="Auto-scroll threads"
+          description="Keep the conversation at the latest message as new content arrives."
+          control={
+            <Switch
+              checked={autoScrollThreads}
+              onCheckedChange={(checked) =>
+                updateClientSettings({ autoScrollThreads: Boolean(checked) })
+              }
+              aria-label="Auto-scroll threads"
             />
           }
         />

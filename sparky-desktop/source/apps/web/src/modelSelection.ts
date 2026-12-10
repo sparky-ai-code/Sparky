@@ -22,12 +22,19 @@ import {
   resolveSelectableProvider,
 } from "./providerModels";
 import { ModelEsque } from "./components/chat/providerIconUtils";
-import { type ProviderInstanceEntry, deriveProviderInstanceEntries } from "./providerInstances";
+import {
+  type ProviderInstanceEntry,
+  deriveProviderInstanceEntries,
+  pickDefaultComposerInstance,
+} from "./providerInstances";
 import { sortModelsForProviderInstance } from "./modelOrdering";
 
 const MAX_CUSTOM_MODEL_COUNT = 32;
 export const MAX_CUSTOM_MODEL_LENGTH = 256;
-function isOllamaCloudConfigured(settings: UnifiedSettings, instanceId: ProviderInstanceId): boolean {
+function isOllamaCloudConfigured(
+  settings: UnifiedSettings,
+  instanceId: ProviderInstanceId,
+): boolean {
   return (
     settings.providerInstances[instanceId]?.environment?.some(
       (variable) => variable.name === "OLLAMA_CLOUD_CONFIGURED" && variable.value === "true",
@@ -36,7 +43,6 @@ function isOllamaCloudConfigured(settings: UnifiedSettings, instanceId: Provider
 }
 
 const DEFAULT_TEXT_GENERATION_INSTANCE_ID = ProviderInstanceId.make("codex");
-
 
 /**
  * Resolve the custom-model list for a given instance, preferring the
@@ -299,11 +305,19 @@ export function resolveAppModelSelectionState(
     model: DEFAULT_GIT_TEXT_GENERATION_MODEL,
   };
   const entries = deriveProviderInstanceEntries(providers);
+  // An instance with no models (for example a Sparky with nothing connected)
+  // cannot serve the selection, so it yields to one that can.
   const selectedEntry = entries.find(
-    (entry) => entry.instanceId === selection.instanceId && entry.enabled && entry.isAvailable,
+    (entry) =>
+      entry.instanceId === selection.instanceId &&
+      entry.enabled &&
+      entry.isAvailable &&
+      entry.models.length > 0,
   );
   const entry =
-    selectedEntry ?? entries.find((candidate) => candidate.enabled && candidate.isAvailable);
+    selectedEntry ??
+    pickDefaultComposerInstance(entries) ??
+    entries.find((candidate) => candidate.enabled && candidate.isAvailable);
   if (entry) {
     // When the instance changed due to fallback (e.g. selected instance was disabled),
     // don't carry over the old instance's model — use the fallback instance's default.

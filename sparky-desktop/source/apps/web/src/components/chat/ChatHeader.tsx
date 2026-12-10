@@ -2,6 +2,7 @@ import {
   type ClientSettings,
   type EnvironmentId,
   type EditorId,
+  type OrchestrationThreadActivity,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type ThreadId,
@@ -9,11 +10,9 @@ import {
 import { scopeThreadRef } from "@sparky/client-runtime/environment";
 import { memo } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { EllipsisIcon } from "lucide-react";
 import GitActionsControl from "../GitActionsControl";
 import { type DraftId } from "~/composerDraftStore";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import ProjectScriptsControl, {
@@ -22,9 +21,13 @@ import ProjectScriptsControl, {
 } from "../ProjectScriptsControl";
 import { ProjectBadge } from "../ProjectBadge";
 import { OpenInPicker } from "./OpenInPicker";
+import { ThreadUsageChip } from "./ThreadUsageChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { EllipsisIcon } from "../Hugeicons";
+import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId | undefined;
@@ -32,6 +35,8 @@ interface ChatHeaderProps {
   draftId?: DraftId;
   activeThreadTitle: string;
   activeProjectId: string | undefined;
+  activeThreadModel?: string | undefined;
+  activeThreadActivities?: ReadonlyArray<OrchestrationThreadActivity> | undefined;
   activeProjectName: string | undefined;
   openInCwd: string | null;
   /** The project root. "Copy project path" copies it, even in a worktree thread. */
@@ -49,6 +54,7 @@ interface ChatHeaderProps {
     input: NewProjectScriptInput,
   ) => Promise<ProjectScriptActionResult>;
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
+  onContinueInNewThread?: () => void;
 }
 
 export function shouldShowOpenInPicker(input: {
@@ -72,6 +78,8 @@ export const ChatHeader = memo(function ChatHeader({
   draftId,
   activeThreadTitle,
   activeProjectId,
+  activeThreadModel,
+  activeThreadActivities,
   activeProjectName,
   openInCwd,
   projectRootPath,
@@ -85,6 +93,7 @@ export const ChatHeader = memo(function ChatHeader({
   onAddProjectScript,
   onUpdateProjectScript,
   onDeleteProjectScript,
+  onContinueInNewThread,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const navigate = useNavigate();
@@ -142,6 +151,7 @@ export const ChatHeader = memo(function ChatHeader({
           rightPanelOpen ? "pr-0" : "pr-16",
         )}
       >
+        <ThreadUsageChip activities={activeThreadActivities} model={activeThreadModel} />
         {activeProjectScripts && activeThreadEnvironmentId && (
           <ProjectScriptsControl
             scripts={activeProjectScripts}
@@ -160,6 +170,18 @@ export const ChatHeader = memo(function ChatHeader({
             availableEditors={availableEditors}
             openInCwd={openInCwd}
           />
+        )}
+        {onContinueInNewThread && (
+          <Menu>
+            <MenuTrigger
+              render={<Button aria-label="Thread actions" size="icon-xs" variant="outline" />}
+            >
+              <EllipsisIcon aria-hidden="true" className="size-4" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={onContinueInNewThread}>Continue in new thread</MenuItem>
+            </MenuPopup>
+          </Menu>
         )}
         {activeProjectName && activeThreadEnvironmentId && (
           <GitActionsControl

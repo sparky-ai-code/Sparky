@@ -181,6 +181,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   autoScrollThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  notifyOnAgentAttention: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarLayout: SidebarLayout.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_LAYOUT)),
   ),
@@ -899,6 +900,7 @@ export const ClientSettingsPatch = Schema.Struct({
   wordWrap: Schema.optionalKey(Schema.Boolean),
   projectIcons: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, ProjectIcon)),
   autoScrollThreads: Schema.optionalKey(Schema.Boolean),
+  notifyOnAgentAttention: Schema.optionalKey(Schema.Boolean),
   persistentBrowserProfileEnabled: Schema.optionalKey(Schema.Boolean),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

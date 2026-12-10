@@ -7,6 +7,7 @@ import {
   OpenCodeSettings,
   ProviderInstanceId,
   TextGenerationError,
+  type ProviderOptionDescriptor,
   type ServerProvider,
   type ServerProviderSlashCommand,
 } from "@sparky/contracts";
@@ -47,6 +48,42 @@ export const OPENCODE_NPM_PACKAGE = "opencode-ai";
 const OPENCODE_INSTANCE_ID = ProviderInstanceId.make("opencode");
 const DETECT_TIMEOUT_MS = 4_000;
 const PROBE_TIMEOUT_MS = 20_000;
+
+/**
+ * Thinking level Sparky sends to OpenCode as an ACP `thought_level` config
+ * option. Only applied when the session advertises that option.
+ */
+const OPENCODE_REASONING_DESCRIPTOR = {
+  id: "reasoningEffort",
+  label: "Reasoning",
+  type: "select" as const,
+  options: [
+    { id: "low", label: "Low" },
+    { id: "medium", label: "Medium", isDefault: true },
+    { id: "high", label: "High" },
+  ],
+  currentValue: "medium",
+};
+
+/**
+ * Context window choice, shaped like Claude Code's. Sent as an ACP
+ * `context_window` config option only when the session advertises one.
+ */
+const OPENCODE_CONTEXT_DESCRIPTOR = {
+  id: "contextWindow",
+  label: "Context Window",
+  type: "select" as const,
+  options: [
+    { id: "default", label: "Default", isDefault: true },
+    { id: "1m", label: "1M", description: "Requests the 1M-token context window, if OpenCode offers it." },
+  ],
+  currentValue: "default",
+};
+
+const OPENCODE_OPTION_DESCRIPTORS: ReadonlyArray<ProviderOptionDescriptor> = [
+  OPENCODE_REASONING_DESCRIPTOR,
+  OPENCODE_CONTEXT_DESCRIPTOR,
+];
 
 const configSchema = Schema.Struct({
   binaryPath: OpenCodeSettings.fields.binaryPath,
@@ -370,7 +407,16 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
       });
       const customModels = input.config.customModels.flatMap((model) => {
         const slug = model.trim();
-        return slug ? [{ slug, name: slug, isCustom: true, capabilities: createModelCapabilities({ optionDescriptors: [] }) }] : [];
+        return slug
+          ? [
+              {
+                slug,
+                name: slug,
+                isCustom: true,
+                capabilities: createModelCapabilities({ optionDescriptors: OPENCODE_OPTION_DESCRIPTORS }),
+              },
+            ]
+          : [];
       });
 
       const buildSnapshot = (fallbackCommands: ReadonlyArray<ServerProviderSlashCommand>) =>
@@ -393,9 +439,13 @@ export const OpenCodeDriver: ProviderDriver<typeof configSchema.Type, ServerConf
               name: model.name,
               isCustom: false,
               subProvider: "OpenCode",
-              capabilities: createModelCapabilities({ optionDescriptors: [] }),
+              capabilities: createModelCapabilities({ optionDescriptors: OPENCODE_OPTION_DESCRIPTORS }),
             })),
-            ...customModels.map((model) => ({ ...model, subProvider: "OpenCode" })),
+            ...customModels.map((model) => ({
+              ...model,
+              capabilities: createModelCapabilities({ optionDescriptors: OPENCODE_OPTION_DESCRIPTORS }),
+              subProvider: "OpenCode",
+            })),
           ];
           const message = !input.enabled
             ? undefined

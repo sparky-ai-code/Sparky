@@ -21,11 +21,13 @@ import {
   type MouseEvent,
   type ReactNode,
   type ComponentType,
+  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
 import { deriveTimelineEntries } from "../../session-logic";
+import { scrollToMessageWhenRendered } from "../../lib/scrollToMessage";
 import { type TurnDiffSummary } from "../../types";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
@@ -74,6 +76,7 @@ import {
   SquarePenIcon,
   TerminalIcon,
   Trash2Icon,
+  PencilIcon,
   Undo2Icon,
   WrenchIcon,
   XIcon,
@@ -122,6 +125,7 @@ import { ChangedFilesTree } from "./ChangedFilesTree";
 import { HtmlRenderCard } from "./HtmlRenderCard";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessageReadAloudButton } from "./MessageReadAloudButton";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
@@ -134,8 +138,11 @@ import {
   resolveTimelineMinimapHitStripWidth,
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapInteractiveWidth,
+  resolveTimelineMinimapTickOffsetPx,
   resolveTimelineMinimapTopPercent,
+  resolveTimelineMinimapTrackHeightPx,
   resolveStreamingMarkdownFlushDelay,
+  TIMELINE_MINIMAP_ITEM_SPACING,
   resolveWorkEntryToolKey,
   claudeCodeToolHeading,
   type StableMessagesTimelineRowsState,
@@ -198,6 +205,7 @@ interface TimelineRowSharedState {
   streamingTextAnimation: StreamingTextAnimation;
   activeThreadEnvironmentId: EnvironmentId | null;
   onRevertUserMessage: (messageId: MessageId) => void;
+  onEditUserMessage?: ((messageId: MessageId) => void) | undefined;
   onImageExpand: (preview: ExpandedImagePreview) => void;
   onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
   onToggleTurnFold: (turnId: TurnId) => void;
@@ -220,6 +228,13 @@ const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "d
 // Props (public API)
 // ---------------------------------------------------------------------------
 
+/** A search hit the user selected: jump to `messageId` once it is rendered. */
+export interface MessageFocusRequest {
+  readonly messageId: string;
+  /** Unique per selection, so selecting the same hit again still jumps. */
+  readonly requestId: string;
+}
+
 interface MessagesTimelineProps {
   isWorking: boolean;
   activeTurnInProgress: boolean;
@@ -233,6 +248,7 @@ interface MessagesTimelineProps {
   onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
   revertTurnCountByUserMessageId: Map<MessageId, number>;
   onRevertUserMessage: (messageId: MessageId) => void;
+  onEditUserMessage?: (messageId: MessageId) => void;
   isRevertingCheckpoint: boolean;
   onImageExpand: (preview: ExpandedImagePreview) => void;
   activeThreadEnvironmentId: EnvironmentId | null;
@@ -253,6 +269,8 @@ interface MessagesTimelineProps {
   hideEmptyPlaceholder?: boolean;
   /** Called when the user scrolls near the top; loads the next page of older messages. */
   onStartReached?: () => void;
+  /** Search hit to jump to and highlight once its row is in `rows`. */
+  focusRequest?: MessageFocusRequest | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +290,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onOpenTurnDiff,
   revertTurnCountByUserMessageId,
   onRevertUserMessage,
+  onEditUserMessage,
   isRevertingCheckpoint,
   onImageExpand,
   activeThreadEnvironmentId,
@@ -291,10 +310,12 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   autoScrollThreads = true,
   hideEmptyPlaceholder = false,
   onStartReached,
+  focusRequest,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
+  const minimapScrollRef = useRef<HTMLDivElement | null>(null);
 
   const onToggleTurnFold = useCallback((turnId: TurnId) => {
     setExpandedTurnIds((existing) => {
@@ -401,6 +422,51 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [rawRows, workspaceContextEnabled],
   );
   const rows = useStableRows(rowsForDisplay);
+
+  // Jump to a search hit. LegendList only mounts rows near the viewport, so the
+  // list must scroll to the target row index before the DOM highlight can find it.
+  // Rerunning on `rows` covers messages that arrive after the thread opens. The
+  // ref is keyed by request id, so each palette selection jumps once, including
+  // a repeated selection of the same message.
+  const handledFocusRequestIdRef = useRef<string | null>(null);
+  const expandedForFocusRequestIdRef = useRef<string | null>(null);
+  const cancelFocusHighlightRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelFocusHighlightRef.current?.(), []);
+  useEffect(() => {
+    if (!focusRequest || handledFocusRequestIdRef.current === focusRequest.requestId) {
+      return;
+    }
+    const rowIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === focusRequest.messageId,
+    );
+    if (rowIndex < 0) {
+      // The hit may sit inside a folded turn. Expand that turn once per request
+      // so its row mounts; the rows change then reruns this effect.
+      let targetTurnId: TurnId | null | undefined;
+      for (const entry of timelineEntries) {
+        if (entry.kind === "message" && entry.message.id === focusRequest.messageId) {
+          targetTurnId = entry.message.turnId;
+          break;
+        }
+      }
+      if (targetTurnId && expandedForFocusRequestIdRef.current !== focusRequest.requestId) {
+        expandedForFocusRequestIdRef.current = focusRequest.requestId;
+        const turnId = targetTurnId;
+        setExpandedTurnIds((previous) =>
+          previous.has(turnId) ? previous : new Set([...previous, turnId]),
+        );
+      }
+      return;
+    }
+    handledFocusRequestIdRef.current = focusRequest.requestId;
+    // Selecting a hit is manual navigation: stop live-follow so the next stream
+    // update does not scroll the selected message away.
+    onManualNavigation();
+    void listRef.current?.scrollToIndex({ index: rowIndex, animated: false, viewOffset: 24 });
+    cancelFocusHighlightRef.current?.();
+    cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusRequest.messageId);
+  }, [focusRequest, listRef, onManualNavigation, rows, timelineEntries]);
+
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
@@ -445,6 +511,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     const scrollTop = state.scroll ?? 0;
     const scrollBottom = scrollTop + (state.scrollLength ?? 0);
 
+    let firstInViewStrip: HTMLSpanElement | null = null;
     for (const item of minimapItems) {
       const strip = minimapStripMap.get(item.id);
       if (!strip) {
@@ -459,6 +526,16 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         rowTop + Math.max(1, rowHeight ?? 1) > scrollTop;
 
       strip.dataset.inView = inView ? "true" : "false";
+      if (inView && firstInViewStrip === null) {
+        firstInViewStrip = strip;
+      }
+    }
+
+    // Follow the chat with the rail, but only nudge it when the highlighted tick
+    // leaves the rail's visible area, and never while the pointer is on the rail.
+    const scroller = minimapScrollRef.current;
+    if (firstInViewStrip && scroller && !scroller.matches(":hover")) {
+      keepTimelineMinimapStripVisible(scroller, firstInViewStrip);
     }
   }, [listRef, minimapItems, minimapStripMap, onIsAtEndChange]);
 
@@ -505,6 +582,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       streamingTextAnimation,
       activeThreadEnvironmentId: workspaceContextEnabled ? activeThreadEnvironmentId : null,
       onRevertUserMessage,
+      onEditUserMessage,
       onImageExpand,
       onOpenTurnDiff,
       onToggleTurnFold,
@@ -521,6 +599,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       streamingTextAnimation,
       activeThreadEnvironmentId,
       onRevertUserMessage,
+      onEditUserMessage,
       onImageExpand,
       onOpenTurnDiff,
       onToggleTurnFold,
@@ -602,6 +681,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             bottomInset={contentInsetEndAdjustment}
             hasPersistentGutter={minimapHasPersistentGutter}
             hitStripWidth={minimapHitStripWidth}
+            scrollRef={minimapScrollRef}
             stripMap={minimapStripMap}
             onSelect={(item) => {
               onManualNavigation();
@@ -697,11 +777,30 @@ function timelineMinimapEventTargetsPreview(target: EventTarget): boolean {
   return target instanceof Element && target.closest("[data-minimap-preview]") !== null;
 }
 
+/**
+ * Scrolls the rail just enough to bring `strip` back inside its visible area,
+ * leaving a small margin so the tick does not sit flush against an edge.
+ */
+function keepTimelineMinimapStripVisible(scroller: HTMLElement, strip: HTMLElement) {
+  const margin = TIMELINE_MINIMAP_ITEM_SPACING * 2;
+  const stripTop = strip.offsetTop;
+  const stripBottom = stripTop + strip.offsetHeight;
+  const visibleTop = scroller.scrollTop;
+  const visibleBottom = visibleTop + scroller.clientHeight;
+
+  if (stripTop < visibleTop + margin) {
+    scroller.scrollTop = Math.max(0, stripTop - margin);
+  } else if (stripBottom > visibleBottom - margin) {
+    scroller.scrollTop = stripBottom - scroller.clientHeight + margin;
+  }
+}
+
 function TimelineMinimap({
   bottomInset,
   hasPersistentGutter,
   hitStripWidth,
   items,
+  scrollRef,
   stripMap,
   onSelect,
 }: {
@@ -709,18 +808,22 @@ function TimelineMinimap({
   hasPersistentGutter: boolean;
   hitStripWidth: number;
   items: ReadonlyArray<TimelineMinimapItem>;
+  scrollRef: RefObject<HTMLDivElement | null>;
   stripMap: Map<string, HTMLSpanElement>;
   onSelect: (item: TimelineMinimapItem) => void;
 }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [railScrollTop, setRailScrollTop] = useState(0);
+  const trackRef = useRef<HTMLDivElement | null>(null);
 
   const resolvedActiveIndex =
     activeIndex !== null && activeIndex < items.length ? activeIndex : null;
   const activeItem = resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null);
-  const activeTopPercent =
+  // Tooltip sits beside the active tick in the visible rail, so subtract the rail's scroll.
+  const activeTickTop =
     resolvedActiveIndex === null
       ? 0
-      : resolveTimelineMinimapTopPercent(resolvedActiveIndex, items.length);
+      : resolveTimelineMinimapTickOffsetPx(resolvedActiveIndex) - railScrollTop;
   const activeTooltipTranslate =
     resolvedActiveIndex === null
       ? "-50%"
@@ -732,7 +835,9 @@ function TimelineMinimap({
 
   const resolveActiveIndexFromPointer = useCallback(
     (event: MouseEvent<HTMLElement>) => {
-      const rect = event.currentTarget.getBoundingClientRect();
+      // Measure the full track, not the visible button, so pointer positions map to
+      // ticks correctly while the rail is scrolled.
+      const rect = (trackRef.current ?? event.currentTarget).getBoundingClientRect();
       return resolveTimelineMinimapIndexFromPointer({
         itemCount: items.length,
         railTop: rect.top,
@@ -835,45 +940,58 @@ function TimelineMinimap({
           }}
           type="button"
         >
-          <div className="absolute top-0 left-3 h-full w-px bg-border/15" />
-          {items.map((item, index) => {
-            const top = `${resolveTimelineMinimapTopPercent(index, items.length)}%`;
-            const activeDistance =
-              resolvedActiveIndex === null ? null : Math.abs(index - resolvedActiveIndex);
-            return (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "pointer-events-none absolute left-0 h-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/35 transition-[background-color,width] duration-150 data-[in-view=true]:bg-foreground/90",
-                  activeDistance === 0
-                    ? "w-6 bg-muted-foreground/75"
-                    : activeDistance === 1
-                      ? "w-4"
-                      : activeDistance === 2
-                        ? "w-2.5"
-                        : "w-2",
-                )}
-                data-in-view="false"
-                data-minimap-strip
-                key={item.id}
-                ref={(node) => {
-                  if (node) {
-                    stripMap.set(item.id, node);
-                  } else {
-                    stripMap.delete(item.id);
-                  }
-                }}
-                style={{ top }}
-              />
-            );
-          })}
+          <div
+            className="absolute top-0 bottom-0 left-0 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            onScroll={(event) => setRailScrollTop(event.currentTarget.scrollTop)}
+            ref={scrollRef}
+            style={{ width: "max(100%, 1.5rem)" }}
+          >
+            <div
+              className="relative w-full"
+              ref={trackRef}
+              style={{ height: resolveTimelineMinimapTrackHeightPx(items.length) }}
+            >
+              <div className="absolute top-0 left-3 h-full w-px bg-border/15" />
+              {items.map((item, index) => {
+                const top = `${resolveTimelineMinimapTopPercent(index, items.length)}%`;
+                const activeDistance =
+                  resolvedActiveIndex === null ? null : Math.abs(index - resolvedActiveIndex);
+                return (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute left-0 h-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/35 transition-[background-color,width] duration-150 data-[in-view=true]:bg-foreground/90",
+                      activeDistance === 0
+                        ? "w-6 bg-muted-foreground/75"
+                        : activeDistance === 1
+                          ? "w-4"
+                          : activeDistance === 2
+                            ? "w-2.5"
+                            : "w-2",
+                    )}
+                    data-in-view="false"
+                    data-minimap-strip
+                    key={item.id}
+                    ref={(node) => {
+                      if (node) {
+                        stripMap.set(item.id, node);
+                      } else {
+                        stripMap.delete(item.id);
+                      }
+                    }}
+                    style={{ top }}
+                  />
+                );
+              })}
+            </div>
+          </div>
           {activeItem ? (
             <span
               className="pointer-events-auto absolute left-8 w-80 cursor-text select-text"
               data-minimap-preview
               onMouseMove={(event) => event.stopPropagation()}
               style={{
-                top: `${activeTopPercent}%`,
+                top: `${activeTickTop}px`,
                 transform: `translateY(${activeTooltipTranslate})`,
               }}
             >
@@ -938,6 +1056,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <AssistantTimelineRow row={row} />
       ) : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
+      {row.kind === "agent-status" ? <AgentStatusTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
     </div>
   );
@@ -1059,6 +1178,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           </Tooltip>
           <div className="flex items-center gap-0.5">
             {canRevertAgentWork && <RevertUserMessageButton messageId={row.message.id} />}
+            {canRevertAgentWork && ctx.onEditUserMessage ? (
+              <EditUserMessageButton messageId={row.message.id} />
+            ) : null}
             {displayedUserMessage.copyText && (
               <MessageCopyButton text={displayedUserMessage.copyText} variant="ghost" />
             )}
@@ -1090,6 +1212,31 @@ function RevertUserMessageButton({ messageId }: { messageId: MessageId }) {
         <Undo2Icon className="size-3" />
       </TooltipTrigger>
       <TooltipPopup side="top">Revert to this message</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function EditUserMessageButton({ messageId }: { messageId: MessageId }) {
+  const ctx = use(TimelineRowCtx);
+  const activity = use(TimelineRowActivityCtx);
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={activity.isRevertingCheckpoint || activity.isWorking}
+            onClick={() => ctx.onEditUserMessage?.(messageId)}
+            aria-label="Edit and resend this message"
+          />
+        }
+      >
+        <PencilIcon className="size-3" />
+      </TooltipTrigger>
+      <TooltipPopup side="top">Edit and resend</TooltipPopup>
     </Tooltip>
   );
 }
@@ -1245,7 +1392,13 @@ function AssistantCopyButton({ row }: { row: Extract<TimelineRow, { kind: "messa
     return null;
   }
 
-  return <MessageCopyButton text={assistantCopyState.text ?? ""} variant="ghost" />;
+  const copyText = assistantCopyState.text ?? "";
+  return (
+    <>
+      <MessageCopyButton text={copyText} variant="ghost" />
+      <MessageReadAloudButton text={copyText} variant="ghost" />
+    </>
+  );
 }
 
 function ProposedPlanTimelineRow({
@@ -1264,6 +1417,26 @@ function ProposedPlanTimelineRow({
         cwd={ctx.markdownCwd}
         workspaceRoot={ctx.workspaceRoot}
       />
+    </div>
+  );
+}
+
+function AgentStatusTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-status" }> }) {
+  const isError = row.tone === "error";
+  return (
+    <div className="min-w-0 px-1 py-0.5">
+      <div
+        role="status"
+        className={cn(
+          "rounded-md border px-2.5 py-1.5 text-xs",
+          isError ? "border-destructive/40 text-destructive" : "border-border/60 text-muted-foreground",
+        )}
+      >
+        <div className={isError ? undefined : "text-foreground/90"}>{row.label}</div>
+        {row.detail ? (
+          <div className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{row.detail}</div>
+        ) : null}
+      </div>
     </div>
   );
 }

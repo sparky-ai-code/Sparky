@@ -1,9 +1,19 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@sparky/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@sparky/contracts";
 import type { Thread } from "../types";
 import {
+  buildMessageSearchActionItems,
   buildThreadActionItems,
   filterCommandPaletteGroups,
+  getMessageSearchQuery,
+  MESSAGE_SEARCH_GROUP_VALUE,
+  splitSnippetByQuery,
   type CommandPaletteGroup,
 } from "./CommandPalette.logic";
 
@@ -161,5 +171,58 @@ describe("buildThreadActionItems", () => {
     });
 
     expect(items.map((item) => item.value)).toEqual(["thread:thread-active"]);
+  });
+});
+
+describe("message search palette helpers", () => {
+  it("only searches for 3+ character root queries", () => {
+    expect(getMessageSearchQuery({ query: "ab", mode: "root" })).toBe("");
+    expect(getMessageSearchQuery({ query: "  mig  ", mode: "root" })).toBe("mig");
+    expect(getMessageSearchQuery({ query: "migration", mode: "submenu" })).toBe("");
+    expect(getMessageSearchQuery({ query: ">migration", mode: "root" })).toBe("");
+  });
+
+  it("splits snippets into case-insensitive highlighted segments", () => {
+    expect(splitSnippetByQuery("The Migration plan, migration again", "migration")).toEqual([
+      { text: "The ", highlighted: false },
+      { text: "Migration", highlighted: true },
+      { text: " plan, ", highlighted: false },
+      { text: "migration", highlighted: true },
+      { text: " again", highlighted: false },
+    ]);
+    expect(splitSnippetByQuery("no match here", "zzz")).toEqual([
+      { text: "no match here", highlighted: false },
+    ]);
+  });
+
+  it("builds message items and keeps them out of the local text filter", () => {
+    const messageItems = buildMessageSearchActionItems({
+      hits: [
+        {
+          threadId: ThreadId.make("thread-msg"),
+          messageId: MessageId.make("message-1"),
+          snippet: "the migration plan",
+          createdAt: "2026-03-01T10:00:00.000Z",
+        },
+      ],
+      query: "migration",
+      threadTitleById: new Map([["thread-msg", "Database work"]]),
+      icon: null,
+      renderSnippet: (snippet) => snippet,
+      runMessage: vi.fn(async () => undefined),
+    });
+
+    expect(messageItems.map((item) => item.value)).toEqual(["message:thread-msg:message-1"]);
+
+    const groups = filterCommandPaletteGroups({
+      activeGroups: [],
+      query: "zzz-no-local-match",
+      isInSubmenu: false,
+      projectSearchItems: [],
+      threadSearchItems: [],
+      messageSearchItems: messageItems,
+    });
+    expect(groups.map((group) => group.value)).toEqual([MESSAGE_SEARCH_GROUP_VALUE]);
+    expect(groups[0]?.label).toBe("Messages");
   });
 });

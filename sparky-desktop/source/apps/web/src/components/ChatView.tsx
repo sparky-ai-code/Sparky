@@ -33,9 +33,7 @@ import {
   scopeThreadRef,
 } from "@sparky/client-runtime/environment";
 import {
-  applyClaudePromptEffortPrefix,
   createModelSelection,
-  resolvePromptInjectedEffort,
 } from "@sparky/shared/model";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@sparky/shared/chatList";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@sparky/shared/projectScripts";
@@ -98,6 +96,8 @@ import {
   type PendingUserInputDraftAnswer,
 } from "../pendingUserInput";
 import { useUiStateStore } from "../uiStateStore";
+import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
 import { useOptimisticThreadActivity } from "../optimisticThreadActivity";
 import {
   buildPlanImplementationThreadTitle,
@@ -154,12 +154,8 @@ import {
   projectScriptIdFromCommand,
 } from "~/projectScripts";
 import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
-import { getProviderModelCapabilities, resolveSelectableProvider } from "../providerModels";
-import {
-  replacePluginTokensWithNames,
-  serializePluginToken,
-  type PluginId,
-} from "./plugins/pluginCatalog";
+import { resolveSelectableProvider } from "../providerModels";
+import { serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
 import {
   resolveAppModelSelectionForInstance,
@@ -184,19 +180,9 @@ import {
   useComposerDraftStore,
   type DraftId,
 } from "../composerDraftStore";
-import {
-  appendTerminalContextsToPrompt,
-  formatTerminalContextLabel,
-  type TerminalContextDraft,
-  type TerminalContextSelection,
-} from "../lib/terminalContext";
-import {
-  appendElementContextsToPrompt,
-  type ElementContextDraft,
-  formatElementContextLabel,
-} from "../lib/elementContext";
-import { appendPreviewAnnotationPrompt } from "../lib/previewAnnotation";
-import { appendReviewCommentsToPrompt, type ReviewCommentContext } from "../reviewCommentContext";
+import { type TerminalContextDraft, type TerminalContextSelection } from "../lib/terminalContext";
+import { type ElementContextDraft } from "../lib/elementContext";
+import { type ReviewCommentContext } from "../reviewCommentContext";
 import { environmentCatalog } from "../connection/catalog";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -220,14 +206,27 @@ import {
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
+import { QueuedMessageCard } from "./chat/QueuedMessageCard";
+import {
+  buildOutgoingMessageText,
+  buildOutgoingTitle,
+  dataUrlToFile,
+  formatOutgoingPrompt,
+} from "./chat/outgoingTurnPayload";
+import {
+  type QueuedTurnDraft,
+  useQueuedTurnEntry,
+  useQueuedTurnStore,
+} from "../queuedTurnStore";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
-import { MessagesTimeline } from "./chat/MessagesTimeline";
+import { MessagesTimeline, type MessageFocusRequest } from "./chat/MessagesTimeline";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
+import { ContinuedFromChip } from "./chat/ContinuedFromChip";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { NoActiveThreadState } from "./NoActiveThreadState";
@@ -264,6 +263,7 @@ import {
   readFileAsDataUrl,
   reconcileMountedTerminalThreadIds,
   resolveSendEnvMode,
+  restoreComposerImagesFromAttachments,
   revokeBlobPreviewUrl,
   revokeUserMessagePreviewUrls,
   waitForStartedServerThread,
@@ -278,8 +278,6 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { Button } from "./ui/button";
 import { useAssetUrls } from "../assets/assetUrls";
 
-const IMAGE_ONLY_BOOTSTRAP_PROMPT =
-  "[User attached one or more images without additional text. Respond using the conversation context and the attached image(s).]";
 const EMPTY_ACTIVITIES: OrchestrationThreadActivity[] = [];
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -429,17 +427,6 @@ function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {
   return true;
 }
 
-function formatOutgoingPrompt(params: {
-  provider: ProviderDriverKind;
-  model: string | null;
-  models: ReadonlyArray<ServerProvider["models"][number]>;
-  effort: string | null;
-  text: string;
-}): string {
-  const caps = getProviderModelCapabilities(params.models, params.model, params.provider);
-  const promptEffort = resolvePromptInjectedEffort(caps, params.effort);
-  return applyClaudePromptEffortPrefix(params.text, promptEffort);
-}
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
 
@@ -452,6 +439,8 @@ export type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       routeKind: "server";
       draftId?: never;
+      /** Search hit to scroll to and highlight once its message is loaded. */
+      focusRequest?: MessageFocusRequest | undefined;
     }
   | {
       environmentId: EnvironmentId;
@@ -461,6 +450,7 @@ export type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       routeKind: "draft";
       draftId: DraftId;
+      focusRequest?: MessageFocusRequest | undefined;
     };
 
 interface TerminalLaunchContext {
@@ -1206,6 +1196,7 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
+  const setComposerDraftPrefill = useComposerDraftStore((store) => store.prefillDraft);
   const setComposerDraftTerminalContexts = useComposerDraftStore(
     (store) => store.setTerminalContexts,
   );
@@ -1259,6 +1250,10 @@ function ChatViewContent(props: ChatViewProps) {
   >({});
   const [isConnecting, _setIsConnecting] = useState(false);
   const [isRevertingCheckpoint, setIsRevertingCheckpoint] = useState(false);
+  // Holds the composer locked from the edit's confirm through its prefill, so
+  // text typed meanwhile cannot be overwritten by the restored message.
+  const [isEditingUserMessage, setIsEditingUserMessage] = useState(false);
+  const editInFlightRef = useRef(false);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
   );
@@ -1465,12 +1460,29 @@ function ChatViewContent(props: ChatViewProps) {
     }
     return {
       ...serverThread,
+      // Counted before hidden messages are removed, for the handoff truncation check.
+      loadedMessageCount: messages.length,
       messages: messages.filter((message) => message.hidden !== true),
       activities: serverThread.activities.filter(
         (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),
       ),
     };
   }, [olderThreadMessages.olderMessages, serverThread]);
+
+  // A search hit can sit in an older page that is not loaded yet. Keep paging
+  // older messages until the target is present; the timeline then jumps to it.
+  const focusTargetMessageId = props.focusRequest?.messageId;
+  useEffect(() => {
+    if (focusTargetMessageId === undefined || !olderThreadMessages.hasOlderMessages) {
+      return;
+    }
+    const loaded =
+      visibleServerThread?.messages.some((message) => message.id === focusTargetMessageId) ??
+      false;
+    if (!loaded) {
+      olderThreadMessages.loadOlderMessages();
+    }
+  }, [focusTargetMessageId, olderThreadMessages, visibleServerThread]);
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? visibleServerThread : localDraftThread;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
@@ -1538,6 +1550,12 @@ function ChatViewContent(props: ChatViewProps) {
     [activeThread],
   );
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const queuedTurn = useQueuedTurnEntry(activeThreadKey);
+  // Reads the thread on screen at the time of the call, not the one the closure saw.
+  const latestThreadKeyRef = useRef(activeThreadKey);
+  useEffect(() => {
+    latestThreadKeyRef.current = activeThreadKey;
+  }, [activeThreadKey]);
   const [timelineAnchor, setTimelineAnchor] = useState<{
     readonly threadKey: string | null;
     readonly messageId: MessageId | null;
@@ -4256,20 +4274,22 @@ function ChatViewContent(props: ChatViewProps) {
   ]);
 
   const onRevertToTurnCount = useCallback(
-    async (turnCount: number) => {
+    async (turnCount: number): Promise<boolean> => {
       const localApi = readLocalApi();
-      if (!workspaceContextEnabled || !localApi || !activeThread || isRevertingCheckpoint) return;
+      if (!workspaceContextEnabled || !localApi || !activeThread || isRevertingCheckpoint) {
+        return false;
+      }
 
       if (activeEnvironmentUnavailable && activeEnvironmentUnavailableLabel) {
         setThreadError(
           activeThread.id,
           `Reconnect ${activeEnvironmentUnavailableLabel} before reverting checkpoints.`,
         );
-        return;
+        return false;
       }
       if (phase === "running" || isSendBusy || isConnecting) {
         setThreadError(activeThread.id, "Interrupt the current turn before reverting checkpoints.");
-        return;
+        return false;
       }
       const confirmed = await localApi.dialogs.confirm(
         [
@@ -4279,7 +4299,7 @@ function ChatViewContent(props: ChatViewProps) {
         ].join("\n"),
       );
       if (!confirmed) {
-        return;
+        return false;
       }
 
       setIsRevertingCheckpoint(true);
@@ -4291,6 +4311,7 @@ function ChatViewContent(props: ChatViewProps) {
           turnCount,
         },
       });
+      const reverted = result._tag === "Success";
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
@@ -4299,6 +4320,7 @@ function ChatViewContent(props: ChatViewProps) {
         );
       }
       setIsRevertingCheckpoint(false);
+      return reverted;
     },
     [
       activeThread,
@@ -4502,18 +4524,6 @@ function ChatViewContent(props: ChatViewProps) {
     const composerElementContextsSnapshot = [...composerElementContexts];
     const composerPreviewAnnotationsSnapshot = [...composerPreviewAnnotations];
     const composerReviewCommentsSnapshot: ReviewCommentContext[] = [...composerReviewComments];
-    const messageTextWithContexts = appendElementContextsToPrompt(
-      appendTerminalContextsToPrompt(promptForSend, composerTerminalContextsSnapshot),
-      composerElementContextsSnapshot,
-    );
-    const messageTextWithPreviewAnnotations = composerPreviewAnnotationsSnapshot.reduce(
-      (text, annotation) => appendPreviewAnnotationPrompt(text, annotation),
-      messageTextWithContexts,
-    );
-    const messageTextForSend = appendReviewCommentsToPrompt(
-      messageTextWithPreviewAnnotations,
-      composerReviewCommentsSnapshot,
-    );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const steeringThisMessage = phase === "running";
@@ -4521,12 +4531,16 @@ function ChatViewContent(props: ChatViewProps) {
       setSteeredMessageIds((existing) => new Set(existing).add(String(messageIdForSend)));
       setSteeringStartedAt(messageCreatedAt);
     }
-    const outgoingMessageText = formatOutgoingPrompt({
+    const outgoingMessageText = buildOutgoingMessageText({
+      prompt: promptForSend,
+      terminalContexts: composerTerminalContextsSnapshot,
+      elementContexts: composerElementContextsSnapshot,
+      previewAnnotations: composerPreviewAnnotationsSnapshot,
+      reviewComments: composerReviewCommentsSnapshot,
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || IMAGE_ONLY_BOOTSTRAP_PROMPT,
     });
     const turnAttachmentsPromise = Promise.all(
       composerImagesSnapshot.map(async (image) => ({
@@ -4598,26 +4612,12 @@ function ChatViewContent(props: ChatViewProps) {
     clearComposerDraftContent(composerDraftTarget);
     composerRef.current?.resetCursorState();
 
-    let firstComposerImageName: string | null = null;
-    if (composerImagesSnapshot.length > 0) {
-      const firstComposerImage = composerImagesSnapshot[0];
-      if (firstComposerImage) {
-        firstComposerImageName = firstComposerImage.name;
-      }
-    }
-    let titleSeed = replacePluginTokensWithNames(trimmed);
-    if (!titleSeed) {
-      if (firstComposerImageName) {
-        titleSeed = `Image: ${firstComposerImageName}`;
-      } else if (composerTerminalContextsSnapshot.length > 0) {
-        titleSeed = formatTerminalContextLabel(composerTerminalContextsSnapshot[0]!);
-      } else if (composerElementContextsSnapshot.length > 0) {
-        titleSeed = formatElementContextLabel(composerElementContextsSnapshot[0]!);
-      } else {
-        titleSeed = "New thread";
-      }
-    }
-    const title = truncate(titleSeed);
+    const title = buildOutgoingTitle({
+      prompt: trimmed,
+      firstImageName: composerImagesSnapshot[0]?.name ?? null,
+      terminalContexts: composerTerminalContextsSnapshot,
+      elementContexts: composerElementContextsSnapshot,
+    });
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProject?.defaultModelSelection?.model || DEFAULT_MODEL,
@@ -4783,6 +4783,264 @@ function ChatViewContent(props: ChatViewProps) {
       );
       resetLocalDispatch();
     }
+  };
+
+  const composerHasDraftContent = () => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    return (
+      promptRef.current.length > 0 ||
+      composerImagesRef.current.length > 0 ||
+      composerTerminalContextsRef.current.length > 0 ||
+      composerElementContextsRef.current.length > 0 ||
+      (draft?.previewAnnotations.length ?? 0) > 0 ||
+      (draft?.reviewComments.length ?? 0) > 0
+    );
+  };
+
+  const restoreComposerDraft = (
+    draft: Omit<QueuedTurnDraft, "images"> & { images: ComposerImageAttachment[] },
+  ) => {
+    promptRef.current = draft.prompt;
+    composerImagesRef.current = draft.images;
+    composerTerminalContextsRef.current = draft.terminalContexts;
+    composerElementContextsRef.current = draft.elementContexts;
+    setComposerDraftPrompt(composerDraftTarget, draft.prompt);
+    addComposerDraftImages(composerDraftTarget, draft.images);
+    setComposerDraftTerminalContexts(composerDraftTarget, draft.terminalContexts);
+    setComposerDraftElementContexts(composerDraftTarget, draft.elementContexts);
+    setComposerDraftPreviewAnnotations(composerDraftTarget, draft.previewAnnotations);
+    setComposerDraftReviewComments(composerDraftTarget, draft.reviewComments);
+    composerRef.current?.resetCursorState({
+      cursor: collapseExpandedComposerCursor(draft.prompt, draft.prompt.length),
+      prompt: draft.prompt,
+      detectTrigger: true,
+    });
+  };
+
+  // Queues the composer content to send once the running turn settles. It
+  // takes the same preparation as onSend, but does not steer and does not
+  // start a turn: QueuedTurnDispatcher starts it later.
+  const onQueueForNextTurn = async () => {
+    if (
+      !activeThread ||
+      activeThreadKey === null ||
+      !isServerThread ||
+      isLocalDraftThread ||
+      phase !== "running" ||
+      isSendBusy ||
+      isConnecting ||
+      activeEnvironmentUnavailable ||
+      activePendingProgress ||
+      showPlanFollowUpPrompt
+    )
+      return;
+    if (queuedTurn !== null) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: "A message is already queued for this thread.",
+          description: "Edit or remove it first, or wait for it to send.",
+        }),
+      );
+      return;
+    }
+    const sendCtx = composerRef.current?.getSendContext();
+    if (!sendCtx) return;
+    const composerTerminalContexts = workspaceContextEnabled ? sendCtx.terminalContexts : [];
+    const composerElementContexts = workspaceContextEnabled ? sendCtx.elementContexts : [];
+    const composerPreviewAnnotations = workspaceContextEnabled ? sendCtx.previewAnnotations : [];
+    const composerReviewComments = workspaceContextEnabled ? sendCtx.reviewComments : [];
+    const { trimmedPrompt, sendableTerminalContexts, hasSendableContent } =
+      deriveComposerSendState({
+        prompt: sendCtx.prompt,
+        imageCount: sendCtx.images.length,
+        terminalContexts: composerTerminalContexts,
+        elementContextCount:
+          composerElementContexts.length +
+          composerPreviewAnnotations.length +
+          composerReviewComments.length,
+      });
+    if (!hasSendableContent) return;
+
+    const images = [...sendCtx.images];
+    const terminalContexts = [...sendableTerminalContexts];
+    const elementContexts = [...composerElementContexts];
+    const previewAnnotations = [...composerPreviewAnnotations];
+    const reviewComments: ReviewCommentContext[] = [...composerReviewComments];
+    const attachments = await Promise.all(
+      images.map(async (image) => ({
+        type: "image" as const,
+        name: image.name,
+        mimeType: image.mimeType,
+        sizeBytes: image.sizeBytes,
+        dataUrl: await readFileAsDataUrl(image.file),
+      })),
+    ).catch((error: unknown) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not queue the message.",
+          description: error instanceof Error ? error.message : "An attachment could not be read.",
+        }),
+      );
+      return null;
+    });
+    if (attachments === null) return;
+
+    // Anything that changed the composer while the files were read (a normal
+    // send, an edit, typing) means the captured draft is stale. Queue nothing,
+    // so the same content cannot go out twice.
+    const latest = composerRef.current?.getSendContext();
+    const sameDraft =
+      latest !== undefined &&
+      latest.prompt === sendCtx.prompt &&
+      latest.images.map((image) => image.id).join("|") === images.map((image) => image.id).join("|") &&
+      JSON.stringify(latest.terminalContexts) === JSON.stringify(sendCtx.terminalContexts) &&
+      JSON.stringify(latest.elementContexts) === JSON.stringify(sendCtx.elementContexts) &&
+      JSON.stringify(latest.previewAnnotations) === JSON.stringify(sendCtx.previewAnnotations) &&
+      JSON.stringify(latest.reviewComments) === JSON.stringify(sendCtx.reviewComments);
+    if (!sameDraft) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: "The composer changed while the message was being queued.",
+          description: "Nothing was queued. Send it again if you still want it queued.",
+        }),
+      );
+      return;
+    }
+    // Another queue action may have landed while the images were read.
+    if (useQueuedTurnStore.getState().entriesByThreadKey[activeThreadKey] !== undefined) return;
+
+    useQueuedTurnStore.getState().enqueue({
+      threadKey: activeThreadKey,
+      environmentId: activeThread.environmentId,
+      threadId: activeThread.id,
+      queuedAt: new Date().toISOString(),
+      status: "queued",
+      userReleased: false,
+      failureMessage: null,
+      payload: {
+        messageId: newMessageId(),
+        text: buildOutgoingMessageText({
+          prompt: sendCtx.prompt,
+          terminalContexts,
+          elementContexts,
+          previewAnnotations,
+          reviewComments,
+          provider: sendCtx.selectedProvider,
+          model: sendCtx.selectedModel,
+          models: sendCtx.selectedProviderModels,
+          effort: sendCtx.selectedPromptEffort,
+        }),
+        title: buildOutgoingTitle({
+          prompt: trimmedPrompt,
+          firstImageName: images[0]?.name ?? null,
+          terminalContexts,
+          elementContexts,
+        }),
+        modelSelection: sendCtx.selectedModelSelection,
+        runtimeMode,
+        interactionMode,
+        workspaceContext: workspaceContextEnabled ? "project" : "none",
+        attachments,
+      },
+      draft: {
+        prompt: sendCtx.prompt,
+        // Keep each image's id, so removing a preview annotation later still
+        // removes its screenshot after an Edit.
+        images: images.map((image, index) => ({ ...attachments[index]!, id: image.id })),
+        terminalContexts,
+        elementContexts,
+        previewAnnotations,
+        reviewComments,
+      },
+    });
+
+    // The queue keeps each image as a data URL, so the composer's blob previews are
+    // no longer needed. Clearing the composer does not revoke them.
+    for (const image of images) {
+      if (image.previewUrl.startsWith("blob:")) URL.revokeObjectURL(image.previewUrl);
+    }
+    promptRef.current = "";
+    clearComposerDraftContent(composerDraftTarget);
+    composerRef.current?.resetCursorState();
+  };
+
+  // Puts a queued message back into the composer so it can be edited. The entry
+  // is claimed first, so the dispatcher cannot send it while it is being opened.
+  const onEditQueuedTurn = async () => {
+    const entry = queuedTurn;
+    if (!entry || (entry.status !== "queued" && entry.status !== "held")) return;
+    if (composerHasDraftContent()) {
+      toastManager.add({
+        type: "warning",
+        title: "Clear the composer before editing the queued message.",
+      });
+      return;
+    }
+    const store = useQueuedTurnStore.getState();
+    store.update(entry.threadKey, { status: "editing" });
+    // Object URLs are created only after every guard below passes. Creating them
+    // earlier leaked blob URLs whenever the edit was abandoned.
+    const files = await Promise.all(
+      entry.draft.images.map(async (image) => ({
+        image,
+        file: await dataUrlToFile(image.dataUrl, image.name, image.mimeType),
+      })),
+    ).catch((error: unknown) => {
+      store.update(entry.threadKey, {
+        status: "held",
+        failureMessage: "Still queued: it could not be reopened for editing.",
+      });
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Could not reopen the queued message.",
+          description: error instanceof Error ? error.message : "An attachment could not be read.",
+        }),
+      );
+      return null;
+    });
+    if (files === null) return;
+    // The user may have switched threads while the files were read. The composer
+    // on screen is then another thread's, so keep this message held for its own thread.
+    if (latestThreadKeyRef.current !== entry.threadKey) {
+      store.update(entry.threadKey, {
+        status: "held",
+        failureMessage: "Still queued: open its thread to edit it.",
+      });
+      return;
+    }
+    if (composerHasDraftContent()) {
+      // The user typed while the files were read. Keep the message queued rather
+      // than overwrite their text.
+      store.update(entry.threadKey, {
+        status: "held",
+        failureMessage: "Still queued: clear the composer to edit this message.",
+      });
+      return;
+    }
+    store.remove(entry.threadKey);
+    restoreComposerDraft({
+      ...entry.draft,
+      images: files.map(({ image, file }) => ({
+        type: "image" as const,
+        id: image.id,
+        name: image.name,
+        mimeType: image.mimeType,
+        sizeBytes: image.sizeBytes,
+        previewUrl: URL.createObjectURL(file),
+        file,
+      })),
+    });
+  };
+
+  const onRemoveQueuedTurn = () => {
+    if (queuedTurn) useQueuedTurnStore.getState().remove(queuedTurn.threadKey);
+  };
+  const onSendQueuedTurnNow = () => {
+    if (queuedTurn) useQueuedTurnStore.getState().release(queuedTurn.threadKey);
   };
 
   const onInterrupt = async () => {
@@ -5139,6 +5397,37 @@ function ChatViewContent(props: ChatViewProps) {
     ],
   );
 
+  const handleNewThread = useNewThreadHandler();
+  const continuedFromThread = useUiStateStore((store) =>
+    activeThread ? store.threadContinuedFromById[activeThread.id] : undefined,
+  );
+  const canContinueInNewThread =
+    visibleServerThread !== null && canContinueThreadInNewDraft(visibleServerThread);
+  const onContinueInNewThread = useCallback(() => {
+    if (!visibleServerThread || !canContinueThreadInNewDraft(visibleServerThread)) {
+      return;
+    }
+    const continueProject = allProjects.find(
+      (candidate) =>
+        candidate.id === visibleServerThread.projectId &&
+        candidate.environmentId === visibleServerThread.environmentId,
+    );
+    void continueThreadInNewDraft({
+      thread: visibleServerThread,
+      handleNewThread,
+      logicalProjectKey: continueProject
+        ? deriveLogicalProjectKeyFromSettings(continueProject, projectGroupingSettings)
+        : undefined,
+    }).then((started) => {
+      if (!started) {
+        toastManager.add({
+          type: "warning",
+          title: "Unsent draft in this project",
+          description: "Send or clear it before continuing in a new thread.",
+        });
+      }
+    });
+  }, [allProjects, handleNewThread, projectGroupingSettings, visibleServerThread]);
   const onImplementPlanInNewThread = useCallback(async () => {
     if (
       !activeThread ||
@@ -5466,17 +5755,83 @@ function ChatViewContent(props: ChatViewProps) {
   const onRevertToTurnCountRef = useRef(onRevertToTurnCount);
   onRevertToTurnCountRef.current = onRevertToTurnCount;
   const onRevertUserMessage = useCallback(
-    (messageId: MessageId) => {
+    async (messageId: MessageId): Promise<boolean> => {
       if (isUnscopedChatThread) {
-        return;
+        return false;
       }
       const targetTurnCount = revertTurnCountRef.current.get(messageId);
       if (typeof targetTurnCount !== "number") {
-        return;
+        return false;
       }
-      void onRevertToTurnCountRef.current(targetTurnCount);
+      return onRevertToTurnCountRef.current(targetTurnCount);
     },
     [isUnscopedChatThread],
+  );
+  // Edit and resend: revert to the message's checkpoint, then put the original
+  // text and attachments back into the composer with the caret at the end.
+  const onEditUserMessage = useCallback(
+    async (messageId: MessageId) => {
+      // One edit at a time. The ref is checked and set synchronously, so a second
+      // edit started before the first re-renders is rejected too.
+      if (
+        isUnscopedChatThread ||
+        !composerDraftTarget ||
+        !activeThread ||
+        editInFlightRef.current
+      ) {
+        return;
+      }
+      // Use the timeline copy: it carries the preview URLs resolved for
+      // attachments, which the raw thread messages do not have after a reload.
+      const message = timelineMessages.find((entry) => entry.id === messageId);
+      if (!message) {
+        return;
+      }
+      editInFlightRef.current = true;
+      setIsEditingUserMessage(true);
+      try {
+        // Read the attachment previews before reverting: the revert may drop the
+        // message and release its preview URLs.
+        const attachments = message.attachments ?? [];
+        const images = await restoreComposerImagesFromAttachments(attachments);
+        // Never revert when an attachment could not be restored: the revert would
+        // remove the original message and its image with it.
+        if (images.length !== attachments.length) {
+          for (const image of images) {
+            revokeBlobPreviewUrl(image.previewUrl);
+          }
+          setThreadError(
+            activeThread.id,
+            "Some attachments are still loading or unavailable. Try editing again in a moment.",
+          );
+          return;
+        }
+        const reverted = await onRevertUserMessage(messageId);
+        if (!reverted) {
+          for (const image of images) {
+            revokeBlobPreviewUrl(image.previewUrl);
+          }
+          return;
+        }
+        setComposerDraftPrefill(composerDraftTarget, { prompt: message.text, images });
+        requestAnimationFrame(() => {
+          composerRef.current?.focusAtEnd();
+        });
+      } finally {
+        editInFlightRef.current = false;
+        setIsEditingUserMessage(false);
+      }
+    },
+    [
+      activeThread,
+      composerDraftTarget,
+      composerRef,
+      isUnscopedChatThread,
+      onRevertUserMessage,
+      setComposerDraftPrefill,
+      setThreadError,
+      timelineMessages,
+    ],
   );
 
   // Empty state: no active thread
@@ -5622,9 +5977,12 @@ function ChatViewContent(props: ChatViewProps) {
               workspaceContextEnabled ? activeThread.environmentId : undefined
             }
             activeThreadId={activeThread.id}
+            {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
             activeProjectId={activeProject?.id}
+            activeThreadModel={activeThread.modelSelection.model}
+            activeThreadActivities={activeThread.activities}
             activeProjectName={activeProject?.title}
             openInCwd={gitCwd}
             projectRootPath={activeProject?.workspaceRoot ?? null}
@@ -5649,6 +6007,7 @@ function ChatViewContent(props: ChatViewProps) {
           error={visibleThreadError}
           onDismiss={() => setThreadError(activeThread.id, null)}
         />
+        {continuedFromThread ? <ContinuedFromChip continuation={continuedFromThread} /> : null}
         {/* Main content area with optional plan sidebar */}
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* Chat column */}
@@ -5678,6 +6037,7 @@ function ChatViewContent(props: ChatViewProps) {
                 onOpenTurnDiff={onOpenTurnDiff}
                 revertTurnCountByUserMessageId={revertTurnCountByUserMessageId}
                 onRevertUserMessage={onRevertUserMessage}
+                onEditUserMessage={onEditUserMessage}
                 isRevertingCheckpoint={isRevertingCheckpoint}
                 onImageExpand={onExpandTimelineImage}
                 markdownCwd={gitCwd ?? undefined}
@@ -5691,6 +6051,7 @@ function ChatViewContent(props: ChatViewProps) {
                     : EMPTY_PROVIDER_SKILLS
                 }
                 anchorMessageId={timelineAnchorMessageId}
+                focusRequest={props.focusRequest}
                 onAnchorReady={onTimelineAnchorReady}
                 onAnchorSizeChanged={onTimelineAnchorSizeChanged}
                 onStartReached={olderThreadMessages.loadOlderMessages}
@@ -5781,6 +6142,17 @@ function ChatViewContent(props: ChatViewProps) {
                       ref={attachDraftHeroComposerAnchorRef}
                       className="relative z-10 mx-auto w-full max-w-3xl"
                     >
+                      {queuedTurn ? (
+                        <QueuedMessageCard
+                          prompt={queuedTurn.draft.prompt}
+                          attachmentCount={queuedTurn.draft.images.length}
+                          status={queuedTurn.status}
+                          failureMessage={queuedTurn.failureMessage}
+                          onEdit={() => void onEditQueuedTurn()}
+                          onRemove={onRemoveQueuedTurn}
+                          onSendNow={onSendQueuedTurnNow}
+                        />
+                      ) : null}
                       <ChatComposer
                         composerRef={composerRef}
                         composerDraftTarget={composerDraftTarget}
@@ -5802,6 +6174,7 @@ function ChatViewContent(props: ChatViewProps) {
                         phase={phase}
                         isConnecting={isConnecting}
                         isSendBusy={isSendBusy}
+                        isEditPending={isEditingUserMessage}
                         isPreparingWorktree={isPreparingWorktree}
                         environmentUnavailable={activeEnvironmentUnavailableState}
                         activePendingApproval={activePendingApproval}
@@ -5839,8 +6212,16 @@ function ChatViewContent(props: ChatViewProps) {
                         composerTerminalContextsRef={composerTerminalContextsRef}
                         composerElementContextsRef={composerElementContextsRef}
                         onSend={onSend}
+                        canQueueForNextTurn={
+                          phase === "running" &&
+                          isServerThread &&
+                          !isLocalDraftThread &&
+                          !activeEnvironmentUnavailable
+                        }
+                        onQueueForNextTurn={onQueueForNextTurn}
                         onInterrupt={onInterrupt}
                         onImplementPlanInNewThread={onImplementPlanInNewThread}
+                        {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
                         onRespondToApproval={onRespondToApproval}
                         onSelectActivePendingUserInputOption={onSelectActivePendingUserInputOption}
                         onAdvanceActivePendingUserInput={onAdvanceActivePendingUserInput}

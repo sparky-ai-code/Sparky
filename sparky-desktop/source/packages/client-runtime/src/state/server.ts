@@ -351,6 +351,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:memory:list",
       tag: WS_METHODS.memoryList,
     }),
+    searchMessages: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:threads:search-messages",
+      tag: WS_METHODS.threadsSearchMessages,
+    }),
     memoryAdd: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:memory:add",
       tag: WS_METHODS.memoryAdd,

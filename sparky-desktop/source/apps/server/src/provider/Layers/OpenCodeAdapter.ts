@@ -22,6 +22,7 @@ import {
   type RequestOpenedPayload,
   type ThreadId,
 } from "@sparky/contracts";
+import { getProviderOptionStringSelectionValue } from "@sparky/shared/model";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -68,6 +69,28 @@ export interface AcpConfigOption {
 export interface AcpModes {
   readonly currentModeId?: string;
   readonly availableModes?: ReadonlyArray<{ readonly id: string; readonly name?: string }>;
+}
+
+/** ACP config category for the thinking level (`thought_level` in the ACP spec). */
+export const ACP_THOUGHT_LEVEL_CATEGORY = "thought_level";
+/** Config category Sparky uses for a context window choice. Applied only when the agent advertises it. */
+export const ACP_CONTEXT_WINDOW_CATEGORY = "context_window";
+
+/**
+ * The config option for `category` and the value to set, when Sparky asked
+ * for a value the session advertises. Returns undefined otherwise, so an
+ * agent that does not offer the option is left alone.
+ */
+export function acpConfigChoice(
+  configOptions: ReadonlyArray<AcpConfigOption> | undefined,
+  category: string,
+  wanted: string | undefined,
+): { readonly configId: string; readonly value: string } | undefined {
+  if (!wanted) return undefined;
+  const option = configOptions?.find((entry) => entry.category === category);
+  if (!option || option.currentValue === wanted) return undefined;
+  if (!acpSelectValues(option).some((entry) => entry.value === wanted)) return undefined;
+  return { configId: option.id, value: wanted };
 }
 
 export interface AcpSessionSetup {
@@ -229,6 +252,8 @@ interface SessionState {
   process: AcpProcess | undefined;
   acpSessionId: string | undefined;
   modelConfigId: string | undefined;
+  /** Config options the session advertised, used to apply thinking level and context window. */
+  configOptions: ReadonlyArray<AcpConfigOption> | undefined;
   modes: AcpModes | undefined;
   /** Mode the session is in now, so plan toggles only send set_mode when it changes. */
   currentMode: string | undefined;
@@ -607,6 +632,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             process: undefined,
             acpSessionId: undefined,
             modelConfigId: undefined,
+            configOptions: undefined,
             modes: undefined,
             currentMode: undefined,
             active: undefined,
@@ -640,6 +666,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           state.modes = connected.setup.modes;
           state.currentMode = connected.setup.modes?.currentModeId;
           state.modelConfigId = acpModelOption(connected.setup.configOptions)?.configId;
+          state.configOptions = connected.setup.configOptions;
           state.session = {
             ...state.session,
             resumeCursor: { acpSessionId: connected.setup.sessionId, threadId: input.threadId, cwd },
@@ -678,6 +705,27 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
                   sessionId: acpSessionId,
                   configId: state.modelConfigId,
                   value: model,
+                });
+              }
+              const selectionOptions = input.modelSelection?.options;
+              const choices = [
+                acpConfigChoice(
+                  state.configOptions,
+                  ACP_THOUGHT_LEVEL_CATEGORY,
+                  getProviderOptionStringSelectionValue(selectionOptions, "reasoningEffort"),
+                ),
+                acpConfigChoice(
+                  state.configOptions,
+                  ACP_CONTEXT_WINDOW_CATEGORY,
+                  getProviderOptionStringSelectionValue(selectionOptions, "contextWindow"),
+                ),
+              ];
+              for (const choice of choices) {
+                if (!choice) continue;
+                await proc.request("session/set_config_option", {
+                  sessionId: acpSessionId,
+                  configId: choice.configId,
+                  value: choice.value,
                 });
               }
               if (wantedMode && wantedMode !== state.currentMode) {

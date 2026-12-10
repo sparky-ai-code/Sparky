@@ -16,6 +16,13 @@ const LEGACY_PERSISTED_STATE_KEYS = [
   "codething:renderer-state:v1",
 ] as const;
 
+/** The source thread a "Continue in new thread" draft was created from. */
+export interface ThreadContinuation {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly title: string;
+}
+
 export interface PersistedUiState {
   projectExpandedById?: Record<string, boolean>;
   projectOrder?: string[];
@@ -26,6 +33,7 @@ export interface PersistedUiState {
   projectOrderCwds?: string[];
   defaultAdvertisedEndpointKey?: string | null;
   threadChangedFilesExpandedById?: Record<string, Record<string, boolean>>;
+  threadContinuedFromById?: Record<string, ThreadContinuation>;
 }
 
 export interface UiProjectState {
@@ -40,6 +48,8 @@ export interface UiPinnedThreadState {
 export interface UiThreadState {
   threadLastVisitedAtById: Record<string, string>;
   threadChangedFilesExpandedById: Record<string, Record<string, boolean>>;
+  /** Keyed by the new thread's id. */
+  threadContinuedFromById: Record<string, ThreadContinuation>;
 }
 
 export interface UiEndpointState {
@@ -55,6 +65,7 @@ const initialState: UiState = {
   pinnedThreadKeys: [],
   threadLastVisitedAtById: {},
   threadChangedFilesExpandedById: {},
+  threadContinuedFromById: {},
   defaultAdvertisedEndpointKey: null,
 };
 
@@ -85,6 +96,37 @@ function sanitizeBooleanRecord(value: unknown): Record<string, boolean> {
     Object.entries(value).filter(
       (entry): entry is [string, boolean] => entry[0].length > 0 && typeof entry[1] === "boolean",
     ),
+  );
+}
+
+function sanitizeThreadContinuations(value: unknown): Record<string, ThreadContinuation> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([threadId, entry]): Array<[string, ThreadContinuation]> => {
+      if (threadId.length === 0 || !entry || typeof entry !== "object") {
+        return [];
+      }
+      const candidate = entry as Partial<ThreadContinuation>;
+      if (
+        typeof candidate.environmentId !== "string" ||
+        typeof candidate.threadId !== "string" ||
+        typeof candidate.title !== "string"
+      ) {
+        return [];
+      }
+      return [
+        [
+          threadId,
+          {
+            environmentId: candidate.environmentId,
+            threadId: candidate.threadId,
+            title: candidate.title,
+          },
+        ],
+      ];
+    }),
   );
 }
 
@@ -135,6 +177,7 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     threadChangedFilesExpandedById: sanitizePersistedThreadChangedFilesExpanded(
       parsed.threadChangedFilesExpandedById,
     ),
+    threadContinuedFromById: sanitizeThreadContinuations(parsed.threadContinuedFromById),
     defaultAdvertisedEndpointKey:
       typeof parsed.defaultAdvertisedEndpointKey === "string" &&
       parsed.defaultAdvertisedEndpointKey.length > 0
@@ -220,6 +263,7 @@ export function persistState(state: UiState): void {
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
         threadChangedFilesExpandedById,
+        threadContinuedFromById: state.threadContinuedFromById,
       } satisfies PersistedUiState),
     );
     if (!legacyKeysCleanedUp) {
@@ -332,6 +376,20 @@ export function setThreadChangedFilesExpanded(
   };
 }
 
+export function setThreadContinuedFrom(
+  state: UiState,
+  threadId: string,
+  continuation: ThreadContinuation,
+): UiState {
+  return {
+    ...state,
+    threadContinuedFromById: {
+      ...state.threadContinuedFromById,
+      [threadId]: continuation,
+    },
+  };
+}
+
 export function setDefaultAdvertisedEndpointKey(state: UiState, key: string | null): UiState {
   const nextKey = key && key.length > 0 ? key : null;
   if (state.defaultAdvertisedEndpointKey === nextKey) {
@@ -435,6 +493,7 @@ interface UiStateStore extends UiState {
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setThreadChangedFilesExpanded: (threadId: string, turnId: string, expanded: boolean) => void;
+  setThreadContinuedFrom: (threadId: string, continuation: ThreadContinuation) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   toggleThreadPinned: (threadKey: string) => void;
@@ -453,6 +512,8 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => markThreadUnread(state, threadId, latestTurnCompletedAt)),
   setThreadChangedFilesExpanded: (threadId, turnId, expanded) =>
     set((state) => setThreadChangedFilesExpanded(state, threadId, turnId, expanded)),
+  setThreadContinuedFrom: (threadId, continuation) =>
+    set((state) => setThreadContinuedFrom(state, threadId, continuation)),
   setDefaultAdvertisedEndpointKey: (key) =>
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
   setProjectExpanded: (projectIds, expanded) =>

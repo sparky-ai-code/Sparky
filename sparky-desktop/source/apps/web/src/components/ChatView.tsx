@@ -1246,6 +1246,10 @@ function ChatViewContent(props: ChatViewProps) {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [optimisticUserMessages, setOptimisticUserMessages] = useState<ChatMessage[]>([]);
+  // Optimistic sends that failed to start. They stay in the timeline but will never be
+  // acknowledged, so they must not keep the thread export disabled.
+  const [failedOptimisticMessageIds, setFailedOptimisticMessageIds] =
+    useState<ReadonlySet<string>>(() => new Set());
   const [steeredMessageIds, setSteeredMessageIds] = useState<ReadonlySet<string>>(() => new Set());
   const [steeringStartedAt, setSteeringStartedAt] = useState<string | null>(null);
   const optimisticUserMessagesRef = useRef(optimisticUserMessages);
@@ -2352,9 +2356,15 @@ function ChatViewContent(props: ChatViewProps) {
     return optimisticUserMessages.some(
       (message) =>
         !serverIds.has(message.id) &&
+        !failedOptimisticMessageIds.has(message.id) &&
         optimisticUserMessageThreadIdsRef.current.get(message.id) === activeThread?.id,
     );
-  }, [activeThread?.id, displayServerMessages, optimisticUserMessages]);
+  }, [
+    activeThread?.id,
+    displayServerMessages,
+    failedOptimisticMessageIds,
+    optimisticUserMessages,
+  ]);
   const timelineEntries = useMemo(
     () =>
       deriveTimelineEntries(timelineMessages, activeThread?.proposedPlans ?? [], workLogEntries),
@@ -4742,6 +4752,7 @@ function ChatViewContent(props: ChatViewProps) {
     }
 
     if (failure !== null) {
+      setFailedOptimisticMessageIds((existing) => new Set(existing).add(messageIdForSend));
       if (
         promptRef.current.length === 0 &&
         composerImagesRef.current.length === 0 &&
@@ -5042,6 +5053,7 @@ function ChatViewContent(props: ChatViewProps) {
         threadKey: scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
         messageId: messageIdForSend,
       });
+      optimisticUserMessageThreadIdsRef.current.set(messageIdForSend, threadIdForSend);
 
       setOptimisticUserMessages((existing) => [
         ...existing,

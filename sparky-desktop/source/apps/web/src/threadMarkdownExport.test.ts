@@ -25,6 +25,27 @@ describe("buildThreadMarkdown", () => {
     );
   });
 
+  it("leaves out hidden turns and their tool activity", () => {
+    const markdown = buildThreadMarkdown({
+      ...base,
+      messages: [
+        { role: "user", text: "Visible question", turnId: TurnId.make("t1") },
+        { role: "user", text: "Commander prompt", turnId: TurnId.make("t2"), hidden: true },
+        { role: "assistant", text: "Commander reply", turnId: TurnId.make("t2"), hidden: true },
+        { role: "assistant", text: "Visible answer", turnId: TurnId.make("t1") },
+      ],
+      activities: [
+        { tone: "tool", summary: "Hidden tool", turnId: TurnId.make("t2") },
+        { tone: "error", summary: "Visible error", turnId: null },
+      ],
+    });
+    expect(markdown).toContain("Visible question");
+    expect(markdown).toContain("Visible answer");
+    expect(markdown).toContain("Visible error");
+    expect(markdown).not.toContain("Commander");
+    expect(markdown).not.toContain("Hidden tool");
+  });
+
   it("falls back to unknown model and no branch", () => {
     const markdown = buildThreadMarkdown({ ...base, model: null, branch: null });
     expect(markdown).toContain("- **Model:** unknown");

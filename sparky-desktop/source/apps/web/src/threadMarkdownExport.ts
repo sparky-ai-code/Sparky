@@ -24,7 +24,7 @@ export interface ThreadMarkdownInput {
   readonly model: string | null;
   readonly branch: string | null;
   readonly messages: ReadonlyArray<
-    Pick<OrchestrationMessage, "role" | "text" | "turnId" | "attachments">
+    Pick<OrchestrationMessage, "role" | "text" | "turnId" | "attachments" | "hidden">
   >;
   readonly activities: ReadonlyArray<
     Pick<OrchestrationThreadActivity, "tone" | "summary" | "turnId">
@@ -90,10 +90,17 @@ function planSection(planMarkdown: string): string {
 }
 
 export function buildThreadMarkdown(input: ThreadMarkdownInput): string {
+  // Hidden turns (e.g. Commander inbox prompts) are internal, so the timeline hides them. Their
+  // messages and tool activity stay out of the transcript too.
+  const hiddenTurnIds = new Set<string>();
+  for (const message of input.messages) {
+    if (message.hidden === true && message.turnId !== null) hiddenTurnIds.add(message.turnId);
+  }
   // System messages and empty placeholders (e.g. streaming starts) are not transcript content.
   // Attachment-only messages (no text) still count as transcript content.
   const messages = input.messages.filter(
     (message) =>
+      message.hidden !== true &&
       message.role !== "system" &&
       (message.text.trim().length > 0 || (message.attachments?.length ?? 0) > 0),
   );
@@ -101,6 +108,7 @@ export function buildThreadMarkdown(input: ThreadMarkdownInput): string {
   const toolsByTurn = new Map<string, ActivityLike[]>();
   const unattachedActivities: ActivityLike[] = [];
   for (const activity of input.activities) {
+    if (activity.turnId !== null && hiddenTurnIds.has(activity.turnId)) continue;
     if (activity.turnId === null) {
       unattachedActivities.push(activity);
     } else {

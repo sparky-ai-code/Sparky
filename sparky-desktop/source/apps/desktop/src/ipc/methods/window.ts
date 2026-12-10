@@ -12,6 +12,7 @@ import {
   SaveTextFileOptionsSchema,
   type DesktopEnvironmentBootstrap,
 } from "@sparky/contracts";
+import { randomUUID } from "node:crypto";
 import * as Fs from "node:fs/promises";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -222,8 +223,19 @@ export const saveTextFile = DesktopIpc.makeIpcMethod({
     if (Option.isNone(selectedPath)) return false;
 
     const filePath = selectedPath.value;
+    // Write beside the destination, then rename over it, so a failed write leaves any previous
+    // file at that path intact.
+    const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
     yield* Effect.tryPromise({
-      try: () => Fs.writeFile(filePath, options.contents, "utf8"),
+      try: async () => {
+        try {
+          await Fs.writeFile(temporaryPath, options.contents, "utf8");
+          await Fs.rename(temporaryPath, filePath);
+        } catch (error) {
+          await Fs.rm(temporaryPath, { force: true }).catch(() => undefined);
+          throw error;
+        }
+      },
       catch: (cause) => new SaveTextFileWriteError({ filePath, cause }),
     });
     return true;

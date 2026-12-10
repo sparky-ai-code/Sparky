@@ -141,7 +141,10 @@ interface PromptFromMessageInput {
 
 function buildPromptFromMessage(input: PromptFromMessageInput): string {
   const attachmentLines = (input.attachments ?? []).map(
-    (attachment) => `- ${attachment.name} (${attachment.mimeType}, ${attachment.sizeBytes} bytes)`,
+    (attachment) =>
+      attachment.type === "folder"
+        ? `- ${attachment.name} (folder)`
+        : `- ${attachment.name} (${attachment.mimeType}, ${attachment.sizeBytes} bytes)`,
   );
 
   const promptSections = [

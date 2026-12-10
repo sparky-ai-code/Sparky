@@ -157,6 +157,16 @@ export const PROVIDER_SEND_TURN_MAX_INPUT_CHARS = 120_000;
 export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 8;
 export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const PROVIDER_SEND_TURN_MAX_IMAGE_DATA_URL_CHARS = 14_000_000;
+/** Largest file a turn may carry. Enforced by the server with a named error. */
+export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 25 * 1024 * 1024;
+// Transport ceiling for a file data URL: twice the byte limit as base64, so an
+// oversized file still reaches the server and gets the named size error.
+const PROVIDER_SEND_TURN_MAX_FILE_DATA_URL_CHARS = Math.ceil(
+  (PROVIDER_SEND_TURN_MAX_FILE_BYTES * 2 * 4) / 3,
+);
+const CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS = 100;
+const CHAT_ATTACHMENT_NAME_MAX_CHARS = 255;
+const CHAT_FOLDER_PATH_MAX_CHARS = 4096;
 const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;
 // Correlation id is command id by design in this model.
 export const CorrelationId = CommandId;
@@ -188,9 +198,54 @@ const UploadChatImageAttachment = Schema.Struct({
 });
 export type UploadChatImageAttachment = typeof UploadChatImageAttachment.Type;
 
-export const ChatAttachment = Schema.Union([ChatImageAttachment]);
+/** Any file type. The server stores the bytes and hands the agent the stored path. */
+export const ChatFileAttachment = Schema.Struct({
+  type: Schema.Literal("file"),
+  id: ChatAttachmentId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_ATTACHMENT_NAME_MAX_CHARS)),
+  mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS)),
+  sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_FILE_BYTES)),
+});
+export type ChatFileAttachment = typeof ChatFileAttachment.Type;
+
+/** A directory on the server host. No bytes are stored; the agent gets the path. */
+export const ChatFolderAttachment = Schema.Struct({
+  type: Schema.Literal("folder"),
+  id: ChatAttachmentId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_ATTACHMENT_NAME_MAX_CHARS)),
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_FOLDER_PATH_MAX_CHARS)),
+});
+export type ChatFolderAttachment = typeof ChatFolderAttachment.Type;
+
+const UploadChatFileAttachment = Schema.Struct({
+  type: Schema.Literal("file"),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_ATTACHMENT_NAME_MAX_CHARS)),
+  mimeType: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS)),
+  sizeBytes: NonNegativeInt,
+  dataUrl: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_FILE_DATA_URL_CHARS),
+  ),
+});
+export type UploadChatFileAttachment = typeof UploadChatFileAttachment.Type;
+
+const UploadChatFolderAttachment = Schema.Struct({
+  type: Schema.Literal("folder"),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_ATTACHMENT_NAME_MAX_CHARS)),
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_FOLDER_PATH_MAX_CHARS)),
+});
+export type UploadChatFolderAttachment = typeof UploadChatFolderAttachment.Type;
+
+export const ChatAttachment = Schema.Union([
+  ChatImageAttachment,
+  ChatFileAttachment,
+  ChatFolderAttachment,
+]);
 export type ChatAttachment = typeof ChatAttachment.Type;
-const UploadChatAttachment = Schema.Union([UploadChatImageAttachment]);
+const UploadChatAttachment = Schema.Union([
+  UploadChatImageAttachment,
+  UploadChatFileAttachment,
+  UploadChatFolderAttachment,
+]);
 export type UploadChatAttachment = typeof UploadChatAttachment.Type;
 
 export const ProjectScriptIcon = Schema.Literals([

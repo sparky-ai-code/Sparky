@@ -339,14 +339,16 @@ function collectThreadAttachmentRelativePaths(
   const relativePaths = new Set<string>();
   for (const message of messages) {
     for (const attachment of message.attachments ?? []) {
-      if (attachment.type !== "image") {
+      // Folders have no stored bytes, so they have no relative path to keep.
+      const relativePath = attachmentRelativePath(attachment);
+      if (relativePath === null) {
         continue;
       }
       const attachmentThreadSegment = parseThreadSegmentFromAttachmentId(attachment.id);
       if (!attachmentThreadSegment || attachmentThreadSegment !== threadSegment) {
         continue;
       }
-      relativePaths.add(attachmentRelativePath(attachment));
+      relativePaths.add(relativePath);
     }
   }
   return relativePaths;

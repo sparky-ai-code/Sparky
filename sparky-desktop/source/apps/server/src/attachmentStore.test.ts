@@ -6,10 +6,69 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  attachmentRelativePath,
   createAttachmentId,
+  fileAttachmentExtension,
   parseThreadSegmentFromAttachmentId,
+  resolveAttachmentPath,
   resolveAttachmentPathById,
 } from "./attachmentStore.ts";
+
+describe("file and folder attachment paths", () => {
+  it("keeps the extension of a file name, lowercased", () => {
+    expect(fileAttachmentExtension("Quarterly.PDF")).toBe(".pdf");
+    expect(fileAttachmentExtension("archive.tar.gz")).toBe(".gz");
+  });
+
+  it("stores names without a usable extension as .bin", () => {
+    expect(fileAttachmentExtension("Makefile")).toBe(".bin");
+    expect(fileAttachmentExtension("weird.ext with space")).toBe(".bin");
+    expect(fileAttachmentExtension("../../escape.sh")).toBe(".sh");
+    expect(fileAttachmentExtension("long.abcdefghijklmnopqrstuvwxyz")).toBe(".bin");
+  });
+
+  it("names a stored file by its attachment id and extension", () => {
+    expect(
+      attachmentRelativePath({
+        type: "file",
+        id: "thread-1-00000000-0000-4000-8000-000000000001",
+        name: "notes.md",
+        mimeType: "text/markdown",
+        sizeBytes: 3,
+      }),
+    ).toBe("thread-1-00000000-0000-4000-8000-000000000001.md");
+  });
+
+  it("has no stored bytes for a folder, so it resolves to no path", () => {
+    const folder = {
+      type: "folder" as const,
+      id: "thread-1-00000000-0000-4000-8000-000000000002",
+      name: "project",
+      path: "/work/project",
+    };
+    expect(attachmentRelativePath(folder)).toBeNull();
+    expect(resolveAttachmentPath({ attachmentsDir: "/state/attachments", attachment: folder })).toBe(
+      null,
+    );
+  });
+
+  it("resolves a stored file under the attachments dir", () => {
+    const attachmentsDir = NodePath.resolve("state", "attachments");
+    const resolved = resolveAttachmentPath({
+      attachmentsDir,
+      attachment: {
+        type: "file",
+        id: "thread-1-00000000-0000-4000-8000-000000000003",
+        name: "data.csv",
+        mimeType: "text/csv",
+        sizeBytes: 4,
+      },
+    });
+    expect(resolved).toBe(
+      NodePath.join(attachmentsDir, "thread-1-00000000-0000-4000-8000-000000000003.csv"),
+    );
+  });
+});
 
 describe("attachmentStore", () => {
   it("sanitizes thread ids when creating attachment ids", () => {

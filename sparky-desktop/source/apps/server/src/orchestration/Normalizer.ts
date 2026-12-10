@@ -7,6 +7,7 @@ import {
   type IsoDateTime,
   type OrchestrationCommand,
   OrchestrationDispatchCommandError,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@sparky/contracts";
 
@@ -108,20 +109,6 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
       canonicalCommand.message.attachments,
       (attachment) =>
         Effect.gen(function* () {
-          const parsed = parseBase64DataUrl(attachment.dataUrl);
-          if (!parsed || !parsed.mimeType.startsWith("image/")) {
-            return yield* new OrchestrationDispatchCommandError({
-              message: `Invalid image attachment payload for '${attachment.name}'.`,
-            });
-          }
-
-          const bytes = Buffer.from(parsed.base64, "base64");
-          if (bytes.byteLength === 0 || bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
-            return yield* new OrchestrationDispatchCommandError({
-              message: `Image attachment '${attachment.name}' is empty or too large.`,
-            });
-          }
-
           const attachmentId = createAttachmentId(canonicalCommand.threadId);
           if (!attachmentId) {
             return yield* new OrchestrationDispatchCommandError({
@@ -129,13 +116,70 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
             });
           }
 
-          const persistedAttachment = {
-            type: "image" as const,
-            id: attachmentId,
-            name: attachment.name,
-            mimeType: parsed.mimeType.toLowerCase(),
-            sizeBytes: bytes.byteLength,
-          };
+          if (attachment.type === "folder") {
+            // Folders are referenced in place, never copied, so only check that the path is a real directory.
+            const folderPath = attachment.path.trim();
+            if (!path.isAbsolute(folderPath) || folderPath.includes("\0")) {
+              return yield* new OrchestrationDispatchCommandError({
+                message: `Folder attachment '${attachment.name}' must be an absolute path.`,
+              });
+            }
+            const stat = yield* Effect.result(fileSystem.stat(folderPath));
+            if (stat._tag === "Failure" || stat.success.type !== "Directory") {
+              return yield* new OrchestrationDispatchCommandError({
+                message: `Folder attachment '${attachment.name}' does not exist or is not a directory.`,
+              });
+            }
+            return {
+              type: "folder" as const,
+              id: attachmentId,
+              name: attachment.name,
+              path: folderPath,
+            };
+          }
+
+          const isImage = attachment.type === "image";
+          const parsed = parseBase64DataUrl(attachment.dataUrl);
+          if (!parsed || (isImage && !parsed.mimeType.startsWith("image/"))) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: isImage
+                ? `Invalid image attachment payload for '${attachment.name}'.`
+                : `Invalid file attachment payload for '${attachment.name}'.`,
+            });
+          }
+
+          const bytes = Buffer.from(parsed.base64, "base64");
+          if (bytes.byteLength === 0) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: `Attachment '${attachment.name}' is empty.`,
+            });
+          }
+          if (isImage && bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: `Image attachment '${attachment.name}' is too large: ${bytes.byteLength} bytes exceeds the ${PROVIDER_SEND_TURN_MAX_IMAGE_BYTES}-byte limit.`,
+            });
+          }
+          if (!isImage && bytes.byteLength > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: `File '${attachment.name}' is too large: ${bytes.byteLength} bytes exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES}-byte limit.`,
+            });
+          }
+
+          const persistedAttachment = isImage
+            ? {
+                type: "image" as const,
+                id: attachmentId,
+                name: attachment.name,
+                mimeType: parsed.mimeType.toLowerCase(),
+                sizeBytes: bytes.byteLength,
+              }
+            : {
+                type: "file" as const,
+                id: attachmentId,
+                name: attachment.name,
+                mimeType: parsed.mimeType.toLowerCase(),
+                sizeBytes: bytes.byteLength,
+              };
 
           const attachmentPath = resolveAttachmentPath({
             attachmentsDir: serverConfig.attachmentsDir,

@@ -1,13 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import { execFile, spawn } from "node:child_process";
 import { statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { ChatAttachment, ThreadTokenUsageSnapshot } from "@sparky/contracts";
 
+import {
+  appendAttachmentReferences,
+  describeAttachmentReference,
+} from "../../attachmentReferences.ts";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 
 export type ClaudeJson = Record<string, unknown>;
@@ -133,9 +137,24 @@ export async function loadClaudeInput(
   attachmentsDir: string,
 ): Promise<ReadonlyArray<ClaudeInputBlock>> {
   const content: ClaudeInputBlock[] = [];
-  if (text.trim()) content.push({ type: "text", text });
+  // Files and folders reach the agent as paths it reads with its own tools.
+  const references: string[] = [];
   for (const attachment of attachments) {
-    if (attachment.type !== "image" || !/^image\/(jpeg|png|gif|webp)$/u.test(attachment.mimeType)) {
+    if (attachment.type === "image") continue;
+    const location =
+      attachment.type === "folder"
+        ? attachment.path
+        : resolveAttachmentPath({ attachmentsDir, attachment });
+    const exists = location ? await stat(location).then(() => true, () => false) : false;
+    if (!location || !exists) throw new Error(`Could not load attachment '${attachment.name}'.`);
+    const reference = describeAttachmentReference(attachment, location);
+    if (reference) references.push(reference);
+  }
+  const prompt = appendAttachmentReferences(text, references);
+  if (prompt.trim()) content.push({ type: "text", text: prompt });
+  for (const attachment of attachments) {
+    if (attachment.type !== "image") continue;
+    if (!/^image\/(jpeg|png|gif|webp)$/u.test(attachment.mimeType)) {
       throw new Error(`Claude Code supports PNG, JPEG, GIF and WebP images: ${attachment.name}.`);
     }
     const path = resolveAttachmentPath({ attachmentsDir, attachment });

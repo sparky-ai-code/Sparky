@@ -54,7 +54,23 @@ export function parseThreadSegmentFromAttachmentId(attachmentId: string): string
   return match[1]?.toLowerCase() ?? null;
 }
 
-export function attachmentRelativePath(attachment: ChatAttachment): string {
+const FILE_NAME_EXTENSION_PATTERN = /\.([a-z0-9]{1,16})$/i;
+
+/**
+ * Extension for a stored file, taken from its name. Anything that does not look
+ * like a plain alphanumeric extension is stored as `.bin`, so the name can never
+ * inject a path segment.
+ */
+export function fileAttachmentExtension(fileName: string): string {
+  const match = FILE_NAME_EXTENSION_PATTERN.exec(fileName.trim());
+  return match ? `.${match[1]!.toLowerCase()}` : ".bin";
+}
+
+/**
+ * Path of the stored bytes under the attachments dir. Folders have no stored
+ * bytes, so they return null.
+ */
+export function attachmentRelativePath(attachment: ChatAttachment): string | null {
   switch (attachment.type) {
     case "image": {
       const extension = inferImageExtension({
@@ -63,6 +79,10 @@ export function attachmentRelativePath(attachment: ChatAttachment): string {
       });
       return `${attachment.id}${extension}`;
     }
+    case "file":
+      return `${attachment.id}${fileAttachmentExtension(attachment.name)}`;
+    case "folder":
+      return null;
   }
 }
 
@@ -70,9 +90,13 @@ export function resolveAttachmentPath(input: {
   readonly attachmentsDir: string;
   readonly attachment: ChatAttachment;
 }): string | null {
+  const relativePath = attachmentRelativePath(input.attachment);
+  if (relativePath === null) {
+    return null;
+  }
   return resolveAttachmentRelativePath({
     attachmentsDir: input.attachmentsDir,
-    relativePath: attachmentRelativePath(input.attachment),
+    relativePath,
   });
 }
 

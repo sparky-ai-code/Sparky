@@ -46,6 +46,22 @@ export const forgetQueuedMessages = (sourceThreadId: string): void => {
   queuedRecipientsBySource.delete(sourceThreadId);
 };
 
+export type AgentInboxEnqueueListener = (input: { readonly recipientThreadId: string }) => void;
+
+const enqueueListeners = new Set<AgentInboxEnqueueListener>();
+
+/**
+ * Runs after every inbox insert, whichever writer made it. The Commander layer
+ * uses this to wake an idle Commander when a message lands in its inbox.
+ * Returns an unsubscribe function.
+ */
+export const onAgentInboxEnqueued = (listener: AgentInboxEnqueueListener): (() => void) => {
+  enqueueListeners.add(listener);
+  return () => {
+    enqueueListeners.delete(listener);
+  };
+};
+
 export const enqueueAgentInboxMessage = (
   input: AgentInboxMessage & { readonly recipientThreadId: string },
 ) =>
@@ -70,6 +86,13 @@ export const enqueueAgentInboxMessage = (
       )
     `;
     rememberQueuedMessage(input.sourceThreadId, input.recipientThreadId);
+    for (const listener of enqueueListeners) {
+      try {
+        listener({ recipientThreadId: input.recipientThreadId });
+      } catch {
+        // A listener failure must not fail the enqueue that already committed.
+      }
+    }
   }).pipe(Effect.orDie);
 
 /**

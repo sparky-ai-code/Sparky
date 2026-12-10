@@ -22,7 +22,6 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
@@ -30,6 +29,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   enqueueAgentInboxMessage,
   forgetQueuedMessages,
+  onAgentInboxEnqueued,
   takeQueuedMessage,
 } from "../persistence/AgentInbox.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -39,7 +39,6 @@ import { CommanderStoreService, layer as commanderStoreLayer } from "./commander
 import { makeCommanderAutomation, startCommanderAutomation } from "./commanderAutomation.ts";
 import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
-import { makeFinishedTagReporter } from "./finishedTag.ts";
 import { addHiddenThreadCreatedListener } from "./hiddenThreadCreated.ts";
 import { makeOutputJudge } from "./outputJudge.ts";
 import type { CommanderJudge } from "./commanderAutomation.ts";
@@ -77,35 +76,22 @@ export const commanderAutomationProgram = Effect.gen(function* () {
     }
   });
 
-  // Posts "Thread <id> finished" to the Commander's hidden inbox at the end of each
-  // background turn, so a finish is not lost when the agent never messages back.
-  const finishedTag = makeFinishedTagReporter({
-    ownerOf: (threadId) => triggers.backgroundOwner(threadId),
-    enqueue: async ({ commanderId, threadId, text }) => {
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const environmentId = yield* serverEnvironment.getEnvironmentId;
-          yield* enqueueAgentInboxMessage({
-            recipientThreadId: commanderId,
-            inboxId: NodeCrypto.randomUUID(),
-            sourceThreadId: threadId,
-            sourceEnvironmentId: String(environmentId),
-            message: text,
-            createdAt: nowIso(),
-          });
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-      );
-    },
-    takeQueuedMessage,
-    forgetQueuedMessages,
-    onError: (cause) => {
-      void Effect.runPromise(
-        Effect.logWarning("commander finished tag failed", {
-          cause: cause instanceof Error ? cause.message : String(cause),
-        }),
-      );
-    },
-  });
+  // Writes one entry to a Commander's hidden inbox. The automation wakes the Commander
+  // after this; `onAgentInboxEnqueued` below covers the other writers.
+  const enqueueInbox = ({ commanderId, threadId, text }: { commanderId: string; threadId: string; text: string }) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const environmentId = yield* serverEnvironment.getEnvironmentId;
+        yield* enqueueAgentInboxMessage({
+          recipientThreadId: commanderId,
+          inboxId: NodeCrypto.randomUUID(),
+          sourceThreadId: threadId,
+          sourceEnvironmentId: String(environmentId),
+          message: text,
+          createdAt: nowIso(),
+        });
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    );
 
   /** Model and workspace of one Commander, read from the live read model. */
   const lookupCommander = (commanderId: string) =>
@@ -172,20 +158,29 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       );
       return { projectId, runtimeMode, modelSelection };
     },
+    agentInbox: {
+      enqueue: enqueueInbox,
+      takeQueuedMessage,
+      forgetQueuedMessages,
+    },
     newId: () => NodeCrypto.randomUUID(),
     now: () => new Date().toISOString(),
   });
 
+  // Any inbox writer (agent messages, steers, the relay) wakes an idle Commander.
+  // The gate itself decides whether to start now or after the running turn.
+  onAgentInboxEnqueued(({ recipientThreadId }) => {
+    void (async () => {
+      const records = await commanderStore.list();
+      if (records.some((record) => record.threadId === recipientThreadId && record.active)) {
+        automation.wakeCommander(recipientThreadId);
+      }
+    })().catch(() => undefined);
+  });
+
   yield* startCommanderAutomation({
     automation,
-    // The finished tag runs before the automation sees each event, in the same order.
-    events: engine.streamDomainEvents.pipe(
-      Stream.mapEffect((event) =>
-        Effect.promise(() => finishedTag.handleOrchestrationEvent(event)).pipe(
-          Effect.map(() => event),
-        ),
-      ),
-    ),
+    events: engine.streamDomainEvents,
     registerHooks: registerCommanderLifecycleHooks,
     onError: (cause, event) => {
       void Effect.runPromise(

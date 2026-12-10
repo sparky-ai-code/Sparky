@@ -28,8 +28,10 @@ import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { makeAgentStatusReporter, makeCommanderWakeGate, INBOX_WAKE_TEXT } from "./agentStatusWatch.ts";
 import { makeBackgroundRunner } from "./backgroundRunner.ts";
 import { makeCommanderChat } from "./commanderChat.ts";
+import { makeFinishedTagReporter } from "./finishedTag.ts";
 import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
 import { makeStartCommanderTurn, makeReportToInbox } from "./commanderTurnPort.ts";
 import type { CommanderLifecycleHooks } from "./commanderStore.ts";
@@ -81,14 +83,25 @@ export interface CommanderAutomationInput {
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
   }>;
+  /** The Commander's hidden inbox: writes an entry, and reads back the entries for finished tags. */
+  readonly agentInbox: {
+    readonly enqueue: (input: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => Promise<void>;
+    readonly takeQueuedMessage: (threadId: string, commanderId: string) => boolean;
+    readonly forgetQueuedMessages: (threadId: string) => void;
+  };
   readonly newId: () => string;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
 }
 
 export interface CommanderAutomation {
-  /** Feed one orchestration event to the inbox and the trigger engine. */
+  /** Feed one orchestration event to the inbox, the agent watch and the trigger engine. */
   readonly handleOrchestrationEvent: (event: OrchestrationEvent) => Promise<void>;
+  /**
+   * Start a Commander turn that reads its inbox, once the Commander is idle.
+   * Call it when a message lands in the inbox from outside the automation.
+   */
+  readonly wakeCommander: (commanderId: string) => void;
   readonly hooks: CommanderLifecycleHooks;
 }
 
@@ -102,6 +115,35 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
   const inbox = makeCommanderInboxRunner({
     startCommanderTurn: startTurn,
     appendActivity: (commanderId, entry) => input.activityLog.appendActivity(commanderId, entry),
+  });
+
+  // A wake reads the inbox in a hidden turn. It never starts while the Commander is running.
+  const wakeGate = makeCommanderWakeGate({
+    start: (commanderId) =>
+      inbox.send(commanderId, {
+        messageId: input.newId(),
+        source: "inbox",
+        summary: "Inbox wake",
+        text: INBOX_WAKE_TEXT,
+      }),
+  });
+
+  // A finished background turn, a failure, or a block writes one inbox entry, then wakes the Commander.
+  const writeInbox = async (report: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => {
+    await input.agentInbox.enqueue(report);
+    wakeGate.requestWake(report.commanderId);
+  };
+  const finishedTag = makeFinishedTagReporter({
+    ownerOf: (threadId) => input.triggers.backgroundOwner(threadId),
+    enqueue: writeInbox,
+    takeQueuedMessage: input.agentInbox.takeQueuedMessage,
+    forgetQueuedMessages: input.agentInbox.forgetQueuedMessages,
+    onError: () => undefined,
+  });
+  const statusReporter = makeAgentStatusReporter({
+    ownerOf: (threadId) => input.triggers.backgroundOwner(threadId),
+    enqueue: writeInbox,
+    onError: () => undefined,
   });
 
   const background = makeBackgroundRunner({
@@ -160,10 +202,15 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
 
   return {
     handleOrchestrationEvent: async (event) => {
-      // Inbox first, so a finished Commander turn releases the next queued message before triggers react.
+      // Gate first, so it knows whether a Commander is running before anything else reacts.
+      wakeGate.observeEvent(event);
+      // Inbox next, so a finished Commander turn releases the next queued message before triggers react.
       inbox.handleOrchestrationEvent(event);
+      await finishedTag.handleOrchestrationEvent(event);
+      await statusReporter.handleOrchestrationEvent(event);
       await engine.handleOrchestrationEvent(event);
     },
+    wakeCommander: (commanderId) => wakeGate.requestWake(commanderId),
     hooks: engine.hooks,
   };
 }

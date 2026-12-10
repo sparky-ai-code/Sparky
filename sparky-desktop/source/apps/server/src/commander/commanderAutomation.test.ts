@@ -33,6 +33,13 @@ const commanderThreadFake = {
   runtimeMode: "full-access" as const,
 };
 
+// Inbox port for tests that do not exercise the inbox itself.
+const agentInboxFake = {
+  enqueue: async () => undefined,
+  takeQueuedMessage: () => false,
+  forgetQueuedMessages: () => undefined,
+};
+
 const activityEntry = (overrides: Partial<TriggerActivityEntry>): TriggerActivityEntry => ({
   commanderId: "cmd",
   triggerId: "t1",
@@ -102,6 +109,7 @@ describe("makeCommanderAutomation", () => {
       },
       judgeFor: () => async () => ({ matchesGoal: verdicts.shift() === '{"matches": true}' }),
       commanderThread: async () => commanderThreadFake,
+      agentInbox: agentInboxFake,
       newId: () => `id-${++counter}`,
       now: () => "2026-12-05T10:00:00.000Z",
     });
@@ -135,6 +143,7 @@ describe("makeCommanderAutomation", () => {
       dispatch: async () => undefined,
       judgeFor: () => async () => ({ matchesGoal: true }),
       commanderThread: async () => commanderThreadFake,
+      agentInbox: agentInboxFake,
       newId: () => "x",
       now: () => "2026-12-05T10:00:00.000Z",
     });

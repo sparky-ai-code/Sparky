@@ -194,7 +194,7 @@ interface TimelineRowSharedState {
   streamingTextAnimation: StreamingTextAnimation;
   activeThreadEnvironmentId: EnvironmentId | null;
   onRevertUserMessage: (messageId: MessageId) => void;
-  onEditUserMessage?: (messageId: MessageId) => void;
+  onEditUserMessage?: ((messageId: MessageId) => void) | undefined;
   onImageExpand: (preview: ExpandedImagePreview) => void;
   onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
   onToggleTurnFold: (turnId: TurnId) => void;

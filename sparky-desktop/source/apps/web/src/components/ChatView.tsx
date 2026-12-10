@@ -1260,6 +1260,7 @@ function ChatViewContent(props: ChatViewProps) {
   // Holds the composer locked from the edit's confirm through its prefill, so
   // text typed meanwhile cannot be overwritten by the restored message.
   const [isEditingUserMessage, setIsEditingUserMessage] = useState(false);
+  const editInFlightRef = useRef(false);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
   );
@@ -5486,7 +5487,14 @@ function ChatViewContent(props: ChatViewProps) {
   // text and attachments back into the composer with the caret at the end.
   const onEditUserMessage = useCallback(
     async (messageId: MessageId) => {
-      if (isUnscopedChatThread || !composerDraftTarget || !activeThread) {
+      // One edit at a time. The ref is checked and set synchronously, so a second
+      // edit started before the first re-renders is rejected too.
+      if (
+        isUnscopedChatThread ||
+        !composerDraftTarget ||
+        !activeThread ||
+        editInFlightRef.current
+      ) {
         return;
       }
       // Use the timeline copy: it carries the preview URLs resolved for
@@ -5495,6 +5503,7 @@ function ChatViewContent(props: ChatViewProps) {
       if (!message) {
         return;
       }
+      editInFlightRef.current = true;
       setIsEditingUserMessage(true);
       try {
         // Read the attachment previews before reverting: the revert may drop the
@@ -5525,6 +5534,7 @@ function ChatViewContent(props: ChatViewProps) {
           composerRef.current?.focusAtEnd();
         });
       } finally {
+        editInFlightRef.current = false;
         setIsEditingUserMessage(false);
       }
     },

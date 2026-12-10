@@ -1322,6 +1322,12 @@ const makeWsRpcLayer = (
                       turnCount: normalizedCommand.turnCount,
                     })
                   : null;
+              // A fresh command is sequenced after the current head; a replay of an
+              // accepted command returns its stored sequence, at or below the head.
+              const revertStartSequence =
+                normalizedCommand.type === "thread.checkpoint.revert"
+                  ? yield* orchestrationEngine.latestSequence
+                  : null;
               const shouldStopSessionAfterArchive =
                 normalizedCommand.type === "thread.archive"
                   ? yield* projectionSnapshotQuery
@@ -1338,7 +1344,11 @@ const makeWsRpcLayer = (
                       )
                   : false;
               const result = yield* dispatchNormalizedCommand(normalizedCommand);
-              if (checkpointRevertWatch !== null) {
+              // A replayed revert has no new outcome event to wait for, and its
+              // rollback already happened, so only fresh reverts wait on the reactor.
+              const isReplayedRevert =
+                revertStartSequence !== null && result.sequence <= revertStartSequence;
+              if (checkpointRevertWatch !== null && !isReplayedRevert) {
                 // Succeeds only once the reactor reports the revert completed.
                 yield* checkpointRevertWatch;
               }

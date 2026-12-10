@@ -30,6 +30,7 @@ import {
   ThreadWorktreeIndicator,
 } from "./ThreadStatusIndicators";
 import { ProjectFavicon } from "./ProjectFavicon";
+import { ProjectIconMark } from "./ProjectBadge";
 import { SparkyLogo } from "./SparkyLogo";
 import { useAtomValue } from "@effect/atom-react";
 import { autoAnimate } from "@formkit/auto-animate";
@@ -559,6 +560,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const ModelProviderIcon = modelProvider?.Icon ?? null;
   const commanders = useCommanderActions();
   const commanderIcon = commanders.commanderIcons.get(thread.id) ?? null;
+  // A project's icon replaces the provider icon on each of its threads. Commander still wins.
+  const threadProjectIcon = useClientSettings(
+    (settings) => settings.projectIcons[thread.projectId],
+  );
   const pr = resolveThreadPr(thread.branch, gitStatus.data);
   const prStatus = prStatusIndicator(pr, gitStatus.data?.sourceControlProvider);
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds);
@@ -957,6 +962,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 aria-label="Commander"
               >
                 <CommanderIcon icon={commanderIcon} />
+              </span>
+            ) : threadProjectIcon ? (
+              <span
+                className="inline-flex size-6 items-center justify-center text-muted-foreground/75"
+                role="img"
+                aria-label={`Project ${threadProject?.title ?? ""}`.trim()}
+                data-testid={`thread-project-icon-${thread.id}`}
+              >
+                <ProjectIconMark icon={threadProjectIcon} className="size-3.5" />
               </span>
             ) : ModelProviderIcon ? (
               <span

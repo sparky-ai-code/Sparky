@@ -158,6 +158,28 @@ async function hydrateClientSettings(): Promise<void> {
   return clientSettingsHydrationPromise;
 }
 
+// Full-document writes go through one queue so they reach disk in call order and the latest
+// settings win. A failed write is logged and does not block the writes queued after it.
+let clientSettingsWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueClientSettingsWrite(
+  settings: ClientSettings,
+  operation: string,
+  onSaved?: () => void,
+): void {
+  clientSettingsWriteQueue = clientSettingsWriteQueue
+    .then(() => ensureLocalApi().persistence.setClientSettings(settings))
+    .then(() => {
+      onSaved?.();
+    })
+    .catch((error) => {
+      console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} ${operation} failed`, {
+        operation,
+        ...safeErrorLogAttributes(error),
+      });
+    });
+}
+
 function applyPersistedClientSettings(persistedSettings: ClientSettings | null | undefined): void {
   if (!persistedSettings) {
     return;
@@ -167,14 +189,7 @@ function applyPersistedClientSettings(persistedSettings: ClientSettings | null |
   // new default while preserving any other explicitly chosen count.
   if (persistedSettings.sidebarThreadPreviewCount === 6) {
     hydratedSettings.sidebarThreadPreviewCount = DEFAULT_CLIENT_SETTINGS.sidebarThreadPreviewCount;
-    void ensureLocalApi()
-      .persistence.setClientSettings(hydratedSettings)
-      .catch((error) => {
-        console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} migrate failed`, {
-          operation: "migrate-preview-count",
-          ...safeErrorLogAttributes(error),
-        });
-      });
+    enqueueClientSettingsWrite(hydratedSettings, "migrate-preview-count");
   }
   replaceClientSettingsSnapshot(hydratedSettings);
 }
@@ -220,21 +235,13 @@ function persistClientSettings(
   if (clientSettingsLoadFailed) {
     clientSettingsEditedSinceLoadFailed = true;
   }
-  void ensureLocalApi()
-    .persistence.setClientSettings(settings)
-    .then(() => {
-      // A saved notification choice is now on disk, so the preference is known again.
-      // Other saves are not enough: they would write the default over an unreadable file.
-      if (editsNotificationPreference) {
-        setClientSettingsLoadFailed(false);
-      }
-    })
-    .catch((error) => {
-      console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} persist failed`, {
-        operation: "persist",
-        ...safeErrorLogAttributes(error),
-      });
-    });
+  enqueueClientSettingsWrite(settings, "persist", () => {
+    // A saved notification choice is now on disk, so the preference is known again.
+    // Other saves are not enough: they would write the default over an unreadable file.
+    if (editsNotificationPreference) {
+      setClientSettingsLoadFailed(false);
+    }
+  });
 }
 
 // ── Key sets for routing patches ─────────────────────────────────────
@@ -406,6 +413,14 @@ export function useUpdateClientSettings() {
       "notifyOnAgentAttention" in patch,
     );
   }, []);
+}
+
+/**
+ * Returns a getter for the latest client settings. Use it in updates that run after an
+ * await or a delayed callback: a value captured during render may already be stale.
+ */
+export function useLatestClientSettings(): () => ClientSettings {
+  return useCallback(() => getClientSettingsSnapshot(), []);
 }
 
 export function __resetClientSettingsPersistenceForTests(): void {

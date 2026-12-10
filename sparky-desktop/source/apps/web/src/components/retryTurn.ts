@@ -33,8 +33,11 @@ type RetryCandidateMessage = Pick<
 
 /**
  * The user message that produced the latest turn, when that turn failed.
- * Prefers the user message tagged with the failed turn's id and falls back to
- * the most recent visible user message when none is tagged.
+ *
+ * `messages` must include hidden Commander messages. If any message carries the
+ * failed turn's id, the turn's own user message is the only candidate, and a
+ * hidden one means there is nothing to retry. Only when no message carries the
+ * id does this fall back to the most recent visible user message.
  */
 export function findRetryableTurn(input: {
   latestTurn: Pick<OrchestrationLatestTurn, "turnId" | "state"> | null;
@@ -43,14 +46,18 @@ export function findRetryableTurn(input: {
   const { latestTurn } = input;
   if (latestTurn === null || latestTurn.state !== "error") return null;
 
-  let tagged: RetryCandidateMessage | null = null;
-  let latestUser: RetryCandidateMessage | null = null;
-  for (const message of input.messages) {
-    if (message.role !== "user" || message.hidden === true) continue;
-    latestUser = message;
-    if (message.turnId === latestTurn.turnId) tagged = message;
+  const turnMessages = input.messages.filter((message) => message.turnId === latestTurn.turnId);
+  let source: RetryCandidateMessage | null = null;
+  if (turnMessages.length > 0) {
+    for (const message of turnMessages) {
+      if (message.role === "user") source = message;
+    }
+    if (source === null || source.hidden === true) return null;
+  } else {
+    for (const message of input.messages) {
+      if (message.role === "user" && message.hidden !== true) source = message;
+    }
   }
-  const source = tagged ?? latestUser;
   if (source === null) return null;
   return {
     turnId: latestTurn.turnId,

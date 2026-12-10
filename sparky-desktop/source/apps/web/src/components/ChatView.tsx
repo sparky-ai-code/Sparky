@@ -2160,10 +2160,22 @@ function ChatViewContent(props: ChatViewProps) {
     });
   }, []);
   const serverMessages = activeThread?.messages;
-  const [isRetryingLastTurn, setIsRetryingLastTurn] = useState(false);
+  // The pending retry is keyed by the thread that started it, so another
+  // thread's failed turn never shows a pending Retry.
+  const [retryingThreadId, setRetryingThreadId] = useState<string | null>(null);
+  const isRetryingLastTurn = retryingThreadId !== null && retryingThreadId === activeThread?.id;
+  // Hidden Commander messages are filtered out of `visibleServerThread`, but
+  // retry needs them to recognise a failed hidden turn, so read the full list.
+  const retryCandidateMessages = useMemo(
+    () =>
+      serverThread === null
+        ? []
+        : prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages),
+    [olderThreadMessages.olderMessages, serverThread],
+  );
   const retryableTurn = useMemo(
-    () => findRetryableTurn({ latestTurn: activeLatestTurn, messages: serverMessages ?? [] }),
-    [activeLatestTurn, serverMessages],
+    () => findRetryableTurn({ latestTurn: activeLatestTurn, messages: retryCandidateMessages }),
+    [activeLatestTurn, retryCandidateMessages],
   );
   const retryIdle = canRetryLastTurn({
     retryableTurn,
@@ -2175,6 +2187,11 @@ function ChatViewContent(props: ChatViewProps) {
   // Stay visible as a spinner while the retry is in flight; the thread turns
   // "working" during that window, so the idle check alone would hide it.
   const showRetryAction = retryableTurn !== null && (retryIdle || isRetryingLastTurn);
+  // Lets an in-flight retry confirm the failed turn is still the latest one
+  // before it dispatches; read through a ref because the request is async.
+  const latestTurnKey = activeThread ? `${activeThread.id}:${activeLatestTurn?.turnId ?? ""}` : "";
+  const latestTurnKeyRef = useRef(latestTurnKey);
+  latestTurnKeyRef.current = latestTurnKey;
   const serverAttachmentIds = useMemo(() => {
     const attachmentIds = new Set<string>();
     for (const message of serverMessages ?? []) {
@@ -4808,7 +4825,10 @@ function ChatViewContent(props: ChatViewProps) {
   };
 
   const onRetryLastTurn = async () => {
+    // Share the send reservation: a Send made during the image fetch would
+    // otherwise start a newer turn that this retry then re-sends over.
     if (!activeThread || retryableTurn === null || isRetryingLastTurn) return;
+    if (sendInFlightRef.current) return;
     if (!retryIdle) {
       toastManager.add(
         stackedThreadToast({
@@ -4820,64 +4840,83 @@ function ChatViewContent(props: ChatViewProps) {
       return;
     }
     const threadId = activeThread.id;
-    setIsRetryingLastTurn(true);
-    const { uploads, droppedCount } = await rebuildRetryAttachments({
-      attachments: retryableTurn.attachments,
-      resolveUrl: (attachmentId) => serverAttachmentUrlById.get(attachmentId),
-      readDataUrl: fetchAttachmentDataUrl,
-    });
-    if (droppedCount > 0) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "warning",
-          title: "Retrying without some images",
-          description: `${droppedCount} image${droppedCount === 1 ? "" : "s"} could not be fetched again and ${droppedCount === 1 ? "was" : "were"} left out.`,
-        }),
-      );
-    }
-    if (retryableTurn.text.trim().length === 0 && uploads.length === 0) {
-      setIsRetryingLastTurn(false);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Could not retry",
-          description: "The failed message has no text or images left to send.",
-        }),
-      );
-      return;
-    }
-    beginLocalDispatch({ preparingWorktree: false });
-    const startResult = await startThreadTurn({
-      environmentId,
-      input: {
-        threadId,
-        message: {
-          messageId: newMessageId(),
-          role: "user",
-          text: retryableTurn.text,
-          attachments: uploads,
-        },
-        modelSelection: activeThread.modelSelection,
-        titleSeed: activeThread.title,
-        runtimeMode: activeThread.runtimeMode,
-        interactionMode: activeThread.interactionMode,
-        workspaceContext: workspaceContextEnabled ? "project" : "none",
-        createdAt: new Date().toISOString(),
-      },
-    });
-    setIsRetryingLastTurn(false);
-    if (startResult._tag === "Failure") {
-      resetLocalDispatch();
-      if (!isAtomCommandInterrupted(startResult)) {
-        const error = squashAtomCommandFailure(startResult);
-        setThreadError(
-          threadId,
-          error instanceof Error ? error.message : "Failed to retry the turn.",
+    const failedTurnKey = `${threadId}:${retryableTurn.turnId}`;
+    sendInFlightRef.current = true;
+    setRetryingThreadId(threadId);
+    try {
+      const { uploads, droppedCount } = await rebuildRetryAttachments({
+        attachments: retryableTurn.attachments,
+        resolveUrl: (attachmentId) => serverAttachmentUrlById.get(attachmentId),
+        readDataUrl: fetchAttachmentDataUrl,
+      });
+      if (latestTurnKeyRef.current !== failedTurnKey) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: "Retry cancelled",
+            description: "The thread moved on while the retry was being prepared.",
+          }),
+        );
+        return;
+      }
+      if (droppedCount > 0) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: "Retrying without some images",
+            description: `${droppedCount} image${droppedCount === 1 ? "" : "s"} could not be fetched again and ${droppedCount === 1 ? "was" : "were"} left out.`,
+          }),
         );
       }
-      return;
+      // The image-only bootstrap text is a placeholder, not user content.
+      const hasRealText =
+        retryableTurn.text.trim().length > 0 &&
+        !retryableTurn.text.includes(IMAGE_ONLY_BOOTSTRAP_PROMPT);
+      if (!hasRealText && uploads.length === 0) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not retry",
+            description: "The failed message has no text or images left to send.",
+          }),
+        );
+        return;
+      }
+      beginLocalDispatch({ preparingWorktree: false });
+      const startResult = await startThreadTurn({
+        environmentId,
+        input: {
+          threadId,
+          message: {
+            messageId: newMessageId(),
+            role: "user",
+            text: retryableTurn.text,
+            attachments: uploads,
+          },
+          modelSelection: activeThread.modelSelection,
+          titleSeed: activeThread.title,
+          runtimeMode: activeThread.runtimeMode,
+          interactionMode: activeThread.interactionMode,
+          workspaceContext: workspaceContextEnabled ? "project" : "none",
+          createdAt: new Date().toISOString(),
+        },
+      });
+      if (startResult._tag === "Failure") {
+        resetLocalDispatch();
+        if (!isAtomCommandInterrupted(startResult)) {
+          const error = squashAtomCommandFailure(startResult);
+          setThreadError(
+            threadId,
+            error instanceof Error ? error.message : "Failed to retry the turn.",
+          );
+        }
+        return;
+      }
+      setThreadError(threadId, null);
+    } finally {
+      sendInFlightRef.current = false;
+      setRetryingThreadId((current) => (current === threadId ? null : current));
     }
-    setThreadError(threadId, null);
   };
   // Keybinding and palette fire a window event; keep the subscription stable and
   // read the latest handler through a ref.

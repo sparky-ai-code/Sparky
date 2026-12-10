@@ -81,13 +81,26 @@ describe("findRetryableTurn", () => {
     expect(result?.attachments).toEqual([]);
   });
 
-  it("ignores hidden Commander messages and assistant messages", () => {
+  it("returns null when the failed turn was a hidden Commander turn", () => {
+    // Retrying the visible prompt from an earlier turn would re-run the wrong request.
+    expect(
+      findRetryableTurn({
+        latestTurn: { turnId: TURN_2, state: "error" },
+        messages: [
+          userMessage({ id: "m1", turnId: TURN_1, text: "visible earlier" }),
+          userMessage({ id: "m2", turnId: TURN_2, text: "hidden inbox", hidden: true }),
+          { role: "assistant" as const, turnId: TURN_2, text: "failed" },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("ignores hidden untagged user messages when falling back", () => {
     const result = findRetryableTurn({
       latestTurn: { turnId: TURN_1, state: "error" },
       messages: [
-        userMessage({ id: "m1", turnId: TURN_1, text: "visible" }),
-        userMessage({ id: "m2", turnId: TURN_1, text: "hidden inbox", hidden: true }),
-        { role: "assistant" as const, turnId: TURN_1, text: "reply" },
+        userMessage({ id: "m1", turnId: null, text: "visible" }),
+        userMessage({ id: "m2", turnId: null, text: "hidden inbox", hidden: true }),
       ],
     });
     expect(result?.text).toBe("visible");

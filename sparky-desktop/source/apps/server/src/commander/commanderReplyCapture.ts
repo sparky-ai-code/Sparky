@@ -4,19 +4,21 @@
  *
  * A request registers its turn message id before it is queued. The reply is
  * captured only from the turn that message starts, so a reply to another queued
- * message can never be taken for it. The finish signal is the same one the inbox
- * uses: the next completed assistant message, or a session that ended in error.
+ * message can never be taken for it. The request settles when that turn ends:
+ * the session stops running with no active turn (see commanderTurnSignal.ts),
+ * or the session errors. A completed assistant message alone does not settle it,
+ * because a provider can finish a preamble before a tool call.
  *
  * Two details keep the reply correct:
  * - The completed assistant message carries no text (its text arrives as streaming
  *   deltas), so the text is accumulated from those deltas by message id.
- * - A turn that was already running when the request was armed can finish after
- *   that. Assistant messages seen before arming are excluded, so such a finish
- *   never settles the request. A running turn that had not streamed anything yet
- *   at arming time cannot be told apart by this check.
+ * - A turn that was already running when the request was armed can end after
+ *   that. Assistant messages seen before arming are excluded, and an end only
+ *   settles the request after this turn has itself reported running.
  *
  * @module commander/commanderReplyCapture
  */
+import type { CommanderTurnSignal } from "./commanderTurnSignal.ts";
 
 /** Assistant messages remembered per Commander, and deltas kept while streaming. */
 const MAX_TRACKED_MESSAGES = 200;
@@ -34,15 +36,10 @@ export interface CommanderReplyCapture {
     streaming: boolean,
   ) => void;
   /**
-   * Called when a Commander thread finishes a reply. `messageId` is null for a session
-   * error. Captures the reply if a turn is armed and the message was not seen before arming.
+   * Called for each turn signal of a Commander thread (running, ended, errored).
+   * Settles the armed request when its turn ends or errors.
    */
-  readonly replyFinished: (
-    commanderId: string,
-    messageId: string | null,
-    output: string,
-    errored: boolean,
-  ) => void;
+  readonly turnSignal: (commanderId: string, signal: CommanderTurnSignal) => void;
   /** Drop a request that never reached a turn (for example, it timed out in the queue). */
   readonly forget: (messageId: string) => void;
 }
@@ -56,6 +53,10 @@ interface Armed {
   readonly requestId: string;
   /** Assistant messages that already existed when the request was armed. */
   readonly excluded: ReadonlySet<string>;
+  /** Whether this turn has reported running since it was armed. */
+  sawRunning: boolean;
+  /** Text of the latest completed assistant message of this turn, or null if none yet. */
+  latest: string | null;
 }
 
 /** Keep a Map or Set below `limit` by dropping the oldest entries. */
@@ -75,6 +76,15 @@ export function makeCommanderReplyCapture(): CommanderReplyCapture {
   // Streamed text per assistant message id, until that message finishes.
   const streamed = new Map<string, string>();
 
+  const settle = (commanderId: string, armed: Armed, outcome: { output: string } | { error: string }) => {
+    running.delete(commanderId);
+    const request = pending.get(armed.requestId);
+    pending.delete(armed.requestId);
+    if (!request) return;
+    if ("error" in outcome) request.reject(new Error(outcome.error));
+    else request.resolve(outcome.output);
+  };
+
   return {
     expect: (messageId) => {
       const reply = new Promise<string>((resolve, reject) => {
@@ -90,6 +100,8 @@ export function makeCommanderReplyCapture(): CommanderReplyCapture {
       running.set(commanderId, {
         requestId: messageId,
         excluded: new Set(seen.get(commanderId) ?? []),
+        sawRunning: false,
+        latest: null,
       });
     },
 
@@ -101,29 +113,39 @@ export function makeCommanderReplyCapture(): CommanderReplyCapture {
         const oldest = ids.values().next().value;
         if (oldest !== undefined) ids.delete(oldest);
       }
-      if (streaming && text.length > 0) {
-        streamed.set(messageId, (streamed.get(messageId) ?? "") + text);
-        trim(streamed, MAX_TRACKED_MESSAGES);
-      }
-    },
-
-    replyFinished: (commanderId, messageId, output, errored) => {
-      const armed = running.get(commanderId);
-      if (armed === undefined) return;
-      // A message that existed before arming belongs to an earlier turn. It must not settle this request.
-      if (messageId !== null && armed.excluded.has(messageId)) return;
-      running.delete(commanderId);
-      const request = pending.get(armed.requestId);
-      pending.delete(armed.requestId);
-      // The completion event carries no text. Read the text streamed for this message first.
-      const streamedText = messageId !== null ? (streamed.get(messageId) ?? "") : "";
-      if (messageId !== null) streamed.delete(messageId);
-      if (!request) return;
-      if (errored) {
-        request.reject(new Error(output));
+      if (streaming) {
+        if (text.length > 0) {
+          streamed.set(messageId, (streamed.get(messageId) ?? "") + text);
+          trim(streamed, MAX_TRACKED_MESSAGES);
+        }
         return;
       }
-      request.resolve(output.length > 0 ? output : streamedText);
+      // A completed message: its text is the completion text, or the streamed deltas when it carries none.
+      const streamedText = streamed.get(messageId) ?? "";
+      streamed.delete(messageId);
+      const armed = running.get(commanderId);
+      if (armed === undefined || armed.excluded.has(messageId)) return;
+      const completed = text.length > 0 ? text : streamedText;
+      // Keep the latest non-empty reply, so a trailing empty message does not erase the summary.
+      if (completed.length > 0) armed.latest = completed;
+    },
+
+    turnSignal: (commanderId, signal) => {
+      const armed = running.get(commanderId);
+      if (armed === undefined) return;
+      switch (signal.kind) {
+        case "running":
+          armed.sawRunning = true;
+          return;
+        case "ended":
+          // An end seen before this turn reported running belongs to an earlier turn.
+          if (!armed.sawRunning) return;
+          settle(commanderId, armed, { output: armed.latest ?? "" });
+          return;
+        case "errored":
+          settle(commanderId, armed, { error: signal.reason });
+          return;
+      }
     },
 
     forget: (messageId) => {

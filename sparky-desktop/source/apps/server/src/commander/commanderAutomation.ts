@@ -41,7 +41,8 @@ export type CommanderJudge = (input: {
   readonly goal: string;
   readonly output: string;
 }) => Promise<{ readonly matchesGoal: boolean }>;
-import { finishedEventFromOrchestration, makeTriggerEngine } from "./triggerEngine.ts";
+import { makeTriggerEngine } from "./triggerEngine.ts";
+import { turnSignalFromOrchestration } from "./commanderTurnSignal.ts";
 import type { TriggerStore } from "./triggerStore.ts";
 import type { TriggerActivityEntry } from "./triggerRunner.ts";
 
@@ -206,15 +207,8 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
           event.payload.streaming,
         );
       }
-      const finished = finishedEventFromOrchestration(event);
-      if (finished) {
-        replies.replyFinished(
-          finished.event.threadId,
-          finished.messageId,
-          finished.event.output,
-          finished.event.errored,
-        );
-      }
+      const turn = turnSignalFromOrchestration(event);
+      if (turn) replies.turnSignal(turn.threadId, turn.signal);
       inbox.handleOrchestrationEvent(event);
       await engine.handleOrchestrationEvent(event);
       // A failed status report must not stop the rest of the event's handling.

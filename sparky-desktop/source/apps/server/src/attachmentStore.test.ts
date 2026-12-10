@@ -127,8 +127,8 @@ describe("attachmentStore", () => {
       NodePath.join(NodeOS.tmpdir(), "t3code-attachment-store-"),
     );
     try {
-      const attachmentId = "thread-1-attachment";
-      const mdPath = NodePath.join(attachmentsDir, `${attachmentId}.md`);
+      const attachmentId = "thread-1-6f1c2b7e-3d4a-4b8e-9c1f-2a3b4c5d6e7f";
+      const mdPath =NodePath.join(attachmentsDir, `${attachmentId}.md`);
       NodeFS.writeFileSync(mdPath, Buffer.from("# notes"));
 
       const resolved = resolveAttachmentPathById({

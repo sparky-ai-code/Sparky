@@ -119,6 +119,10 @@ export function resolveAttachmentPathById(input: {
     }
   }
   // Uploaded files keep their own extension (see fileAttachmentExtension), so scan for it.
+  // Only ids in the server's format can name a stored file, so other misses skip the scan.
+  if (!ATTACHMENT_ID_PATTERN.test(normalizedId)) {
+    return null;
+  }
   let entries: ReadonlyArray<string>;
   try {
     entries = NodeFS.readdirSync(input.attachmentsDir);

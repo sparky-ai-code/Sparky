@@ -393,6 +393,9 @@ export const assetRouteLayer = HttpRouter.add(
       headers: {
         "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
+        // Uploaded files can be any type. Sandboxing stops an uploaded HTML or SVG
+        // document from running script on the app origin; it does not affect <img>.
+        "Content-Security-Policy": "sandbox",
       },
     }).pipe(
       Effect.orElseSucceed(() => HttpServerResponse.text("Internal Server Error", { status: 500 })),

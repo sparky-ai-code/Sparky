@@ -2380,7 +2380,7 @@ function ChatViewContent(props: ChatViewProps) {
   const exportThreadId = activeThread?.id;
   const publishedPendingUserMessagesRef = useRef<{
     readonly threadRef: ScopedThreadRef;
-    readonly messageIds: ReadonlyArray<string>;
+    readonly messageIds: ReadonlyArray<MessageId>;
   } | null>(null);
   useEffect(() => {
     const previous = publishedPendingUserMessagesRef.current;

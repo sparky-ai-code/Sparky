@@ -53,6 +53,8 @@ import MinimizeScreenGlyph from "@hugeicons/core-free-icons/MinimizeScreenIcon";
 import MouseLeftClickGlyph from "@hugeicons/core-free-icons/MouseLeftClick01Icon";
 import PaintBrushGlyph from "@hugeicons/core-free-icons/PaintBrush01Icon";
 import StarGlyph from "@hugeicons/core-free-icons/StarIcon";
+import StopGlyph from "@hugeicons/core-free-icons/StopIcon";
+import VolumeHighGlyph from "@hugeicons/core-free-icons/VolumeHighIcon";
 
 // SVG attributes allow `strokeWidth` as a string, so accept that too and
 // normalise it before handing it to HugeiconsIcon.
@@ -125,3 +127,5 @@ export const PanelBottomIcon = wrap(LayoutBottomGlyph, "PanelBottomIcon");
 export const PanelRightIcon = wrap(LayoutRightGlyph, "PanelRightIcon");
 export const StarIcon = wrap(StarGlyph, "StarIcon");
 export const ZapIcon = wrap(FlashGlyph, "ZapIcon");
+export const StopIcon = wrap(StopGlyph, "StopIcon");
+export const VolumeHighIcon = wrap(VolumeHighGlyph, "VolumeHighIcon");

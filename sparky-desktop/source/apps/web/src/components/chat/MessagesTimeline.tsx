@@ -123,6 +123,7 @@ import { ChangedFilesTree } from "./ChangedFilesTree";
 import { HtmlRenderCard } from "./HtmlRenderCard";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessageReadAloudButton } from "./MessageReadAloudButton";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
@@ -1300,7 +1301,13 @@ function AssistantCopyButton({ row }: { row: Extract<TimelineRow, { kind: "messa
     return null;
   }
 
-  return <MessageCopyButton text={assistantCopyState.text ?? ""} variant="ghost" />;
+  const copyText = assistantCopyState.text ?? "";
+  return (
+    <>
+      <MessageCopyButton text={copyText} variant="ghost" />
+      <MessageReadAloudButton text={copyText} variant="ghost" />
+    </>
+  );
 }
 
 function ProposedPlanTimelineRow({

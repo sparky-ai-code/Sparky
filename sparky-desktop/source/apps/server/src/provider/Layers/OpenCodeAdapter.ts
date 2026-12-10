@@ -746,22 +746,36 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             model && state.modelConfigId && model !== state.session.model ? model : undefined;
           const active = beginTurn(state, model ?? "");
           const threadId = input.threadId;
+          // A stopped turn must not send more session settings. The next turn shares this session.
+          const stillLive = () => sessions.get(threadId)?.active === active;
           yield* Effect.tryPromise({
             try: async () => {
               try {
                 if (switchTarget && state.modelConfigId) {
-                  const switched = await proc.request<AcpSetConfigResult | null>(
-                    "session/set_config_option",
-                    { sessionId: acpSessionId, configId: state.modelConfigId, value: switchTarget },
-                  );
-                  // The thinking level and context window depend on the model, so use the
-                  // options it reports.
-                  if (switched?.configOptions) state.configOptions = switched.configOptions;
-                }
-                // Record the model only once OpenCode has it, and only while this turn is still
-                // the live one. A stopped turn must not change the model a later turn relies on.
-                if (model && sessions.get(threadId)?.active === active) {
-                  state.session = { ...state.session, model };
+                  // Record the requested model before the request. ACP answers in order, so
+                  // the record follows what OpenCode applies even if this turn is stopped.
+                  const previous = state.session.model;
+                  state.session = { ...state.session, model: switchTarget };
+                  try {
+                    const switched = await proc.request<AcpSetConfigResult | null>(
+                      "session/set_config_option",
+                      {
+                        sessionId: acpSessionId,
+                        configId: state.modelConfigId,
+                        value: switchTarget,
+                      },
+                    );
+                    // The thinking level and context window depend on the model, so use the
+                    // options it reports.
+                    if (switched?.configOptions) state.configOptions = switched.configOptions;
+                  } catch (error) {
+                    // A refused switch leaves the previously confirmed model in place, unless a
+                    // later turn already recorded another model.
+                    if (state.session.model === switchTarget) {
+                      state.session = { ...state.session, model: previous };
+                    }
+                    throw error;
+                  }
                 }
                 const selectionOptions = input.modelSelection?.options;
                 const choices = [
@@ -778,6 +792,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
                 ];
                 for (const choice of choices) {
                   if (!choice) continue;
+                  if (!stillLive()) return;
                   await proc.request("session/set_config_option", {
                     sessionId: acpSessionId,
                     configId: choice.configId,
@@ -785,6 +800,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
                   });
                 }
                 if (wantedMode && wantedMode !== state.currentMode) {
+                  if (!stillLive()) return;
                   await proc.request("session/set_mode", {
                     sessionId: acpSessionId,
                     modeId: wantedMode,

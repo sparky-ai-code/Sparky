@@ -103,7 +103,9 @@ export interface CommanderAutomation {
    */
   readonly askCommander: (commanderId: string, text: string) => Promise<string>;
   /** Hand a Commander's running agent watches and pending reports to another Commander (re-command). */
-  readonly moveWatches: (fromCommanderId: string, toCommanderId: string) => void;
+  readonly beginWatchTransfer: (fromCommanderId: string) => void;
+  /** Ends a hand-over begun by beginWatchTransfer. A null target means it was rolled back. */
+  readonly endWatchTransfer: (fromCommanderId: string, toCommanderId: string | null) => void;
   readonly hooks: CommanderLifecycleHooks;
 }
 
@@ -222,7 +224,8 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
         await engine.hooks.stopAutomation(commanderId);
       },
     },
-    moveWatches: (fromCommanderId, toCommanderId) => statusWatch.moveOwner(fromCommanderId, toCommanderId),
+    beginWatchTransfer: (fromCommanderId) => statusWatch.beginTransfer(fromCommanderId),
+    endWatchTransfer: (fromCommanderId, toCommanderId) => statusWatch.endTransfer(fromCommanderId, toCommanderId),
     askCommander: async (commanderId, text) => {
       const messageId = input.newId();
       const reply = replies.expect(messageId);

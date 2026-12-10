@@ -236,15 +236,16 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       handOver: (fromThreadId, toThreadId) =>
         commanderStore.regenerate({ fromThreadId, toThreadId }),
       moveTriggers: async (fromThreadId, toThreadId) => {
-        // Watches move first, so a terminal report that lands while the trigger file is written
-        // goes to the new Commander. If the write fails, the watches go back to the old one.
-        automation.moveWatches(fromThreadId, toThreadId);
+        // Agent reports are held while the trigger file is written. On success they and the
+        // watches go to the new Commander; if the write fails, everything stays with the old one.
+        automation.beginWatchTransfer(fromThreadId);
         try {
           await triggers.moveCommander(fromThreadId, toThreadId);
         } catch (cause) {
-          automation.moveWatches(toThreadId, fromThreadId);
+          automation.endWatchTransfer(fromThreadId, null);
           throw cause;
         }
+        automation.endWatchTransfer(fromThreadId, toThreadId);
       },
       undoHandOver: (fromThreadId, toThreadId) =>
         commanderStore.undoRegenerate({ fromThreadId, toThreadId }),

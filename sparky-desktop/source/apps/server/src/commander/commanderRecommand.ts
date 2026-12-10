@@ -37,7 +37,11 @@ export interface RecommandThreadSnapshot {
   readonly modelSelection: ModelSelection;
   readonly branch: string | null;
   readonly worktreePath: string | null;
-  readonly messages: ReadonlyArray<{ readonly role: string; readonly text: string; readonly hidden?: boolean }>;
+  readonly messages: ReadonlyArray<{
+    readonly role: string;
+    readonly text: string;
+    readonly hidden?: boolean | undefined;
+  }>;
 }
 
 export interface RecommandNewThread {

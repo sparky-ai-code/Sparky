@@ -232,6 +232,10 @@ import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
+import {
+  markThreadPendingUserMessage,
+  unmarkThreadPendingUserMessage,
+} from "~/threadMarkdownActions";
 import { ContinuedFromChip } from "./chat/ContinuedFromChip";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
@@ -1243,6 +1247,10 @@ function ChatViewContent(props: ChatViewProps) {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [optimisticUserMessages, setOptimisticUserMessages] = useState<ChatMessage[]>([]);
+  // Optimistic sends that failed to start. They stay in the timeline but will never be
+  // acknowledged, so they must not keep the thread export disabled.
+  const [failedOptimisticMessageIds, setFailedOptimisticMessageIds] =
+    useState<ReadonlySet<string>>(() => new Set());
   const [steeredMessageIds, setSteeredMessageIds] = useState<ReadonlySet<string>>(() => new Set());
   const [steeringStartedAt, setSteeringStartedAt] = useState<string | null>(null);
   const optimisticUserMessagesRef = useRef(optimisticUserMessages);
@@ -2374,6 +2382,51 @@ function ChatViewContent(props: ChatViewProps) {
     displayServerMessages,
     optimisticUserMessages,
   ]);
+  // Optimistic sends live only in this view's state, so the server-backed thread export cannot
+  // include them until the server acknowledges the message.
+  const pendingUserMessageIds = useMemo(() => {
+    if (optimisticUserMessages.length === 0) return [];
+    const serverIds = new Set(displayServerMessages.map((message) => message.id));
+    return optimisticUserMessages
+      .filter(
+        (message) =>
+          !serverIds.has(message.id) &&
+          !failedOptimisticMessageIds.has(message.id) &&
+          optimisticUserMessageThreadIdsRef.current.get(message.id) === activeThread?.id,
+      )
+      .map((message) => message.id);
+  }, [
+    activeThread?.id,
+    displayServerMessages,
+    failedOptimisticMessageIds,
+    optimisticUserMessages,
+  ]);
+  const hasPendingUserMessage = pendingUserMessageIds.length > 0;
+  // Share the pending-send state with every export entry point (header, command palette, sidebar),
+  // so none of them copies a transcript that is still missing the message being sent. Only this
+  // view's own transitions are published: an unmount does not clear a send that is still pending,
+  // and a remounted view with an empty message list does not clear another view's pending send.
+  const exportEnvironmentId = activeThread?.environmentId;
+  const exportThreadId = activeThread?.id;
+  const publishedPendingUserMessagesRef = useRef<{
+    readonly threadRef: ScopedThreadRef;
+    readonly messageIds: ReadonlyArray<MessageId>;
+  } | null>(null);
+  useEffect(() => {
+    const previous = publishedPendingUserMessagesRef.current;
+    if (previous) {
+      for (const messageId of previous.messageIds) {
+        unmarkThreadPendingUserMessage(previous.threadRef, messageId);
+      }
+    }
+    publishedPendingUserMessagesRef.current = null;
+    if (exportEnvironmentId === undefined || exportThreadId === undefined) return;
+    const threadRef = scopeThreadRef(exportEnvironmentId, exportThreadId);
+    for (const messageId of pendingUserMessageIds) {
+      markThreadPendingUserMessage(threadRef, messageId);
+    }
+    publishedPendingUserMessagesRef.current = { threadRef, messageIds: pendingUserMessageIds };
+  }, [exportEnvironmentId, exportThreadId, pendingUserMessageIds]);
   const timelineEntries = useMemo(
     () =>
       deriveTimelineEntries(timelineMessages, activeThread?.proposedPlans ?? [], workLogEntries),
@@ -4815,6 +4868,7 @@ function ChatViewContent(props: ChatViewProps) {
     }
 
     if (failure !== null) {
+      setFailedOptimisticMessageIds((existing) => new Set(existing).add(messageIdForSend));
       if (
         promptRef.current.length === 0 &&
         composerImagesRef.current.length === 0 &&
@@ -5373,6 +5427,7 @@ function ChatViewContent(props: ChatViewProps) {
         threadKey: scopedThreadKey(scopeThreadRef(activeThread.environmentId, threadIdForSend)),
         messageId: messageIdForSend,
       });
+      optimisticUserMessageThreadIdsRef.current.set(messageIdForSend, threadIdForSend);
 
       setOptimisticUserMessages((existing) => [
         ...existing,
@@ -6063,10 +6118,12 @@ function ChatViewContent(props: ChatViewProps) {
             activeThreadEnvironmentId={
               workspaceContextEnabled ? activeThread.environmentId : undefined
             }
+            threadEnvironmentId={activeThread.environmentId}
             activeThreadId={activeThread.id}
             {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
+            hasPendingUserMessage={hasPendingUserMessage}
             activeThreadModel={activeThread.modelSelection.model}
             activeThreadActivities={activeThread.activities}
             activeProjectName={activeProject?.title}

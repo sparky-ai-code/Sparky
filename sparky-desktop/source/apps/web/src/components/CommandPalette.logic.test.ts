@@ -10,6 +10,7 @@ import type { Thread } from "../types";
 import {
   buildMessageSearchActionItems,
   buildThreadActionItems,
+  buildThreadMarkdownActionItems,
   filterCommandPaletteGroups,
   getMessageSearchQuery,
   MESSAGE_SEARCH_GROUP_VALUE,
@@ -173,6 +174,30 @@ describe("buildThreadActionItems", () => {
     expect(items.map((item) => item.value)).toEqual(["thread:thread-active"]);
   });
 });
+
+describe("buildThreadMarkdownActionItems", () => {
+  it("returns copy and save-as actions that run their handlers", async () => {
+    const copy = vi.fn(async () => {});
+    const save = vi.fn(async () => {});
+    const items = buildThreadMarkdownActionItems({
+      copy,
+      save,
+      copyIcon: null,
+      saveIcon: null,
+    });
+
+    expect(items.map((item) => item.value)).toEqual([
+      "action:copy-thread-markdown",
+      "action:save-thread-markdown",
+    ]);
+    expect(items.map((item) => item.title)).toEqual(["Copy thread as Markdown", "Save as .md…"]);
+
+    await items[0]!.run();
+    await items[1]!.run();
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    });
+  });
 
 describe("message search palette helpers", () => {
   it("only searches for 3+ character root queries", () => {

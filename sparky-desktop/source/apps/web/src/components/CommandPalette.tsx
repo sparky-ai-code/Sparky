@@ -25,7 +25,9 @@ import {
   ArrowDownIcon,
   ArrowLeftIcon,
   ArrowUpIcon,
+  CopyIcon,
   CornerLeftUpIcon,
+  FileDownIcon,
   FolderIcon,
   FolderPlusIcon,
   LinkIcon,
@@ -52,6 +54,7 @@ import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstra
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useClientSettings } from "../hooks/useSettings";
 import { readLocalApi } from "../localApi";
+import { copyThreadMarkdown, saveThreadMarkdown } from "../threadMarkdownActions";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
@@ -103,6 +106,7 @@ import {
   buildProjectActionItems,
   buildRootGroups,
   buildThreadActionItems,
+  buildThreadMarkdownActionItems,
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
   type CommandPaletteView,
@@ -1034,6 +1038,18 @@ function OpenCommandPaletteDialog(props: {
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
       groups: [{ value: "projects", label: "Projects", items: projectThreadItems }],
     });
+  }
+
+  if (activeThread) {
+    const activeThreadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push(
+      ...buildThreadMarkdownActionItems({
+        copy: () => copyThreadMarkdown(activeThreadRef),
+        save: () => saveThreadMarkdown(activeThreadRef),
+        copyIcon: <CopyIcon className={ITEM_ICON_CLASS} />,
+        saveIcon: <FileDownIcon className={ITEM_ICON_CLASS} />,
+      }),
+    );
   }
 
   if (routeServerThread && canContinueThreadInNewDraft(routeServerThread)) {

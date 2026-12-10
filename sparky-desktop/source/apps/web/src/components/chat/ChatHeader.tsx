@@ -1,6 +1,7 @@
 import {
   type EnvironmentId,
   type EditorId,
+  type OrchestrationThreadActivity,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type ThreadId,
@@ -15,14 +16,20 @@ import ProjectScriptsControl, {
   type ProjectScriptActionResult,
 } from "../ProjectScriptsControl";
 import { OpenInPicker } from "./OpenInPicker";
+import { ThreadUsageChip } from "./ThreadUsageChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
+import { EllipsisIcon } from "../Hugeicons";
+import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId | undefined;
   activeThreadId: ThreadId;
   draftId?: DraftId;
   activeThreadTitle: string;
+  activeThreadModel?: string | undefined;
+  activeThreadActivities?: ReadonlyArray<OrchestrationThreadActivity> | undefined;
   activeProjectName: string | undefined;
   openInCwd: string | null;
   activeProjectScripts: ReadonlyArray<ProjectScript> | undefined;
@@ -38,6 +45,7 @@ interface ChatHeaderProps {
     input: NewProjectScriptInput,
   ) => Promise<ProjectScriptActionResult>;
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
+  onContinueInNewThread?: () => void;
 }
 
 export function shouldShowOpenInPicker(input: {
@@ -58,6 +66,8 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   draftId,
   activeThreadTitle,
+  activeThreadModel,
+  activeThreadActivities,
   activeProjectName,
   openInCwd,
   activeProjectScripts,
@@ -70,6 +80,7 @@ export const ChatHeader = memo(function ChatHeader({
   onAddProjectScript,
   onUpdateProjectScript,
   onDeleteProjectScript,
+  onContinueInNewThread,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const showOpenInPicker = shouldShowOpenInPicker({
@@ -101,6 +112,7 @@ export const ChatHeader = memo(function ChatHeader({
           rightPanelOpen ? "pr-0" : "pr-16",
         )}
       >
+        <ThreadUsageChip activities={activeThreadActivities} model={activeThreadModel} />
         {activeProjectScripts && activeThreadEnvironmentId && (
           <ProjectScriptsControl
             scripts={activeProjectScripts}
@@ -119,6 +131,18 @@ export const ChatHeader = memo(function ChatHeader({
             availableEditors={availableEditors}
             openInCwd={openInCwd}
           />
+        )}
+        {onContinueInNewThread && (
+          <Menu>
+            <MenuTrigger
+              render={<Button aria-label="Thread actions" size="icon-xs" variant="outline" />}
+            >
+              <EllipsisIcon aria-hidden="true" className="size-4" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={onContinueInNewThread}>Continue in new thread</MenuItem>
+            </MenuPopup>
+          </Menu>
         )}
         {activeProjectName && activeThreadEnvironmentId && (
           <GitActionsControl

@@ -45,6 +45,7 @@ import {
   shouldOpenComposerMenu,
   shouldSubmitComposerOnEnter,
 } from "../../composer-logic";
+import { isChatQueueShortcut } from "../../keybindings";
 import { isFlash } from "../../flash";
 import { deriveComposerSendState, readFileAsDataUrl } from "../ChatView.logic";
 import {
@@ -383,6 +384,8 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
   isEnvironmentUnavailable: boolean;
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
+  canQueueForNextTurn?: boolean | undefined;
+  onQueueForNextTurn?: (() => void) | undefined;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -414,6 +417,8 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
         isPreparingWorktree={props.isPreparingWorktree}
         hasSendableContent={props.hasSendableContent}
         preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
+        canQueueForNextTurn={props.canQueueForNextTurn}
+        onQueueForNextTurn={props.onQueueForNextTurn}
         onPreviousPendingQuestion={props.onPreviousPendingQuestion}
         onInterrupt={props.onInterrupt}
         onImplementPlanInNewThread={props.onImplementPlanInNewThread}
@@ -520,6 +525,9 @@ export interface ChatComposerProps {
   composerElementContextsRef: React.RefObject<ElementContextDraft[]>;
   composerRef: React.RefObject<ChatComposerHandle | null>;
   onSend: (e?: { preventDefault: () => void }) => void;
+  /** Queues the composer content for after the running turn. Alt+Enter while running. */
+  canQueueForNextTurn?: boolean;
+  onQueueForNextTurn?: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
   onContinueInNewThread?: () => void;
@@ -604,6 +612,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTerminalContextsRef,
     composerElementContextsRef,
     onSend,
+    canQueueForNextTurn = false,
+    onQueueForNextTurn,
     onInterrupt,
     onImplementPlanInNewThread,
     onContinueInNewThread,
@@ -1730,10 +1740,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   }, []);
 
+  // Alt+Enter (chat.queue) parks the composer content for after the running
+  // turn. While a turn runs it is always consumed, so it can never steer the turn.
+  const handleQueueShortcut = (event: KeyboardEvent): boolean => {
+    if (!canQueueForNextTurn || event.isComposing) return false;
+    if (!isChatQueueShortcut(event, keybindings, { context: { terminalOpen } })) return false;
+    if (composerSendState.hasSendableContent) onQueueForNextTurn?.();
+    return true;
+  };
+
   const onComposerCommandKey = (
-    key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab",
+    key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab" | "KeyDown",
     event: KeyboardEvent,
   ) => {
+    if (key === "KeyDown") return handleQueueShortcut(event);
     if (key === "Tab" && event.shiftKey) {
       toggleInteractionMode();
       return true;
@@ -1764,6 +1784,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return true;
       }
     }
+    if (key === "Enter" && handleQueueShortcut(event)) return true;
     if (
       key === "Enter" &&
       shouldSubmitComposerOnEnter({ isMobileViewport, shiftKey: event.shiftKey })
@@ -2594,6 +2615,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   isPreparingWorktree={isPreparingWorktree}
                   hasSendableContent={composerSendState.hasSendableContent}
                   preserveComposerFocusOnPointerDown={isMobileViewport}
+                  canQueueForNextTurn={canQueueForNextTurn && composerSendState.hasSendableContent}
+                  onQueueForNextTurn={onQueueForNextTurn}
                   onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                   onInterrupt={handleInterruptPrimaryAction}
                   onImplementPlanInNewThread={handleImplementPlanInNewThreadPrimaryAction}

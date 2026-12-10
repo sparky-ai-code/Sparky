@@ -8,12 +8,14 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { useEnvironmentThreadRefs, useThreadDetail, useThreadShell } from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { environmentShell } from "../state/shell";
+import { scrollToMessageWhenRendered } from "../lib/scrollToMessage";
 
 function ChatThreadRouteView() {
   const navigate = useNavigate();
   const threadRef = Route.useParams({
     select: (params) => resolveThreadRouteRef(params),
   });
+  const targetMessageId = Route.useSearch({ select: (search) => search.messageId });
   const shell = useEnvironmentQuery(
     threadRef === null ? null : environmentShell.stateAtom(threadRef.environmentId),
   );
@@ -56,6 +58,13 @@ function ChatThreadRouteView() {
     finalizePromotedDraftThreadByRef(threadRef);
   }, [draftThread, serverThreadStarted, threadRef]);
 
+  useEffect(() => {
+    if (!targetMessageId || !routeThreadExists) {
+      return;
+    }
+    return scrollToMessageWhenRendered(targetMessageId);
+  }, [routeThreadExists, targetMessageId]);
+
   if (!threadRef || !bootstrapComplete || !routeThreadExists) {
     return null;
   }
@@ -70,5 +79,9 @@ function ChatThreadRouteView() {
 }
 
 export const Route = createFileRoute("/_chat/$environmentId/$threadId")({
+  validateSearch: (search: Record<string, unknown>): { messageId?: string } =>
+    typeof search.messageId === "string" && search.messageId.length > 0
+      ? { messageId: search.messageId }
+      : {},
   component: ChatThreadRouteView,
 });

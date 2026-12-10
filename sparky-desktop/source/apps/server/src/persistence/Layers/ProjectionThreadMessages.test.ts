@@ -145,4 +145,74 @@ layer("ProjectionThreadMessageRepository", (it) => {
       assert.deepEqual(rows[0]?.attachments, []);
     }),
   );
+
+  it.effect("searches message text across threads with a case-insensitive snippet", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadMessageRepository;
+      const threadA = ThreadId.make("thread-search-a");
+      const threadB = ThreadId.make("thread-search-b");
+      const base = {
+        turnId: null,
+        role: "assistant" as const,
+        isStreaming: false,
+        createdAt: "2026-03-01T10:00:00.000Z",
+      };
+
+      yield* repository.upsert({
+        ...base,
+        messageId: MessageId.make("message-search-a"),
+        threadId: threadA,
+        text: "Line one\nThe Migration plan covers the orders table.",
+        updatedAt: "2026-03-01T10:00:01.000Z",
+      });
+      yield* repository.upsert({
+        ...base,
+        messageId: MessageId.make("message-search-b"),
+        threadId: threadB,
+        text: "Unrelated reply about deployments.",
+        updatedAt: "2026-03-01T10:00:02.000Z",
+      });
+
+      const hits = yield* repository.searchByText({ query: "migration", limit: 10 });
+      assert.equal(hits.length, 1);
+      assert.equal(hits[0]?.threadId, threadA);
+      assert.equal(hits[0]?.messageId, MessageId.make("message-search-a"));
+      assert.ok((hits[0]?.snippet ?? "").includes("Migration plan"));
+      assert.ok(!(hits[0]?.snippet ?? "").includes("\n"));
+
+      const empty = yield* repository.searchByText({ query: "", limit: 10 });
+      assert.equal(empty.length, 0);
+    }),
+  );
+
+  it.effect("matches LIKE wildcard characters literally", () =>
+    Effect.gen(function* () {
+      const repository = yield* ProjectionThreadMessageRepository;
+      const threadId = ThreadId.make("thread-search-wildcards");
+      const base = {
+        threadId,
+        turnId: null,
+        role: "user" as const,
+        isStreaming: false,
+        createdAt: "2026-03-02T10:00:00.000Z",
+      };
+
+      yield* repository.upsert({
+        ...base,
+        messageId: MessageId.make("message-search-percent"),
+        text: "Coverage is 100% done",
+        updatedAt: "2026-03-02T10:00:01.000Z",
+      });
+      yield* repository.upsert({
+        ...base,
+        messageId: MessageId.make("message-search-plain"),
+        text: "Coverage is 1000 done",
+        updatedAt: "2026-03-02T10:00:02.000Z",
+      });
+
+      const hits = yield* repository.searchByText({ query: "100%", limit: 10 });
+      assert.equal(hits.length, 1);
+      assert.equal(hits[0]?.messageId, MessageId.make("message-search-percent"));
+    }),
+  );
 });

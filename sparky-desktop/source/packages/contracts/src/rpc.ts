@@ -46,6 +46,11 @@ import {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
 } from "./review.ts";
+import {
+  ThreadSearchMessagesError,
+  ThreadSearchMessagesInput,
+  ThreadSearchMessagesResult,
+} from "./threadSearch.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import {
   ClientOrchestrationCommand,
@@ -169,6 +174,9 @@ export const WS_METHODS = {
   projectsReadFile: "projects.readFile",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+
+  // Thread methods
+  threadsSearchMessages: "threads.searchMessages",
 
   // Shell methods
   shellOpenInEditor: "shell.openInEditor",
@@ -685,6 +693,12 @@ export const WsOrchestrationReplayEventsRpc = Rpc.make(ORCHESTRATION_WS_METHODS.
   error: Schema.Union([OrchestrationReplayEventsError, EnvironmentAuthorizationError]),
 });
 
+export const WsThreadsSearchMessagesRpc = Rpc.make(WS_METHODS.threadsSearchMessages, {
+  payload: ThreadSearchMessagesInput,
+  success: ThreadSearchMessagesResult,
+  error: Schema.Union([ThreadSearchMessagesError, EnvironmentAuthorizationError]),
+});
+
 export const WsOrchestrationGetArchivedShellSnapshotRpc = Rpc.make(
   ORCHESTRATION_WS_METHODS.getArchivedShellSnapshot,
   {
@@ -820,6 +834,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationGetFullThreadDiffRpc,
   WsOrchestrationReplayEventsRpc,
   WsOrchestrationGetArchivedShellSnapshotRpc,
+  WsThreadsSearchMessagesRpc,
   WsOrchestrationSubscribeShellRpc,
   WsOrchestrationSubscribeThreadRpc,
 );

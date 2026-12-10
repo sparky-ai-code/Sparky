@@ -55,6 +55,7 @@ import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
+import { serverEnvironment } from "../state/server";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
@@ -103,8 +104,13 @@ import {
   filterCommandPaletteGroups,
   getCommandPaletteInputPlaceholder,
   getCommandPaletteMode,
+  getMessageSearchQuery,
+  buildMessageSearchActionItems,
   ITEM_ICON_CLASS,
+  MESSAGE_SEARCH_DEBOUNCE_MS,
+  MESSAGE_SEARCH_LIMIT,
   RECENT_THREAD_LIMIT,
+  splitSnippetByQuery,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteResults } from "./CommandPaletteResults";
@@ -427,6 +433,21 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   );
 }
 
+function renderMessageSearchSnippet(snippet: string, query: string): ReactNode {
+  return splitSnippetByQuery(snippet, query).map((segment, index) =>
+    segment.highlighted ? (
+      <mark
+        key={index}
+        className="rounded-sm bg-primary/20 px-0.5 text-foreground dark:bg-primary/30"
+      >
+        {segment.text}
+      </mark>
+    ) : (
+      <span key={index}>{segment.text}</span>
+    ),
+  );
+}
+
 function CommandPaletteDialog(props: {
   readonly open: boolean;
   readonly openIntent: CommandPaletteOpenIntent | null;
@@ -716,6 +737,64 @@ function OpenCommandPaletteDialog(props: {
   );
   const recentThreadItems = allThreadItems.slice(0, RECENT_THREAD_LIMIT);
 
+  // Message search: debounce the typed query, then ask the server for matching messages.
+  const messageSearchCandidate = getMessageSearchQuery({ query, mode: paletteMode });
+  const [debouncedMessageSearchQuery, setDebouncedMessageSearchQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMessageSearchQuery(messageSearchCandidate);
+    }, MESSAGE_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [messageSearchCandidate]);
+  const messageSearchEnvironmentId = primaryEnvironment?.environmentId ?? null;
+  const messageSearchResult = useEnvironmentQuery(
+    messageSearchEnvironmentId === null || debouncedMessageSearchQuery.length === 0
+      ? null
+      : serverEnvironment.searchMessages({
+          environmentId: messageSearchEnvironmentId,
+          input: { query: debouncedMessageSearchQuery, limit: MESSAGE_SEARCH_LIMIT },
+        }),
+  );
+  const messageSearchHits = useMemo(
+    () =>
+      debouncedMessageSearchQuery === messageSearchCandidate
+        ? (messageSearchResult.data?.hits ?? [])
+        : [],
+    [debouncedMessageSearchQuery, messageSearchCandidate, messageSearchResult.data],
+  );
+  const threadTitleById = useMemo(
+    () => new Map<string, string>(threads.map((thread) => [thread.id, thread.title])),
+    [threads],
+  );
+  const messageSearchItems = useMemo(
+    () =>
+      messageSearchEnvironmentId === null
+        ? []
+        : buildMessageSearchActionItems({
+            hits: messageSearchHits,
+            query: debouncedMessageSearchQuery,
+            threadTitleById,
+            icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+            renderSnippet: renderMessageSearchSnippet,
+            runMessage: async (hit) => {
+              await navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(
+                  scopeThreadRef(messageSearchEnvironmentId, hit.threadId),
+                ),
+                search: { messageId: hit.messageId },
+              });
+            },
+          }),
+    [
+      debouncedMessageSearchQuery,
+      messageSearchEnvironmentId,
+      messageSearchHits,
+      navigate,
+      threadTitleById,
+    ],
+  );
+
   function pushPaletteView(view: CommandPaletteView): void {
     setViewStack((previousViews) => [
       ...previousViews,
@@ -978,6 +1057,7 @@ function OpenCommandPaletteDialog(props: {
     isInSubmenu: currentView !== null,
     projectSearchItems: projectSearchItems,
     threadSearchItems: allThreadItems,
+    messageSearchItems,
   });
 
   const handleAddProjectForEnvironment = useCallback(

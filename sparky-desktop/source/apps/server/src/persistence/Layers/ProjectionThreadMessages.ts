@@ -15,7 +15,17 @@ import {
   DeleteProjectionThreadMessagesInput,
   ListProjectionThreadMessagesInput,
   ProjectionThreadMessage,
+  ProjectionThreadMessageSearchHit,
+  SearchProjectionThreadMessagesInput,
 } from "../Services/ProjectionThreadMessages.ts";
+
+/** Escape LIKE wildcards so user input is matched literally (paired with `ESCAPE '\'`). */
+function escapeLikeWildcards(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+const SNIPPET_CONTEXT_CHARS = 60;
+const SNIPPET_LENGTH_CHARS = 160;
 
 const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
   Struct.assign({
@@ -169,6 +179,35 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
       `,
   });
 
+  const searchProjectionThreadMessageRows = SqlSchema.findAll({
+    Request: SearchProjectionThreadMessagesInput,
+    Result: ProjectionThreadMessageSearchHit,
+    execute: ({ query, limit }) =>
+      sql`
+        SELECT
+          thread_id AS "threadId",
+          message_id AS "messageId",
+          replace(
+            replace(
+              substr(
+                text,
+                max(1, instr(lower(text), lower(${query})) - ${SNIPPET_CONTEXT_CHARS}),
+                ${SNIPPET_LENGTH_CHARS}
+              ),
+              char(13),
+              ' '
+            ),
+            char(10),
+            ' '
+          ) AS "snippet",
+          created_at AS "createdAt"
+        FROM projection_thread_messages
+        WHERE text LIKE ${`%${escapeLikeWildcards(query)}%`} ESCAPE '\\'
+        ORDER BY updated_at DESC, message_id ASC
+        LIMIT ${limit}
+      `,
+  });
+
   const deleteProjectionThreadMessageRows = SqlSchema.void({
     Request: DeleteProjectionThreadMessagesInput,
     execute: ({ threadId }) =>
@@ -208,6 +247,17 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
       Effect.map((rows) => rows.map(toProjectionThreadMessage)),
     );
 
+  const searchByText: ProjectionThreadMessageRepositoryShape["searchByText"] = (input) => {
+    if (input.query.length === 0) {
+      return Effect.succeed([]);
+    }
+    return searchProjectionThreadMessageRows(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlError("ProjectionThreadMessageRepository.searchByText:query"),
+      ),
+    );
+  };
+
   const deleteByThreadId: ProjectionThreadMessageRepositoryShape["deleteByThreadId"] = (input) =>
     deleteProjectionThreadMessageRows(input).pipe(
       Effect.mapError(
@@ -220,6 +270,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
     appendStreamingDelta,
     getByMessageId,
     listByThreadId,
+    searchByText,
     deleteByThreadId,
   } satisfies ProjectionThreadMessageRepositoryShape;
 });

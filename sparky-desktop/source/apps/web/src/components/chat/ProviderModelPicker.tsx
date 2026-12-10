@@ -401,7 +401,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="group -ms-2 h-8 gap-1 px-2 text-muted-foreground transition-[color,background-color,transform] duration-200 hover:translate-x-0.5"
+                      className="group -ms-2 h-8 gap-1 px-2 text-muted-foreground transition-[color,background-color,transform] duration-200"
                     />
                   }
                 >

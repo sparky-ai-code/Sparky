@@ -117,6 +117,19 @@ export function redactServerSettingsForClient(settings: ServerSettings): ServerS
         server.authorizationTokenRedacted || server.authorizationToken.length > 0,
     })),
     providerInstances,
+    // Safe mode: with SPARKY_DISABLE_CUSTOM_UI=1 the app never receives custom CSS or JS,
+    // so a broken customization cannot block the Settings screen. The stored value is kept.
+    uiCustomization:
+      process.env.SPARKY_DISABLE_CUSTOM_UI === "1"
+        ? {
+            ...settings.uiCustomization,
+            css: "",
+            js: "",
+            jsApproved: false,
+            previousCss: "",
+            previousJs: "",
+          }
+        : settings.uiCustomization,
   };
 }
 
@@ -524,28 +537,37 @@ const make = Effect.gen(function* () {
         if (server.authorizationTokenRedacted) {
           mcpServers.push({ ...server, authorizationToken: "", authorizationTokenRedacted: true });
         } else if (server.authorizationToken.length > 0) {
-          yield* secretStore.set(secretName, textEncoder.encode(server.authorizationToken)).pipe(
-            Effect.mapError(
-              (cause) => new ServerSettingsError({ settingsPath, operation: "write-secret", cause }),
-            ),
-          );
+          yield* secretStore
+            .set(secretName, textEncoder.encode(server.authorizationToken))
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({ settingsPath, operation: "write-secret", cause }),
+              ),
+            );
           mcpServers.push({ ...server, authorizationToken: "", authorizationTokenRedacted: true });
         } else {
-          yield* secretStore.remove(secretName).pipe(
-            Effect.mapError(
-              (cause) => new ServerSettingsError({ settingsPath, operation: "remove-secret", cause }),
-            ),
-          );
+          yield* secretStore
+            .remove(secretName)
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({ settingsPath, operation: "remove-secret", cause }),
+              ),
+            );
           mcpServers.push({ ...server, authorizationTokenRedacted: false });
         }
       }
       for (const server of current.mcpServers) {
         if (retainedIds.has(server.id)) continue;
-        yield* secretStore.remove(mcpServerSecretName(server.id)).pipe(
-          Effect.mapError(
-            (cause) => new ServerSettingsError({ settingsPath, operation: "remove-stale-secret", cause }),
-          ),
-        );
+        yield* secretStore
+          .remove(mcpServerSecretName(server.id))
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ServerSettingsError({ settingsPath, operation: "remove-stale-secret", cause }),
+            ),
+          );
       }
       return { ...next, mcpServers };
     });

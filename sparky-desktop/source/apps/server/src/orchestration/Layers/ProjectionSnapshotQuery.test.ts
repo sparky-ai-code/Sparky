@@ -3,6 +3,8 @@ import {
   EventId,
   MessageId,
   ProjectId,
+  THREAD_MESSAGE_WINDOW_SIZE,
+  THREAD_MESSAGE_WINDOW_THRESHOLD,
   ThreadId,
   TurnId,
   ProviderInstanceId,
@@ -10,6 +12,7 @@ import {
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
@@ -1527,3 +1530,162 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+projectionSnapshotLayer("ProjectionSnapshotQuery message windowing", (it) => {
+  const windowThreadId = ThreadId.make("thread-window");
+  const messageIdAt = (index: number) => asMessageId(`message-${String(index).padStart(4, "0")}`);
+  // Monotonic ISO timestamps that keep message order equal to index order.
+  const timestampAt = (index: number) => {
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return `2026-04-01T00:${pad(Math.floor(index / 60))}:${pad(index % 60)}.000Z`;
+  };
+
+  const seedThreadWithMessages = (sql: SqlClient.SqlClient, messageCount: number) =>
+    Effect.gen(function* () {
+      yield* sql`DELETE FROM projection_thread_messages`;
+      yield* sql`DELETE FROM projection_threads`;
+      yield* sql`DELETE FROM projection_projects`;
+      yield* sql`
+        INSERT INTO projection_projects (
+          project_id, title, workspace_root, default_model_selection_json, scripts_json,
+          created_at, updated_at, deleted_at
+        )
+        VALUES (
+          'project-1', 'Project 1', '/tmp/project-1',
+          '{"provider":"codex","model":"gpt-5-codex"}', '[]',
+          '2026-04-01T00:00:00.000Z', '2026-04-01T00:00:01.000Z', NULL
+        )
+      `;
+      yield* sql`
+        INSERT INTO projection_threads (
+          thread_id, project_id, title, model_selection_json, runtime_mode, interaction_mode,
+          branch, worktree_path, latest_turn_id, latest_user_message_at, pending_approval_count,
+          pending_user_input_count, has_actionable_proposed_plan, created_at, updated_at, deleted_at
+        )
+        VALUES (
+          ${windowThreadId}, 'project-1', 'Window thread',
+          '{"provider":"codex","model":"gpt-5-codex"}', 'full-access', 'default',
+          NULL, NULL, NULL, NULL, 0, 0, 0,
+          '2026-04-01T00:00:02.000Z', '2026-04-01T00:00:03.000Z', NULL
+        )
+      `;
+      yield* Effect.forEach(
+        Array.from({ length: messageCount }, (_, index) => index),
+        (index) =>
+          sql`
+            INSERT INTO projection_thread_messages (
+              message_id, thread_id, turn_id, role, text, is_streaming, created_at, updated_at
+            )
+            VALUES (
+              ${messageIdAt(index)}, ${windowThreadId}, 'turn-1', 'user', ${`text ${index}`},
+              0, ${timestampAt(index)}, ${timestampAt(index)}
+            )
+          `,
+        { discard: true },
+      );
+    });
+
+  const indexRange = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, offset) => messageIdAt(from + offset));
+
+  it.effect("returns every message of a thread at the window threshold", () =>
+    Effect.gen(function* () {
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedThreadWithMessages(sql, THREAD_MESSAGE_WINDOW_THRESHOLD);
+
+      const snapshot = yield* snapshotQuery.getThreadDetailSnapshot(windowThreadId, {
+        messageLimit: THREAD_MESSAGE_WINDOW_SIZE,
+      });
+      const messages = Option.getOrThrow(snapshot).thread.messages.map((message) => message.id);
+      assert.deepStrictEqual(messages, indexRange(0, THREAD_MESSAGE_WINDOW_THRESHOLD));
+    }),
+  );
+
+  it.effect("returns only the newest messages of a thread longer than the threshold", () =>
+    Effect.gen(function* () {
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedThreadWithMessages(sql, THREAD_MESSAGE_WINDOW_THRESHOLD + 1);
+
+      const windowed = yield* snapshotQuery.getThreadDetailSnapshot(windowThreadId, {
+        messageLimit: THREAD_MESSAGE_WINDOW_SIZE,
+      });
+      const full = yield* snapshotQuery.getThreadDetailSnapshot(windowThreadId);
+
+      assert.deepStrictEqual(
+        Option.getOrThrow(windowed).thread.messages.map((message) => message.id),
+        indexRange(
+          THREAD_MESSAGE_WINDOW_THRESHOLD + 1 - THREAD_MESSAGE_WINDOW_SIZE,
+          THREAD_MESSAGE_WINDOW_THRESHOLD + 1,
+        ),
+      );
+      assert.strictEqual(
+        Option.getOrThrow(full).thread.messages.length,
+        THREAD_MESSAGE_WINDOW_THRESHOLD + 1,
+      );
+    }),
+  );
+
+  it.effect("pages older messages from a cursor until the start of the thread", () =>
+    Effect.gen(function* () {
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedThreadWithMessages(sql, 250);
+
+      const newest = Option.getOrThrow(
+        yield* snapshotQuery.getThreadMessagePage(windowThreadId, { limit: 100 }),
+      );
+      assert.deepStrictEqual(
+        newest.messages.map((message) => message.id),
+        indexRange(150, 250),
+      );
+      assert.isTrue(newest.hasOlderMessages);
+
+      const middle = Option.getOrThrow(
+        yield* snapshotQuery.getThreadMessagePage(windowThreadId, {
+          beforeMessageId: messageIdAt(150),
+          limit: 100,
+        }),
+      );
+      assert.deepStrictEqual(
+        middle.messages.map((message) => message.id),
+        indexRange(50, 150),
+      );
+      assert.isTrue(middle.hasOlderMessages);
+
+      const oldest = Option.getOrThrow(
+        yield* snapshotQuery.getThreadMessagePage(windowThreadId, {
+          beforeMessageId: messageIdAt(50),
+          limit: 100,
+        }),
+      );
+      assert.deepStrictEqual(
+        oldest.messages.map((message) => message.id),
+        indexRange(0, 50),
+      );
+      assert.isFalse(oldest.hasOlderMessages);
+    }),
+  );
+
+  it.effect("returns an empty page for an unknown cursor and none for a missing thread", () =>
+    Effect.gen(function* () {
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedThreadWithMessages(sql, 3);
+
+      const unknownCursor = Option.getOrThrow(
+        yield* snapshotQuery.getThreadMessagePage(windowThreadId, {
+          beforeMessageId: asMessageId("message-missing"),
+          limit: 100,
+        }),
+      );
+      assert.deepStrictEqual(unknownCursor, { messages: [], hasOlderMessages: false });
+
+      const missing = yield* snapshotQuery.getThreadMessagePage(ThreadId.make("thread-missing"), {
+        limit: 100,
+      });
+      assert.isTrue(Option.isNone(missing));
+    }),
+  );
+});

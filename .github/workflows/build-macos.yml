@@ -70,7 +70,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/update-release-package-versions.ts "${GITHUB_REF_NAME#v}"
 
-      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
         working-directory: sparky-desktop/source
         env:
           NODE_ENV: production
@@ -165,7 +165,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/update-release-package-versions.ts "${GITHUB_REF_NAME#v}"
 
-      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
         working-directory: sparky-desktop/source
         env:
           NODE_ENV: production
@@ -263,7 +263,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/update-release-package-versions.ts "${GITHUB_REF_NAME#v}"
 
-      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
         working-directory: sparky-desktop/source
         env:
           NODE_ENV: production
@@ -420,7 +420,7 @@ jobs:
         shell: pwsh
         run: node scripts/update-release-package-versions.ts ($env:GITHUB_REF_NAME -replace '^v', '')
 
-      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-t3code' --filter './scripts' build
+      - run: pnpm --config.verify-deps-before-run=false exec vp run --filter './apps/*' --filter './packages/*' --filter './oxlint-plugin-sparky' --filter './scripts' build
         working-directory: sparky-desktop/source
         env:
           NODE_ENV: production

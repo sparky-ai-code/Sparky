@@ -48,7 +48,9 @@ import {
   pickFileOrFolder,
   pickFolder,
   saveTextFile,
+  setAppBadge,
   setTheme,
+  takeNotificationActivations,
   showContextMenu,
   showNotification,
 } from "./methods/window.ts";
@@ -113,6 +115,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(showContextMenu);
   yield* ipc.handle(openExternal);
   yield* ipc.handle(showNotification);
+  yield* ipc.handle(setAppBadge);
+  yield* ipc.handle(takeNotificationActivations);
   yield* ipc.handle(getUpdateState);
   yield* ipc.handle(setUpdateChannel);
   yield* ipc.handle(downloadUpdate);

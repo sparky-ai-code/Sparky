@@ -101,7 +101,7 @@ import { EnvironmentId } from "./baseSchemas.ts";
 import { AuthAccessTokenResult, AuthSessionState, AuthWebSocketTicketResult } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { EditorId } from "./editor.ts";
-import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+import { ExecutionEnvironmentDescriptor, ScopedThreadRef } from "./environment.ts";
 import type { ClientSettings, ServerSettings, ServerSettingsPatch } from "./settings.ts";
 import type {
   SourceControlCloneRepositoryInput,
@@ -194,8 +194,18 @@ export const DesktopAppBrandingSchema = Schema.Struct({
 export const DesktopNotificationInputSchema = Schema.Struct({
   title: Schema.String.check(Schema.isMaxLength(128)),
   body: Schema.String.check(Schema.isMaxLength(4_096)),
+  // Thread the notification is about. Clicking the native notification
+  // focuses the window and navigates to this thread.
+  threadRef: Schema.optionalKey(ScopedThreadRef),
 });
 export type DesktopNotificationInput = typeof DesktopNotificationInputSchema.Type;
+
+export const DesktopAppBadgeInputSchema = Schema.Struct({
+  count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  // Windows taskbar overlay image (PNG data URL). Null clears the overlay.
+  overlayDataUrl: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200_000))),
+});
+export type DesktopAppBadgeInput = typeof DesktopAppBadgeInputSchema.Type;
 
 export interface DesktopRuntimeInfo {
   hostArch: DesktopRuntimeArch;
@@ -1030,6 +1040,11 @@ export interface DesktopBridge {
   openExternal: (url: string) => Promise<boolean>;
   onClerkCallback?: (listener: (url: string) => void) => () => void;
   showNotification: (input: DesktopNotificationInput) => Promise<void>;
+  // Fires when a notification was clicked and activations are queued. Call
+  // takeNotificationActivations to receive them.
+  onNotificationActivated?: (listener: () => void) => () => void;
+  takeNotificationActivations?: () => Promise<ReadonlyArray<ScopedThreadRef>>;
+  setAppBadge?: (input: DesktopAppBadgeInput) => Promise<void>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   getWindowFullscreenState: () => boolean;
   onWindowFullscreenStateChange: (listener: (fullscreen: boolean) => void) => () => void;

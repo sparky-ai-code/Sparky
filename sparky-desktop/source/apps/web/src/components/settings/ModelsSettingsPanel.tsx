@@ -46,10 +46,14 @@ import {
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Switch } from "../ui/switch";
+import { ClaudeCodeSettings } from "./ClaudeCodeSettings";
+import { OpenCodeProviderSettings } from "./OpenCodeSettings";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 
 type Logo = ComponentType<SVGProps<SVGSVGElement>>;
 
+/** How many models the settings list shows before "See more". Search still covers every model. */
+const MODEL_LIST_PREVIEW_COUNT = 5;
 const SPARKY_INSTANCE_ID = ProviderInstanceId.make("sparky");
 const SPARKY_DRIVER = ProviderDriverKind.make("sparky");
 const CODEX_AUTH_PATH = "/api/sparky/codex-auth";
@@ -84,17 +88,21 @@ async function codexAuthRequest<T = CodexAuthStatus>(
   try {
     response = await fetchPrimaryEnvironment(requestUrl, {
       method,
-      ...(body === undefined ? {} : {
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      ...(body === undefined
+        ? {}
+        : {
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
       signal: AbortSignal.timeout(
         path === "/login" ? 65 * 60_000 : path.startsWith("/device/") ? 6 * 60_000 : 20_000,
       ),
     });
   } catch (cause) {
     if (path === "/login" && cause instanceof Error && cause.name === "TimeoutError") {
-      throw new Error("ChatGPT sign-in timed out. Start sign-in again from Models settings.", { cause });
+      throw new Error("ChatGPT sign-in timed out. Start sign-in again from Models settings.", {
+        cause,
+      });
     }
     const detail = cause instanceof Error ? cause.message : String(cause);
     throw new Error(
@@ -202,6 +210,7 @@ export function ModelsSettingsPanel() {
   const [deviceLogin, setDeviceLogin] = useState<CodexDeviceLogin | null>(null);
   const loginAttemptRef = useRef(0);
   const [modelQuery, setModelQuery] = useState("");
+  const [showAllModels, setShowAllModels] = useState(false);
   const modelPreferencesRef = useRef(settings.providerModelPreferences);
   const [modelPreferences, setModelPreferences] = useState(settings.providerModelPreferences);
 
@@ -248,6 +257,10 @@ export function ModelsSettingsPanel() {
               .includes(normalizedQuery),
       );
   }, [modelQuery, providerEntries, settings]);
+  // The cap applies after filtering, so search matches come from the whole list.
+  const visibleModels = showAllModels
+    ? searchableModels
+    : searchableModels.slice(0, MODEL_LIST_PREVIEW_COUNT);
 
   useEffect(() => {
     if (!clientSettingsHydrated) return;
@@ -269,10 +282,13 @@ export function ModelsSettingsPanel() {
     };
   }, []);
 
-  useEffect(() => () => {
-    // Invalidate the polling loop if the user leaves Models settings.
-    loginAttemptRef.current += 1;
-  }, []);
+  useEffect(
+    () => () => {
+      // Invalidate the polling loop if the user leaves Models settings.
+      loginAttemptRef.current += 1;
+    },
+    [],
+  );
 
   const refreshSparkyProvider = async () => {
     if (!primaryEnvironment) {
@@ -307,7 +323,8 @@ export function ModelsSettingsPanel() {
           if (typeof window.desktopBridge?.openExternal === "function") {
             // Launch the browser without blocking authorization polling on
             // Electron's external-shell promise or the browser tab lifetime.
-            void window.desktopBridge.openExternal(device.verificationUri)
+            void window.desktopBridge
+              .openExternal(device.verificationUri)
               .then((opened) => {
                 if (!opened) window.open(device.verificationUri, "_blank", "noopener,noreferrer");
               })
@@ -325,7 +342,8 @@ export function ModelsSettingsPanel() {
           await new Promise<void>((resolve) => setTimeout(resolve, intervalMs));
           if (attempt !== loginAttemptRef.current) return;
           const progress = await codexAuthRequest<CodexDeviceLoginProgress>(
-            "/device/poll", "POST",
+            "/device/poll",
+            "POST",
             { deviceAuthId: device.deviceAuthId, userCode: device.userCode },
           );
           if (progress.authenticated) {
@@ -343,7 +361,8 @@ export function ModelsSettingsPanel() {
         }
       } else {
         const status = await codexAuthRequest(
-          operation === "browser" ? "/login" : "/logout", "POST",
+          operation === "browser" ? "/login" : "/logout",
+          "POST",
         );
         if (attempt !== loginAttemptRef.current) return;
         setCodexAuth(status);
@@ -452,7 +471,7 @@ export function ModelsSettingsPanel() {
                 : "No models match your search."}
             </div>
           ) : (
-            searchableModels.map(({ entry, model }) => {
+            visibleModels.map(({ entry, model }) => {
               const preferences = modelPreferences[entry.instanceId] ?? {
                 hiddenModels: [],
                 modelOrder: [],
@@ -497,6 +516,19 @@ export function ModelsSettingsPanel() {
               );
             })
           )}
+          {searchableModels.length > MODEL_LIST_PREVIEW_COUNT ? (
+            <div className="flex justify-center px-5 py-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-expanded={showAllModels}
+                onClick={() => setShowAllModels((current) => !current)}
+              >
+                {showAllModels ? "Show less" : "See more"}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </SettingsSection>
 
@@ -543,7 +575,10 @@ export function ModelsSettingsPanel() {
                                 {codexAuthBusy ? (
                                   <LoaderCircleIcon className="size-3 animate-spin" aria-hidden />
                                 ) : codexAuth?.authenticated ? (
-                                  <CheckCircle2Icon className="size-3 text-emerald-500" aria-hidden />
+                                  <CheckCircle2Icon
+                                    className="size-3 text-emerald-500"
+                                    aria-hidden
+                                  />
                                 ) : null}
                                 Login with ChatGPT
                               </button>
@@ -597,7 +632,11 @@ export function ModelsSettingsPanel() {
                             </div>
                             {deviceLogin ? (
                               <div className="mt-2 text-xs text-muted-foreground">
-                                Enter code <strong className="select-all font-semibold text-foreground">{deviceLogin.userCode}</strong> at{" "}
+                                Enter code{" "}
+                                <strong className="select-all font-semibold text-foreground">
+                                  {deviceLogin.userCode}
+                                </strong>{" "}
+                                at{" "}
                                 <a
                                   href={deviceLogin.verificationUri}
                                   target="_blank"
@@ -614,7 +653,7 @@ export function ModelsSettingsPanel() {
                                 {!codexAuth?.authenticated ? (
                                   <button
                                     type="button"
-                                    className="ml-2 underline underline-offset-2"
+                                    className="ms-2 underline underline-offset-2"
                                     disabled={codexAuthBusy}
                                     onClick={() => void updateCodexAuthentication("browser")}
                                   >
@@ -670,6 +709,8 @@ export function ModelsSettingsPanel() {
           </div>
         </details>
       </SettingsSection>
+      <ClaudeCodeSettings />
+      <OpenCodeProviderSettings />
     </SettingsPageContainer>
   );
 }

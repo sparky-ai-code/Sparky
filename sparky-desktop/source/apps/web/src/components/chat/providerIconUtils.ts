@@ -3,8 +3,18 @@ import { ProviderDriverKind } from "@sparky/contracts";
 import { ClaudeAI, FireworksAI, Gemini, Icon, Ollama, OpenAI, SparkyIcon } from "../Icons";
 import { PROVIDER_OPTIONS } from "../../session-logic";
 
+// The OpenCode mark from opencode.ai (its favicon). Saved as public/provider-logos/opencode.svg.
+export const OpenCodeLogo: Icon = ({ className }) =>
+  createElement("img", {
+    src: "/provider-logos/opencode.svg",
+    alt: "",
+    "aria-hidden": true,
+    className,
+  });
+
 export const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>> = {
   [ProviderDriverKind.make("sparky")]: SparkyIcon,
+  [ProviderDriverKind.make("opencode")]: OpenCodeLogo,
 };
 
 function isAvailableProviderOption(option: (typeof PROVIDER_OPTIONS)[number]): option is {
@@ -50,6 +60,7 @@ export const GroqLogo: Icon = ({ className }) =>
 
 const MODEL_PROVIDER_PRESENTATION_BY_LABEL: Readonly<Record<string, ModelProviderPresentation>> = {
   Claude: { label: "Claude", Icon: ClaudeAI },
+  "Claude Code": { label: "Claude Code", Icon: ClaudeAI },
   Google: { label: "Google", Icon: Gemini },
   OpenAI: { label: "OpenAI", Icon: OpenAI },
   "OpenAI Codex": { label: "OpenAI Codex", Icon: OpenAI },
@@ -57,6 +68,7 @@ const MODEL_PROVIDER_PRESENTATION_BY_LABEL: Readonly<Record<string, ModelProvide
   "Ollama Cloud": { label: "Ollama Cloud", Icon: Ollama },
   Cerebras: { label: "Cerebras", Icon: CerebrasLogo },
   Groq: { label: "Groq", Icon: GroqLogo },
+  OpenCode: { label: "OpenCode", Icon: OpenCodeLogo },
 };
 
 /** Resolve the actual model vendor, rather than the Sparky runtime serving it. */

@@ -260,6 +260,19 @@ export const issueActiveMcpCredential = (
     ? activeMcpSessionRegistry.issue(request)
     : Effect.sync((): McpIssuedCredential | undefined => undefined);
 
+/**
+ * Whether the credential behind an `Authorization` header is still valid.
+ * A valid credential counts as used, which restarts its idle timeout. A
+ * long-lived provider process holds one credential for its whole life, so the
+ * caller checks it before each turn and issues a new one when it has lapsed.
+ */
+export const touchActiveMcpCredential = (authorizationHeader: string): Effect.Effect<boolean> =>
+  activeMcpSessionRegistry
+    ? activeMcpSessionRegistry
+        .resolve(authorizationHeader.replace(/^Bearer\s+/u, "").trim())
+        .pipe(Effect.map((scope) => scope !== undefined))
+    : Effect.succeed(false);
+
 export const revokeActiveMcpThread = (
   threadId: ThreadId,
   authSessionId?: AuthSessionId,

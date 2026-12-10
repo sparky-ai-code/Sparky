@@ -17,22 +17,33 @@ const decodeProviderStatusCache = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ServerProviderSchema),
 );
 
+/**
+ * Claude Code's model list is fully derived from the driver (stock models plus
+ * configured custom models), so a cached model that the live driver no longer
+ * reports is stale. Keeping it resurrects old aliases such as `sonnet` next to
+ * `claude-sonnet-5-5`. OpenCode's list comes from its live ACP session, so the
+ * same applies to it.
+ */
+const LIVE_MODEL_LIST_DRIVERS: ReadonlySet<string> = new Set([
+  ProviderDriverKind.make("claudeAgent"),
+  ProviderDriverKind.make("opencode"),
+]);
+
 const mergeProviderModels = (
   fallbackModels: ReadonlyArray<ServerProvider["models"][number]>,
   cachedModels: ReadonlyArray<ServerProvider["models"][number]>,
+  options: { readonly retainCachedOnlyModels: boolean },
 ): ReadonlyArray<ServerProvider["models"][number]> => {
-  const retainedFallbackModels = fallbackModels.filter(
-    (model) => !model.slug.startsWith("opencode/"),
-  );
-  const retainedCachedModels = cachedModels.filter((model) => !model.slug.startsWith("opencode/"));
-  const cachedBySlug = new Map(retainedCachedModels.map((model) => [model.slug, model] as const));
-  const fallbackSlugs = new Set(retainedFallbackModels.map((model) => model.slug));
+  const cachedBySlug = new Map(cachedModels.map((model) => [model.slug, model] as const));
+  const fallbackSlugs = new Set(fallbackModels.map((model) => model.slug));
   return [
-    ...retainedFallbackModels.map((model) => {
+    ...fallbackModels.map((model) => {
       const cached = cachedBySlug.get(model.slug);
       return cached ? mergeStableModelContext(cached, model) : model;
     }),
-    ...retainedCachedModels.filter((model) => !fallbackSlugs.has(model.slug)),
+    ...(options.retainCachedOnlyModels
+      ? cachedModels.filter((model) => !fallbackSlugs.has(model.slug))
+      : []),
   ];
 };
 
@@ -74,7 +85,9 @@ export const hydrateCachedProvider = (input: {
   const { message: _fallbackMessage, ...fallbackWithoutMessage } = input.fallbackProvider;
   const hydratedProvider: ServerProvider = {
     ...fallbackWithoutMessage,
-    models: mergeProviderModels(input.fallbackProvider.models, input.cachedProvider.models),
+    models: mergeProviderModels(input.fallbackProvider.models, input.cachedProvider.models, {
+      retainCachedOnlyModels: !LIVE_MODEL_LIST_DRIVERS.has(input.fallbackProvider.driver),
+    }),
     installed: input.cachedProvider.installed,
     version: input.cachedProvider.version,
     status: input.cachedProvider.status,

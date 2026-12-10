@@ -1,5 +1,6 @@
 import { HugeiconsIcon, type HugeiconsIconProps, type IconSvgElement } from "@hugeicons/react";
 import AlertCircleIcon from "@hugeicons/core-free-icons/AlertCircleIcon";
+import CheckmarkCircle02Glyph from "@hugeicons/core-free-icons/CheckmarkCircle02Icon";
 import Robot01Glyph from "@hugeicons/core-free-icons/Robot01Icon";
 import Archive02Icon from "@hugeicons/core-free-icons/Archive02Icon";
 import AppWindowIcon from "@hugeicons/core-free-icons/AppWindowIcon";
@@ -73,6 +74,7 @@ export const ArchiveIcon = wrap(Archive02Icon, "ArchiveIcon");
 export const ArrowUpDownIcon = wrap(ArrowUpDownGlyph, "ArrowUpDownIcon");
 export const CalendarClockIcon = wrap(Clock01Glyph, "CalendarClockIcon");
 export const CheckIcon = wrap(Tick02Icon, "CheckIcon");
+export const CheckmarkCircleIcon = wrap(CheckmarkCircle02Glyph, "CheckmarkCircleIcon");
 export const CircleAlertIcon = wrap(AlertCircleIcon, "CircleAlertIcon");
 export const ChevronRightIcon = wrap(ArrowRight01Icon, "ChevronRightIcon");
 export const ChevronDownIcon = wrap(ArrowDown01Icon, "ChevronDownIcon");

@@ -14,8 +14,6 @@ export class ProviderExecutionContext extends Context.Service<
 
 // The provider execution context is optional for callers that issue anonymous sessions.
 export const currentAuthSessionId = Effect.gen(function* () {
-  const context = yield* Effect.context<ProviderExecutionContext>();
-  return (
-    Option.getOrNull(Context.getOption(context, ProviderExecutionContext))?.authSessionId ?? null
-  );
-}) as Effect.Effect<AuthSessionId | null>;
+  const context = Option.getOrNull(yield* Effect.serviceOption(ProviderExecutionContext));
+  return context?.authSessionId ?? null;
+}) satisfies Effect.Effect<AuthSessionId | null>;

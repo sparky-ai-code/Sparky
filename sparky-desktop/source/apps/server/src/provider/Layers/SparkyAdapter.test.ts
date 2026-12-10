@@ -9,6 +9,9 @@ import {
   ThreadId,
   type ProviderSession,
 } from "@sparky/contracts";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -23,6 +26,7 @@ import {
   isRetryableSparkyProcessError,
   readSparkySessionBinding,
   resolveSparkySessionId,
+  runTurnAfter,
   sparkyToolPresentation,
   isHiddenSparkyControlTool,
   sparkyChildEnvironment,
@@ -30,11 +34,105 @@ import {
 } from "./SparkyAdapter.ts";
 import { ProviderAdapterProcessError } from "../Errors.ts";
 
+describe("Sparky turn queueing", () => {
+  // Records start/end for a fake turn so tests can assert ordering.
+  const fakeTurn = (events: string[], label: string) =>
+    Effect.gen(function* () {
+      events.push(`${label}:start`);
+      yield* Effect.sleep(Duration.millis(5));
+      events.push(`${label}:end`);
+    });
+
+  it("queues a second start behind the running turn instead of overlapping it", async () => {
+    const events: string[] = [];
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const first = yield* fakeTurn(events, "first").pipe(Effect.forkDetach);
+        const second = yield* runTurnAfter(first, fakeTurn(events, "second")).pipe(
+          Effect.forkDetach,
+        );
+        yield* Fiber.join(second);
+      }),
+    );
+    expect(events).toEqual(["first:start", "first:end", "second:start", "second:end"]);
+  });
+
+  it("queues a steer that arrives while a turn is running until that turn completes", async () => {
+    const events: string[] = [];
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const running = yield* fakeTurn(events, "running").pipe(Effect.forkDetach);
+        // Give the running turn time to start before the steer arrives.
+        yield* Effect.sleep(Duration.millis(1));
+        const steer = yield* runTurnAfter(running, fakeTurn(events, "steer")).pipe(
+          Effect.forkDetach,
+        );
+        yield* Fiber.join(steer);
+      }),
+    );
+    expect(events).toEqual(["running:start", "running:end", "steer:start", "steer:end"]);
+  });
+
+  it("starts a turn immediately when the previous turn has already completed", async () => {
+    const events: string[] = [];
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const previous = yield* fakeTurn(events, "previous").pipe(Effect.forkDetach);
+        yield* Fiber.join(previous);
+        const next = yield* runTurnAfter(previous, fakeTurn(events, "next")).pipe(
+          Effect.forkDetach,
+        );
+        yield* Fiber.join(next);
+      }),
+    );
+    expect(events).toEqual(["previous:start", "previous:end", "next:start", "next:end"]);
+  });
+
+  it("still runs the queued turn when the previous turn fails or is interrupted", async () => {
+    const events: string[] = [];
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const failing = yield* Effect.sync(() => events.push("failing:start")).pipe(
+          Effect.andThen(Effect.die("previous turn failed")),
+          Effect.forkDetach,
+        );
+        const afterFailure = yield* runTurnAfter(failing, fakeTurn(events, "after-failure")).pipe(
+          Effect.forkDetach,
+        );
+        yield* Fiber.join(afterFailure);
+
+        const interrupted = yield* fakeTurn(events, "interrupted").pipe(Effect.forkDetach);
+        yield* Effect.sleep(Duration.millis(1));
+        const afterInterrupt = yield* runTurnAfter(
+          interrupted,
+          fakeTurn(events, "after-interrupt"),
+        ).pipe(Effect.forkDetach);
+        yield* Fiber.interrupt(interrupted);
+        yield* Fiber.join(afterInterrupt);
+      }),
+    );
+    expect(events).toEqual([
+      "failing:start",
+      "after-failure:start",
+      "after-failure:end",
+      "interrupted:start",
+      "after-interrupt:start",
+      "after-interrupt:end",
+    ]);
+  });
+});
+
 describe("hidden Sparky control tools", () => {
   it("suppresses only the terminal control tool from UI lifecycle rendering", () => {
     expect(isHiddenSparkyControlTool("end_task")).toBe(true);
     expect(isHiddenSparkyControlTool("update_plan")).toBe(false);
     expect(isHiddenSparkyControlTool("preview_click")).toBe(false);
+  });
+
+  // Regression: a silent inbox check must not create tool rows or working state.
+  it("hides the inbox check tool from UI lifecycle rendering", () => {
+    expect(isHiddenSparkyControlTool("sparky_inbox_check")).toBe(true);
+    expect(isHiddenSparkyControlTool("sparky_thread_message")).toBe(false);
   });
 });
 
@@ -103,12 +201,14 @@ describe("makeSparkyStreamDecoder", () => {
     });
     decoder.push('{"type":"approval.requested","requestId":"req-1","toolCallId":"call-1",');
     decoder.push('"toolName":"bash","arguments":{"command":"echo hello"}}\n');
-    expect(requests).toEqual([{
-      requestId: "req-1",
-      toolCallId: "call-1",
-      toolName: "bash",
-      arguments: { command: "echo hello" },
-    }]);
+    expect(requests).toEqual([
+      {
+        requestId: "req-1",
+        toolCallId: "call-1",
+        toolName: "bash",
+        arguments: { command: "echo hello" },
+      },
+    ]);
     decoder.push('{"type":"result","response":"Denied"}\n');
     expect(decoder.finish()).toEqual({ response: "Denied" });
   });

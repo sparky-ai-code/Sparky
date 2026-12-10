@@ -21,15 +21,12 @@ import {
   type MouseEvent,
   type ReactNode,
   type ComponentType,
+  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
-import {
-  deriveTimelineEntries,
-  workEntryIndicatesToolNeutralStatus,
-  workLogEntryIsToolLike,
-} from "../../session-logic";
+import { deriveTimelineEntries } from "../../session-logic";
 import { type TurnDiffSummary } from "../../types";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
@@ -39,8 +36,11 @@ import {
 } from "../../lib/diffRendering";
 import ChatMarkdown from "../ChatMarkdown";
 import {
-  BotIcon,
-  BrainIcon,
+  ArchiveIcon,
+  BookmarkIcon,
+  BookmarkPlusIcon,
+  CircleDotIcon,
+  CornerDownRightIcon,
   CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -66,6 +66,10 @@ import {
   PaintbrushIcon,
   PauseCircleIcon,
   PlugZapIcon,
+  RotateCcwIcon,
+  SendIcon,
+  UnplugIcon,
+  PencilRulerIcon,
   PlayCircleIcon,
   SearchIcon,
   SquarePenIcon,
@@ -74,7 +78,8 @@ import {
   Undo2Icon,
   WrenchIcon,
   XIcon,
-  ZapIcon,
+  PlugIcon,
+  SplitIcon,
   ActivityIcon,
   AppWindowIcon,
   ArrowDownUpIcon,
@@ -130,8 +135,13 @@ import {
   resolveTimelineMinimapHitStripWidth,
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapInteractiveWidth,
+  resolveTimelineMinimapTickOffsetPx,
   resolveTimelineMinimapTopPercent,
+  resolveTimelineMinimapTrackHeightPx,
   resolveStreamingMarkdownFlushDelay,
+  TIMELINE_MINIMAP_ITEM_SPACING,
+  resolveWorkEntryToolKey,
+  claudeCodeToolHeading,
   type StableMessagesTimelineRowsState,
   type MessagesTimelineRow,
   TIMELINE_MINIMAP_MIN_ITEMS,
@@ -156,7 +166,6 @@ import { faviconUrlsForOrigin } from "~/lib/favicon";
 import { type TimestampFormat } from "@sparky/contracts/settings";
 import { getPluginById, PLUGINS, type PluginId } from "../plugins/pluginCatalog";
 import { PluginLogo } from "../plugins/PluginLogo";
-import { McpIcon } from "../settings/McpIcon";
 import type { StreamingTextAnimation } from "@sparky/contracts/settings";
 import { formatChatTimestampTooltip, formatShortTimestamp } from "../../timestampFormat";
 
@@ -244,7 +253,10 @@ interface MessagesTimelineProps {
   contentInsetEndAdjustment: number;
   onIsAtEndChange: (isAtEnd: boolean) => void;
   onManualNavigation: () => void;
+  autoScrollThreads?: boolean;
   hideEmptyPlaceholder?: boolean;
+  /** Called when the user scrolls near the top; loads the next page of older messages. */
+  onStartReached?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -280,11 +292,14 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   contentInsetEndAdjustment,
   onIsAtEndChange,
   onManualNavigation,
+  autoScrollThreads = true,
   hideEmptyPlaceholder = false,
+  onStartReached,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
+  const minimapScrollRef = useRef<HTMLDivElement | null>(null);
 
   const onToggleTurnFold = useCallback((turnId: TurnId) => {
     setExpandedTurnIds((existing) => {
@@ -387,11 +402,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   );
   const rowsForDisplay = useMemo(
     () =>
-      workspaceContextEnabled
-        ? rawRows
-        : rawRows.filter(
-            (row) => row.kind !== "work" && row.kind !== "work-live" && row.kind !== "work-toggle",
-          ),
+      workspaceContextEnabled ? rawRows : rawRows.filter((row) => row.kind !== "work-activity"),
     [rawRows, workspaceContextEnabled],
   );
   const rows = useStableRows(rowsForDisplay);
@@ -439,6 +450,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     const scrollTop = state.scroll ?? 0;
     const scrollBottom = scrollTop + (state.scrollLength ?? 0);
 
+    let firstInViewStrip: HTMLSpanElement | null = null;
     for (const item of minimapItems) {
       const strip = minimapStripMap.get(item.id);
       if (!strip) {
@@ -453,6 +465,16 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         rowTop + Math.max(1, rowHeight ?? 1) > scrollTop;
 
       strip.dataset.inView = inView ? "true" : "false";
+      if (inView && firstInViewStrip === null) {
+        firstInViewStrip = strip;
+      }
+    }
+
+    // Follow the chat with the rail, but only nudge it when the highlighted tick
+    // leaves the rail's visible area, and never while the pointer is on the rail.
+    const scroller = minimapScrollRef.current;
+    if (firstInViewStrip && scroller && !scroller.matches(":hover")) {
+      keepTimelineMinimapStripVisible(scroller, firstInViewStrip);
     }
   }, [listRef, minimapItems, minimapStripMap, onIsAtEndChange]);
 
@@ -569,9 +591,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
             contentInsetEndAdjustment={contentInsetEndAdjustment}
             maintainScrollAtEnd={
-              anchoredEndSpace
-                ? false
-                : {
+              autoScrollThreads && !anchoredEndSpace
+                ? {
                     animated: false,
                     on: {
                       dataChange: true,
@@ -579,12 +600,15 @@ export const MessagesTimeline = memo(function MessagesTimeline({
                       layout: true,
                     },
                   }
+                : false
             }
             maintainVisibleContentPosition={{
               data: true,
               size: false,
             }}
             onScroll={handleScroll}
+            onStartReached={onStartReached}
+            onStartReachedThreshold={0.5}
             className="scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain px-3 [overflow-anchor:none] sm:px-5"
             ListHeaderComponent={TIMELINE_LIST_HEADER}
             ListFooterComponent={TIMELINE_LIST_FOOTER}
@@ -594,6 +618,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             bottomInset={contentInsetEndAdjustment}
             hasPersistentGutter={minimapHasPersistentGutter}
             hitStripWidth={minimapHitStripWidth}
+            scrollRef={minimapScrollRef}
             stripMap={minimapStripMap}
             onSelect={(item) => {
               onManualNavigation();
@@ -689,11 +714,30 @@ function timelineMinimapEventTargetsPreview(target: EventTarget): boolean {
   return target instanceof Element && target.closest("[data-minimap-preview]") !== null;
 }
 
+/**
+ * Scrolls the rail just enough to bring `strip` back inside its visible area,
+ * leaving a small margin so the tick does not sit flush against an edge.
+ */
+function keepTimelineMinimapStripVisible(scroller: HTMLElement, strip: HTMLElement) {
+  const margin = TIMELINE_MINIMAP_ITEM_SPACING * 2;
+  const stripTop = strip.offsetTop;
+  const stripBottom = stripTop + strip.offsetHeight;
+  const visibleTop = scroller.scrollTop;
+  const visibleBottom = visibleTop + scroller.clientHeight;
+
+  if (stripTop < visibleTop + margin) {
+    scroller.scrollTop = Math.max(0, stripTop - margin);
+  } else if (stripBottom > visibleBottom - margin) {
+    scroller.scrollTop = stripBottom - scroller.clientHeight + margin;
+  }
+}
+
 function TimelineMinimap({
   bottomInset,
   hasPersistentGutter,
   hitStripWidth,
   items,
+  scrollRef,
   stripMap,
   onSelect,
 }: {
@@ -701,18 +745,22 @@ function TimelineMinimap({
   hasPersistentGutter: boolean;
   hitStripWidth: number;
   items: ReadonlyArray<TimelineMinimapItem>;
+  scrollRef: RefObject<HTMLDivElement | null>;
   stripMap: Map<string, HTMLSpanElement>;
   onSelect: (item: TimelineMinimapItem) => void;
 }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [railScrollTop, setRailScrollTop] = useState(0);
+  const trackRef = useRef<HTMLDivElement | null>(null);
 
   const resolvedActiveIndex =
     activeIndex !== null && activeIndex < items.length ? activeIndex : null;
   const activeItem = resolvedActiveIndex === null ? null : (items[resolvedActiveIndex] ?? null);
-  const activeTopPercent =
+  // Tooltip sits beside the active tick in the visible rail, so subtract the rail's scroll.
+  const activeTickTop =
     resolvedActiveIndex === null
       ? 0
-      : resolveTimelineMinimapTopPercent(resolvedActiveIndex, items.length);
+      : resolveTimelineMinimapTickOffsetPx(resolvedActiveIndex) - railScrollTop;
   const activeTooltipTranslate =
     resolvedActiveIndex === null
       ? "-50%"
@@ -724,7 +772,9 @@ function TimelineMinimap({
 
   const resolveActiveIndexFromPointer = useCallback(
     (event: MouseEvent<HTMLElement>) => {
-      const rect = event.currentTarget.getBoundingClientRect();
+      // Measure the full track, not the visible button, so pointer positions map to
+      // ticks correctly while the rail is scrolled.
+      const rect = (trackRef.current ?? event.currentTarget).getBoundingClientRect();
       return resolveTimelineMinimapIndexFromPointer({
         itemCount: items.length,
         railTop: rect.top,
@@ -827,45 +877,58 @@ function TimelineMinimap({
           }}
           type="button"
         >
-          <div className="absolute top-0 left-3 h-full w-px bg-border/15" />
-          {items.map((item, index) => {
-            const top = `${resolveTimelineMinimapTopPercent(index, items.length)}%`;
-            const activeDistance =
-              resolvedActiveIndex === null ? null : Math.abs(index - resolvedActiveIndex);
-            return (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "pointer-events-none absolute left-0 h-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/35 transition-[background-color,width] duration-150 data-[in-view=true]:bg-foreground/90",
-                  activeDistance === 0
-                    ? "w-6 bg-muted-foreground/75"
-                    : activeDistance === 1
-                      ? "w-4"
-                      : activeDistance === 2
-                        ? "w-2.5"
-                        : "w-2",
-                )}
-                data-in-view="false"
-                data-minimap-strip
-                key={item.id}
-                ref={(node) => {
-                  if (node) {
-                    stripMap.set(item.id, node);
-                  } else {
-                    stripMap.delete(item.id);
-                  }
-                }}
-                style={{ top }}
-              />
-            );
-          })}
+          <div
+            className="absolute top-0 bottom-0 left-0 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            onScroll={(event) => setRailScrollTop(event.currentTarget.scrollTop)}
+            ref={scrollRef}
+            style={{ width: "max(100%, 1.5rem)" }}
+          >
+            <div
+              className="relative w-full"
+              ref={trackRef}
+              style={{ height: resolveTimelineMinimapTrackHeightPx(items.length) }}
+            >
+              <div className="absolute top-0 left-3 h-full w-px bg-border/15" />
+              {items.map((item, index) => {
+                const top = `${resolveTimelineMinimapTopPercent(index, items.length)}%`;
+                const activeDistance =
+                  resolvedActiveIndex === null ? null : Math.abs(index - resolvedActiveIndex);
+                return (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute left-0 h-0.5 -translate-y-1/2 rounded-full bg-muted-foreground/35 transition-[background-color,width] duration-150 data-[in-view=true]:bg-foreground/90",
+                      activeDistance === 0
+                        ? "w-6 bg-muted-foreground/75"
+                        : activeDistance === 1
+                          ? "w-4"
+                          : activeDistance === 2
+                            ? "w-2.5"
+                            : "w-2",
+                    )}
+                    data-in-view="false"
+                    data-minimap-strip
+                    key={item.id}
+                    ref={(node) => {
+                      if (node) {
+                        stripMap.set(item.id, node);
+                      } else {
+                        stripMap.delete(item.id);
+                      }
+                    }}
+                    style={{ top }}
+                  />
+                );
+              })}
+            </div>
+          </div>
           {activeItem ? (
             <span
               className="pointer-events-auto absolute left-8 w-80 cursor-text select-text"
               data-minimap-preview
               onMouseMove={(event) => event.stopPropagation()}
               style={{
-                top: `${activeTopPercent}%`,
+                top: `${activeTickTop}px`,
                 transform: `translateY(${activeTooltipTranslate})`,
               }}
             >
@@ -900,7 +963,10 @@ function TimelineMinimap({
 
 type TimelineEntry = ReturnType<typeof deriveTimelineEntries>[number];
 type TimelineMessage = Extract<TimelineEntry, { kind: "message" }>["message"];
-type TimelineWorkEntry = Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"][number];
+type TimelineWorkEntry = Extract<
+  MessagesTimelineRow,
+  { kind: "work-activity" }
+>["groupedEntries"][number];
 type TimelineRow = MessagesTimelineRow;
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
@@ -910,9 +976,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         // Commentary (non-terminal assistant) rows carry no metadata row, so
         // they sit closer to the work that follows them.
         (row.kind === "message" && row.message.role === "assistant" && !row.showAssistantMeta) ||
-          row.kind === "work" ||
-          row.kind === "work-live" ||
-          row.kind === "work-toggle"
+          row.kind === "work-activity"
           ? "pb-2"
           : "pb-4",
         row.kind === "message" && row.message.role === "assistant" ? "group/assistant" : null,
@@ -922,9 +986,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       data-message-id={row.kind === "message" ? row.message.id : undefined}
       data-message-role={row.kind === "message" ? row.message.role : undefined}
     >
-      {row.kind === "work" ? <WorkGroupSection groupedEntries={row.groupedEntries} /> : null}
-      {row.kind === "work-live" ? <LiveWorkTimelineRow row={row} /> : null}
-      {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
+      {row.kind === "work-activity" ? <WorkActivityTimelineRow row={row} /> : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
@@ -972,7 +1034,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <span>Steered</span>
         </div>
       ) : null}
-      <div className="relative max-w-[80%] rounded-2xl border border-border bg-secondary p-3">
+      <div className="relative max-w-[80%] rounded-2xl border border-border bg-secondary px-3.5 py-3 shadow-(--surface-highlight)">
         {agentAttribution ? (
           <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
             <MessagesSquareIcon className="size-3.5" aria-hidden="true" />
@@ -1148,11 +1210,7 @@ function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mess
           </div>
         ) : null}
         {row.visualReplyEntries?.map((entry) => (
-          <HtmlRenderCard
-            key={entry.id}
-            toolData={entry.toolData}
-            appearance={ctx.resolvedTheme}
-          />
+          <HtmlRenderCard key={entry.id} toolData={entry.toolData} appearance={ctx.resolvedTheme} />
         ))}
       </div>
     </>
@@ -1206,15 +1264,27 @@ function usePacedStreamingText(text: string, isStreaming: boolean): string {
 function useStreamingTailStart(text: string, isStreaming: boolean): number {
   const previousTextRef = useRef(isStreaming ? "" : text);
   const wasStreamingRef = useRef(isStreaming);
+  const lastTailRef = useRef<{ text: string; tailStart: number } | null>(null);
   const previousText = previousTextRef.current;
   const shouldAnimate = isStreaming || wasStreamingRef.current;
-  const tailStart =
-    shouldAnimate && text.startsWith(previousText) ? previousText.length : text.length;
+  // Re-renders that do not change the text (timeline updates from unrelated live
+  // events) must keep the current animated tail. Recomputing it would strip the
+  // animated spans back to plain text mid-fade and remount them.
+  const lastTail = lastTailRef.current;
+  let tailStart: number;
+  if (!shouldAnimate) {
+    tailStart = text.length;
+  } else if (text === previousText && lastTail?.text === text) {
+    tailStart = lastTail.tailStart;
+  } else {
+    tailStart = text.startsWith(previousText) ? previousText.length : text.length;
+  }
 
   useEffect(() => {
     previousTextRef.current = text;
     wasStreamingRef.current = isStreaming;
-  }, [isStreaming, text]);
+    lastTailRef.current = { text, tailStart };
+  }, [isStreaming, tailStart, text]);
 
   return tailStart;
 }
@@ -1309,90 +1379,68 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
 // re-render only the affected row, not the entire list.
 // ---------------------------------------------------------------------------
 
-/** Renders one or more already-derived work log rows. Overflow expansion is modeled as LegendList data. */
-const WorkGroupSection = memo(function WorkGroupSection({
-  groupedEntries,
-}: {
-  groupedEntries: Extract<MessagesTimelineRow, { kind: "work" }>["groupedEntries"];
-}) {
-  const { workspaceRoot } = use(TimelineRowCtx);
-  const nonEmptyEntries = useMemo(
-    () =>
-      groupedEntries.filter(
-        (entry) =>
-          !workEntryIndicatesToolNeutralStatus(entry) || entry.toolLifecycleStatus === "inProgress",
-      ),
-    [groupedEntries],
-  );
-  const onlyToolEntries = nonEmptyEntries.every((entry) => workLogEntryIsToolLike(entry));
-  const groupLabel = onlyToolEntries
-    ? nonEmptyEntries.length === 1
-      ? "1 tool call"
-      : `${nonEmptyEntries.length} tool calls`
-    : "Work Log";
-
-  if (nonEmptyEntries.length === 0) return null;
-
-  return (
-    <section className="-mx-1 space-y-0.5 px-1 py-0.5" aria-label={groupLabel}>
-      {!onlyToolEntries && (
-        <p className="px-0.5 pb-0.5 font-medium text-[11px] text-muted-foreground/65">
-          {groupLabel}
-        </p>
-      )}
-      <div className="space-y-px">
-        {nonEmptyEntries.map((workEntry) => (
-          <SimpleWorkEntryRow
-            key={workEntry.id}
-            workEntry={workEntry}
-            workspaceRoot={workspaceRoot}
-          />
-        ))}
-      </div>
-    </section>
-  );
-});
-
-const LiveWorkTimelineRow = memo(function LiveWorkTimelineRow({
+/**
+ * One status line per run of agent work. While a tool call is running the line
+ * says what the agent is doing, with a shimmer; once the work settles it shows
+ * a plain summary. Clicking it lists every tool call in the run.
+ */
+const WorkActivityTimelineRow = memo(function WorkActivityTimelineRow({
   row,
 }: {
-  row: Extract<MessagesTimelineRow, { kind: "work-live" }>;
+  row: Extract<MessagesTimelineRow, { kind: "work-activity" }>;
 }) {
   const { workspaceRoot, onToggleWorkGroup } = use(TimelineRowCtx);
-  const previousEntries = row.groupedEntries.slice(0, -1);
+  const { activeEntry, groupedEntries } = row;
+  const latestEntry = activeEntry ?? groupedEntries.at(-1);
+  if (!latestEntry) return null;
+  const callCountLabel =
+    groupedEntries.length === 1 ? "1 tool call" : `${groupedEntries.length} tool calls`;
+  const statusText = activeEntry
+    ? workActivityStatusText(activeEntry, workspaceRoot)
+    : (row.summary ?? callCountLabel);
 
   return (
-    <section className="-mx-1 space-y-0.5 px-1 py-0.5" aria-label="Active tool calls">
-      <div className="flex min-w-0 items-center gap-1">
-        <div className="min-w-0 flex-1">
-          <SimpleWorkEntryRow workEntry={row.entry} workspaceRoot={workspaceRoot} />
-        </div>
-        {previousEntries.length > 0 ? (
-          <button
-            type="button"
-            className="flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[10px] text-muted-foreground/65 transition-colors hover:bg-accent/30 hover:text-foreground/80"
-            aria-expanded={row.expanded}
-            aria-label={`${row.expanded ? "Hide" : "Show"} ${previousEntries.length} earlier active tool calls`}
-            onClick={(event) => {
-              const anchorElement =
-                event.currentTarget.closest<HTMLElement>("[data-timeline-row-id]") ??
-                event.currentTarget;
-              onToggleWorkGroup(row.groupId, anchorElement);
-            }}
+    <section className="-mx-1 px-1 py-0.5" aria-label="Agent activity">
+      <button
+        type="button"
+        className="flex w-full cursor-pointer select-none items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        aria-expanded={row.expanded}
+        aria-label={`${statusText}. ${row.expanded ? "Hide" : "Show"} ${callCountLabel}`}
+        // Anchor on the status line itself so the list opens below it in place.
+        onClick={(event) => onToggleWorkGroup(row.groupId, event.currentTarget)}
+      >
+        <span className="flex size-6 shrink-0 items-center justify-center text-muted-foreground/65">
+          <WorkEntryIconSvg
+            name={workEntryIconName(latestEntry)}
+            className="block size-4 shrink-0 stroke-[1.8] opacity-80"
+          />
+        </span>
+        <span className="min-w-0 flex-1 overflow-hidden">
+          <span
+            key={activeEntry?.id ?? "settled"}
+            className={cn(
+              "block truncate text-sm leading-5",
+              activeEntry
+                ? "tool-activity-live font-medium"
+                : "font-medium text-muted-foreground/80",
+            )}
           >
-            <ChevronDownIcon
-              className={cn(
-                "size-3 transition-transform duration-200",
-                row.expanded && "rotate-180",
-              )}
-            />
-            +{previousEntries.length}
-          </button>
-        ) : null}
-      </div>
-      {row.expanded && previousEntries.length > 0 ? (
-        <div className="space-y-px">
-          {previousEntries.map((workEntry) => (
+            {statusText}
+          </span>
+        </span>
+        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground/55">
+          <ChevronDownIcon
+            className={cn(
+              "size-3 shrink-0 opacity-70 transition-transform duration-200",
+              row.expanded && "rotate-180",
+            )}
+            aria-hidden
+          />
+        </span>
+      </button>
+      {row.expanded ? (
+        <div className="mt-0.5 space-y-px" aria-label={callCountLabel}>
+          {groupedEntries.map((workEntry) => (
             <SimpleWorkEntryRow
               key={workEntry.id}
               workEntry={workEntry}
@@ -1404,59 +1452,6 @@ const LiveWorkTimelineRow = memo(function LiveWorkTimelineRow({
     </section>
   );
 });
-
-function WorkGroupToggleTimelineRow({
-  row,
-}: {
-  row: Extract<TimelineRow, { kind: "work-toggle" }>;
-}) {
-  const ctx = use(TimelineRowCtx);
-  const labelNoun = row.onlyToolEntries
-    ? row.hiddenCount === 1
-      ? "tool call"
-      : "tool calls"
-    : row.hiddenCount === 1
-      ? "log entry"
-      : "log entries";
-
-  return (
-    <button
-      type="button"
-      className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-[12px] leading-5 transition-colors duration-150 hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-      aria-expanded={row.expanded}
-      onClick={(event) => {
-        const anchorElement =
-          event.currentTarget.closest<HTMLElement>("[data-timeline-row-id]") ?? event.currentTarget;
-        ctx.onToggleWorkGroup(row.groupId, anchorElement);
-      }}
-    >
-      <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground/65">
-        <ChevronDownIcon
-          className={cn(
-            "size-3.5 shrink-0 opacity-70 transition-transform duration-200",
-            row.expanded && "rotate-180",
-          )}
-        />
-      </span>
-      <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground/82">
-        {row.expanded ? (
-          `Show fewer ${row.onlyToolEntries ? "tool calls" : "log entries"}`
-        ) : (
-          <>
-            <span className="truncate">
-              {row.summary ?? `+${row.hiddenCount} previous ${labelNoun}`}
-            </span>
-            {row.summary ? (
-              <span className="shrink-0 text-[10px] font-normal text-muted-foreground/60">
-                +{row.hiddenCount}
-              </span>
-            ) : null}
-          </>
-        )}
-      </span>
-    </button>
-  );
-}
 
 const INLINE_CHANGED_FILES_LIMIT = 3;
 
@@ -2009,7 +2004,6 @@ function formatWorkingTimerNow(startIso: string): string {
 }
 
 type WorkEntryIconName =
-  | "bot"
   | "check"
   | "circle-alert"
   | "eye"
@@ -2027,12 +2021,16 @@ type WorkEntryIconName =
   | "hammer"
   | "keyboard"
   | "list-checks"
-  | "brain"
   | "calendar-clock"
   | "message-circle"
   | "messages-square"
   | "mcp"
   | "plug-zap"
+  | "unplug"
+  | "send"
+  | "paintbrush"
+  | "pencil-ruler"
+  | "rotate-ccw"
   | "mouse-pointer-click"
   | "pause-circle"
   | "play-circle"
@@ -2041,8 +2039,18 @@ type WorkEntryIconName =
   | "trash-2"
   | "wrench"
   | "x"
-  | "zap"
+  | "archive"
+  | "bookmark"
+  | "bookmark-plus"
+  | "circle-dot"
+  | "corner-down-right"
+  | "plug"
+  | "split"
   | ComputerUseIconName;
+
+// Single stroke width for every tool-call icon on the 24 grid (thin monoline).
+const TOOL_ICON_STROKE_WIDTH = 1.75;
+const TOOL_ICON_PROPS = { strokeWidth: TOOL_ICON_STROKE_WIDTH, "aria-hidden": true } as const;
 
 const COMPUTER_USE_ICON_COMPONENTS: Partial<
   Record<ComputerUseIconName, ComponentType<{ className?: string; "aria-hidden"?: boolean }>>
@@ -2085,94 +2093,112 @@ const COMPUTER_USE_ICON_COMPONENTS: Partial<
 
 function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; className: string }) {
   const ComputerUseIcon = COMPUTER_USE_ICON_COMPONENTS[name as ComputerUseIconName];
-  if (ComputerUseIcon) return <ComputerUseIcon className={className} aria-hidden />;
+  if (ComputerUseIcon) return <ComputerUseIcon className={className} {...TOOL_ICON_PROPS} />;
   switch (name) {
-    case "bot":
-      return <BotIcon className={className} aria-hidden />;
+    case "circle-dot":
+      return <CircleDotIcon className={className} {...TOOL_ICON_PROPS} />;
     case "check":
-      return <CheckIcon className={className} aria-hidden />;
+      return <CheckIcon className={className} {...TOOL_ICON_PROPS} />;
     case "circle-alert":
-      return <CircleAlertIcon className={className} aria-hidden />;
+      return <CircleAlertIcon className={className} {...TOOL_ICON_PROPS} />;
     case "eye":
-      return <EyeIcon className={className} aria-hidden />;
+      return <EyeIcon className={className} {...TOOL_ICON_PROPS} />;
     case "file":
-      return <FileIcon className={className} aria-hidden />;
+      return <FileIcon className={className} {...TOOL_ICON_PROPS} />;
     case "file-pen-line":
-      return <FilePenLineIcon className={className} aria-hidden />;
+      return <FilePenLineIcon className={className} {...TOOL_ICON_PROPS} />;
     case "file-plus-2":
-      return <FilePlus2Icon className={className} aria-hidden />;
+      return <FilePlus2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "folder":
-      return <FolderIcon className={className} aria-hidden />;
+      return <FolderIcon className={className} {...TOOL_ICON_PROPS} />;
     case "folder-git":
-      return <FolderGit2Icon className={className} aria-hidden />;
+      return <FolderGit2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "folder-search":
-      return <FolderSearchIcon className={className} aria-hidden />;
+      return <FolderSearchIcon className={className} {...TOOL_ICON_PROPS} />;
     case "search":
-      return <SearchIcon className={className} aria-hidden />;
+      return <SearchIcon className={className} {...TOOL_ICON_PROPS} />;
     case "globe":
-      return <GlobeIcon className={className} aria-hidden />;
+      return <GlobeIcon className={className} {...TOOL_ICON_PROPS} />;
     case "git-pull-request":
-      return <GitPullRequestIcon className={className} aria-hidden />;
+      return <GitPullRequestIcon className={className} {...TOOL_ICON_PROPS} />;
     case "search-web":
       return (
         <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden>
           <path
             d="M4.75 9.75a5 5 0 1 0 10 0 5 5 0 0 0-10 0Z"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth={TOOL_ICON_STROKE_WIDTH}
           />
           <path
             d="m13.4 13.4 5.85 5.85"
             stroke="currentColor"
-            strokeWidth="1.7"
+            strokeWidth={TOOL_ICON_STROKE_WIDTH}
             strokeLinecap="round"
           />
           <path
             d="M9.75 6.9v5.7M6.9 9.75h5.7"
             stroke="currentColor"
-            strokeWidth="1.25"
+            strokeWidth={TOOL_ICON_STROKE_WIDTH}
             strokeLinecap="round"
           />
         </svg>
       );
     case "code-2":
-      return <Code2Icon className={className} aria-hidden />;
+      return <Code2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "hammer":
-      return <HammerIcon className={className} aria-hidden />;
+      return <HammerIcon className={className} {...TOOL_ICON_PROPS} />;
     case "keyboard":
-      return <KeyboardIcon className={className} aria-hidden />;
+      return <KeyboardIcon className={className} {...TOOL_ICON_PROPS} />;
     case "list-checks":
-      return <ListChecksIcon className={className} aria-hidden />;
-    case "brain":
-      return <BrainIcon className={className} aria-hidden />;
+      return <ListChecksIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "archive":
+      return <ArchiveIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "bookmark":
+      return <BookmarkIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "bookmark-plus":
+      return <BookmarkPlusIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "corner-down-right":
+      return <CornerDownRightIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "plug":
+      return <PlugIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "split":
+      return <SplitIcon className={className} {...TOOL_ICON_PROPS} />;
     case "calendar-clock":
-      return <CalendarClockIcon className={className} aria-hidden />;
+      return <CalendarClockIcon className={className} {...TOOL_ICON_PROPS} />;
     case "message-circle":
-      return <MessageCircleIcon className={className} aria-hidden />;
+      return <MessageCircleIcon className={className} {...TOOL_ICON_PROPS} />;
     case "messages-square":
-      return <MessagesSquareIcon className={className} aria-hidden />;
+      return <MessagesSquareIcon className={className} {...TOOL_ICON_PROPS} />;
     case "mcp":
-      return <McpIcon className={className} />;
+      return <PlugIcon className={className} {...TOOL_ICON_PROPS} />;
     case "plug-zap":
-      return <PlugZapIcon className={className} aria-hidden />;
+      return <PlugZapIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "unplug":
+      return <UnplugIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "send":
+      return <SendIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "paintbrush":
+      return <PaintbrushIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "pencil-ruler":
+      return <PencilRulerIcon className={className} {...TOOL_ICON_PROPS} />;
+    case "rotate-ccw":
+      return <RotateCcwIcon className={className} {...TOOL_ICON_PROPS} />;
     case "mouse-pointer-click":
-      return <MousePointerClickIcon className={className} aria-hidden />;
+      return <MousePointerClickIcon className={className} {...TOOL_ICON_PROPS} />;
     case "pause-circle":
-      return <PauseCircleIcon className={className} aria-hidden />;
+      return <PauseCircleIcon className={className} {...TOOL_ICON_PROPS} />;
     case "play-circle":
-      return <PlayCircleIcon className={className} aria-hidden />;
+      return <PlayCircleIcon className={className} {...TOOL_ICON_PROPS} />;
     case "square-pen":
-      return <SquarePenIcon className={className} aria-hidden />;
+      return <SquarePenIcon className={className} {...TOOL_ICON_PROPS} />;
     case "terminal":
-      return <TerminalIcon className={className} aria-hidden />;
+      return <TerminalIcon className={className} {...TOOL_ICON_PROPS} />;
     case "trash-2":
-      return <Trash2Icon className={className} aria-hidden />;
+      return <Trash2Icon className={className} {...TOOL_ICON_PROPS} />;
     case "wrench":
-      return <WrenchIcon className={className} aria-hidden />;
+      return <WrenchIcon className={className} {...TOOL_ICON_PROPS} />;
     case "x":
-      return <XIcon className={className} aria-hidden />;
-    case "zap":
-      return <ZapIcon className={className} aria-hidden />;
+      return <XIcon className={className} {...TOOL_ICON_PROPS} />;
     default:
       return null;
   }
@@ -2190,7 +2216,7 @@ function workToneIcon(tone: TimelineWorkEntry["tone"]): {
   }
   if (tone === "thinking") {
     return {
-      iconName: "bot",
+      iconName: "circle-dot",
       className: "text-foreground/92",
     };
   }
@@ -2201,7 +2227,7 @@ function workToneIcon(tone: TimelineWorkEntry["tone"]): {
     };
   }
   return {
-    iconName: "zap",
+    iconName: "wrench",
     className: "text-foreground/92",
   };
 }
@@ -2505,13 +2531,14 @@ function resolveWorkEntryPluginId(
 export function resolveWorkEntryToolIconName(
   toolName: string | undefined,
 ): WorkEntryIconName | undefined {
-  switch (toolName?.trim().toLowerCase()) {
+  const normalizedName = toolName?.trim().toLowerCase() ?? "";
+  switch (normalizedName) {
     case "sparky_threads_list":
       return "messages-square";
     case "sparky_project_branches":
       return "folder-git";
     case "sparky_thread_models":
-      return "brain";
+      return "sliders-horizontal";
     case "sparky_thread_read":
       return "eye";
     case "sparky_thread_create":
@@ -2519,13 +2546,32 @@ export function resolveWorkEntryToolIconName(
     case "sparky_thread_message":
       return "message-circle";
     case "sparky_thread_steer":
-      return "zap";
+      return "corner-down-right";
+    case "sparky_thread_archive":
+    case "sparky_thread_unarchive":
+      return "archive";
+    case "memory_add":
+      return "bookmark-plus";
+    case "memory_update":
+      return "bookmark";
+    case "memory_search":
+      return "search";
+    case "memory_delete":
+      return "trash-2";
     case "sparky_mcp_list_tools":
       return "list-checks";
     case "sparky_mcp_setup_server":
       return "plug-zap";
+    case "sparky_mcp_remove_server":
+      return "unplug";
     case "sparky_mcp_call_tool":
-      return "plug-zap";
+      return "send";
+    case "sparky_ui_get":
+      return "paintbrush";
+    case "sparky_ui_update":
+      return "pencil-ruler";
+    case "sparky_ui_restore":
+      return "rotate-ccw";
     case "ls":
     case "list_files":
       return "folder";
@@ -2539,14 +2585,35 @@ export function resolveWorkEntryToolIconName(
       return "folder-git";
     case "getpullrequestcomments":
       return "messages-square";
-    case "review_pull_request":
-      return "git-pull-request";
     case "html_render":
       return "eye";
     case "write":
       return "file-plus-2";
     case "edit":
+    case "multiedit":
+    case "notebookedit":
       return "file-pen-line";
+    // Claude Code tools (names not already mapped above).
+    case "bash":
+    case "bashoutput":
+      return "terminal";
+    case "killshell":
+      return "square";
+    case "askuserquestion":
+      return "message-circle";
+    case "exitplanmode":
+      return "list-checks";
+    case "glob":
+      return "folder-search";
+    case "task":
+    case "agent":
+      return "split";
+    case "todowrite":
+      return "list-checks";
+    case "webfetch":
+      return "globe";
+    case "websearch":
+      return "search-web";
     case "image_view":
     case "t3-code_image_view":
       return "eye";
@@ -2561,7 +2628,7 @@ export function resolveWorkEntryToolIconName(
     case "automation_delete":
       return "trash-2";
     default:
-      return undefined;
+      return normalizedName.includes("archive") ? "archive" : undefined;
   }
 }
 
@@ -2574,7 +2641,7 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   }
   const computerUseAction = resolveComputerUseAction(workEntry.toolName, workEntry.toolData);
   if (computerUseAction) return computerUseAction.icon;
-  const toolIconName = resolveWorkEntryToolIconName(workEntry.toolName);
+  const toolIconName = resolveWorkEntryToolIconName(resolveWorkEntryToolKey(workEntry));
   if (toolIconName) return toolIconName;
   if (workEntry.requestKind === "command") return "terminal";
   if (workEntry.requestKind === "file-read") return "eye";
@@ -2590,14 +2657,6 @@ function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
   if (workEntry.itemType === "image_view") return "eye";
 
   const toolName = workEntry.toolName?.trim().toLowerCase();
-  if (
-    toolName === "memory_add" ||
-    toolName === "memory_update" ||
-    toolName === "memory_delete" ||
-    toolName === "memory_search"
-  ) {
-    return "brain";
-  }
   if (toolName === "update_plan") return "list-checks";
   if (toolName?.startsWith("preview_")) {
     if (toolName === "preview_click") return "mouse-pointer-click";
@@ -2648,6 +2707,12 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
   if (workEntry.toolName === "sparky_mcp_setup_server") return "Set up MCP server";
   if (workEntry.toolName === "sparky_mcp_list_tools") return "Discover MCP tools";
   if (workEntry.toolName === "sparky_mcp_call_tool") return "Run MCP tool";
+  if (workEntry.toolName === "sparky_mcp_remove_server") return "Remove MCP server";
+  if (workEntry.toolName === "sparky_ui_get") return "Read Sparky UI";
+  if (workEntry.toolName === "sparky_ui_update") return "Update Sparky UI";
+  if (workEntry.toolName === "sparky_ui_restore") return "Restore Sparky UI";
+  const claudeHeading = claudeCodeToolHeading(resolveWorkEntryToolKey(workEntry));
+  if (claudeHeading) return claudeHeading;
   const pluginTitle = pluginToolPresentationTitle(workEntry);
   if (pluginTitle) return pluginTitle;
   if (workEntry.itemType === "web_search") {
@@ -2659,6 +2724,77 @@ function toolWorkEntryHeading(workEntry: TimelineWorkEntry): string {
     return capitalizePhrase(normalizeCompactToolLabel(workEntry.label));
   }
   return capitalizePhrase(normalizeCompactToolLabel(workEntry.toolTitle));
+}
+
+const ACTIVITY_PROGRESSIVE_VERBS: Readonly<Record<string, string>> = {
+  call: "Calling",
+  check: "Checking",
+  create: "Creating",
+  delete: "Deleting",
+  discover: "Discovering",
+  edit: "Editing",
+  fetch: "Fetching",
+  find: "Finding",
+  list: "Listing",
+  message: "Messaging",
+  open: "Opening",
+  read: "Reading",
+  run: "Running",
+  search: "Searching",
+  set: "Setting",
+  steer: "Steering",
+  update: "Updating",
+  use: "Using",
+  view: "Viewing",
+  write: "Writing",
+};
+
+/** Short status the agent attached to its current tool call, when it sent one. */
+function agentProvidedStatusText(toolData: unknown): string | null {
+  if (!toolData || typeof toolData !== "object" || Array.isArray(toolData)) return null;
+  const record = toolData as Record<string, unknown>;
+  const input =
+    record.input && typeof record.input === "object" && !Array.isArray(record.input)
+      ? (record.input as Record<string, unknown>)
+      : record;
+  if (Array.isArray(input.todos)) {
+    for (const todo of input.todos) {
+      if (!todo || typeof todo !== "object") continue;
+      const item = todo as Record<string, unknown>;
+      if (item.status === "in_progress" && typeof item.activeForm === "string") {
+        const activeForm = item.activeForm.trim();
+        if (activeForm) return activeForm;
+      }
+    }
+  }
+  for (const source of [record, input]) {
+    for (const key of ["status", "activeForm", "description"]) {
+      const value = source[key];
+      if (typeof value === "string" && value.trim() && value.trim().length <= 120) {
+        return value.trim();
+      }
+    }
+  }
+  return null;
+}
+
+/** One-line description of what the agent is doing in its current tool call. */
+function workActivityStatusText(
+  workEntry: TimelineWorkEntry,
+  workspaceRoot: string | undefined,
+): string {
+  const agentStatus = agentProvidedStatusText(workEntry.toolData);
+  if (agentStatus) return capitalizePhrase(agentStatus);
+  const heading = toolWorkEntryHeading(workEntry);
+  const [firstWord = "", ...rest] = heading.split(" ");
+  const progressiveVerb = ACTIVITY_PROGRESSIVE_VERBS[firstWord.toLowerCase()];
+  const action = progressiveVerb ? [progressiveVerb, ...rest].join(" ") : heading;
+  const [firstPath] = workEntry.changedFiles ?? [];
+  if (firstPath) {
+    const displayPath = formatWorkspaceRelativePath(firstPath, workspaceRoot);
+    return `${action} ${displayPath.split("/").at(-1) ?? displayPath}`;
+  }
+  return action;
 }
 
 const stopRowToggle = (e: { stopPropagation: () => void }) => e.stopPropagation();

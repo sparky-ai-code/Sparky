@@ -21,11 +21,11 @@ describe("ThreadStatusLabel", () => {
     expect(markup).not.toContain('class="hidden md:inline">Working</span>');
   });
 
-  it("renders completed status as a monochrome dot", () => {
+  it("renders done status as a monochrome dot", () => {
     const markup = renderToStaticMarkup(
       <ThreadStatusLabel
         status={{
-          label: "Completed",
+          label: "Done",
           colorClass: "text-foreground",
           dotClass: "bg-foreground",
           pulse: false,
@@ -35,7 +35,7 @@ describe("ThreadStatusLabel", () => {
 
     expect(markup).toContain("bg-foreground");
     expect(markup).not.toContain("animate-spin");
-    expect(markup).not.toContain('class="hidden md:inline">Completed</span>');
+    expect(markup).not.toContain('class="hidden md:inline">Done</span>');
   });
 });
 

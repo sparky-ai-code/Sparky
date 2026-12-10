@@ -15,7 +15,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
   ServerSettings,
-  type ServerSettingsPatch,
+  ServerSettingsPatch,
 } from "@sparky/contracts";
 import {
   type ClientSettingsPatch,
@@ -25,6 +25,7 @@ import {
 } from "@sparky/contracts/settings";
 import { safeErrorLogAttributes } from "@sparky/client-runtime/errors";
 import { ensureLocalApi } from "~/localApi";
+import { readStoredLanguage } from "~/language";
 import * as Struct from "effect/Struct";
 import { primaryServerSettingsAtom, serverEnvironment } from "~/state/server";
 import { usePrimaryEnvironment } from "~/state/environments";
@@ -34,7 +35,12 @@ const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
 
 const clientSettingsListeners = new Set<() => void>();
 const clientSettingsHydrationListeners = new Set<() => void>();
-let clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;
+// Seed the language from the localStorage mirror so translated UI renders in the
+// saved language before the async settings hydration completes.
+let clientSettingsSnapshot: ClientSettings = {
+  ...DEFAULT_CLIENT_SETTINGS,
+  language: readStoredLanguage() ?? DEFAULT_CLIENT_SETTINGS.language,
+};
 let clientSettingsHydrated = false;
 let clientSettingsHydrationPromise: Promise<void> | null = null;
 let clientSettingsHydrationGeneration = 0;
@@ -157,9 +163,13 @@ function persistClientSettings(settings: ClientSettings): void {
 
 // ── Key sets for routing patches ─────────────────────────────────────
 
-const SERVER_SETTINGS_KEYS = new Set<string>(Struct.keys(ServerSettings.fields));
+// Patch-only intent keys (for example mcpServerAdd) are server settings too, so they must be routed there.
+const SERVER_SETTINGS_KEYS = new Set<string>([
+  ...Struct.keys(ServerSettings.fields),
+  ...Struct.keys(ServerSettingsPatch.fields),
+]);
 
-function splitPatch(patch: Partial<UnifiedSettings>): {
+function splitPatch(patch: Partial<UnifiedSettings> | ServerSettingsPatch): {
   serverPatch: ServerSettingsPatch;
   clientPatch: ClientSettingsPatch;
 } {
@@ -261,7 +271,7 @@ function useUpdateSettingsTarget(environmentId: EnvironmentId | null) {
     "server settings update",
   );
   const updateSettings = useCallback(
-    (patch: Partial<UnifiedSettings>) => {
+    (patch: Partial<UnifiedSettings> | ServerSettingsPatch) => {
       const { serverPatch, clientPatch } = splitPatch(patch);
 
       if (Object.keys(serverPatch).length > 0) {

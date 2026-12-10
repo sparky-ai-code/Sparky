@@ -1,5 +1,6 @@
 import {
   ORCHESTRATION_WS_METHODS,
+  THREAD_MESSAGE_WINDOW_SIZE,
   type EnvironmentId as EnvironmentIdType,
   type OrchestrationThread,
   type OrchestrationThreadDetailSnapshot,
@@ -267,7 +268,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               }),
             ),
           );
-          const httpSnapshot = yield* snapshotLoader.load(prepared, threadId);
+          const httpSnapshot = yield* snapshotLoader.load(prepared, threadId, {
+            messageLimit: THREAD_MESSAGE_WINDOW_SIZE,
+          });
           if (Option.isSome(httpSnapshot)) {
             yield* applyItem({ kind: "snapshot", snapshot: httpSnapshot.value });
             current = yield* SubscriptionRef.get(state);
@@ -288,6 +291,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           threadId,
           ...(canResume ? { afterSequence: sequence } : {}),
           ...(supportsCompletionMarker ? { requestCompletionMarker: true as const } : {}),
+          // Only used if the server falls back to a full snapshot frame.
+          messageLimit: THREAD_MESSAGE_WINDOW_SIZE,
         };
       }),
       {

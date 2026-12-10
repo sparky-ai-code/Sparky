@@ -13,7 +13,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   error: string | null;
   onDismiss?: () => void;
   /** Present only when the latest turn failed and the thread can take a retry. */
-  onRetry?: () => void;
+  onRetry?: (() => void) | undefined;
   isRetrying?: boolean;
 }) {
   if (!error) return null;

@@ -265,7 +265,7 @@ interface MessagesTimelineProps {
   /** Turn whose failed error row should offer Retry; null hides the action. */
   retryableTurnId?: TurnId | null;
   isRetryingTurn?: boolean;
-  onRetryLastTurn?: () => void;
+  onRetryLastTurn?: (() => void) | undefined;
 }
 
 // ---------------------------------------------------------------------------

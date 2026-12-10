@@ -1,4 +1,4 @@
-import { RotateCcwIcon } from "lucide-react";
+import { RotateCcwIcon, XIcon } from "lucide-react";
 import {
   Outlet,
   createFileRoute,
@@ -7,16 +7,15 @@ import {
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { useClientSettings } from "../hooks/useSettings";
 import { translate } from "../language";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
+import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import { Button } from "../components/ui/button";
-import { SidebarInset } from "../components/ui/sidebar";
-import { isElectron } from "../env";
-import { cn } from "~/lib/utils";
-import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import { Dialog, DialogClose, DialogPopup, DialogTitle } from "../components/ui/dialog";
+import { isFlashDroppedSettingsPath } from "../flash";
 
 function RestoreDefaultsButton({ onRestored }: { onRestored: () => void }) {
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
@@ -43,7 +42,7 @@ function SettingsContentLayout() {
   const [restoreSignal, setRestoreSignal] = useState(0);
   const showRestoreDefaults = location.pathname === "/settings/general";
   const handleRestored = () => setRestoreSignal((value) => value + 1);
-  const navigateBackWithinApp = useCallback(() => {
+  const closeSettings = useCallback(() => {
     if (canGoBack) {
       window.history.back();
       return;
@@ -51,65 +50,40 @@ function SettingsContentLayout() {
     void navigate({ to: "/" });
   }, [canGoBack, navigate]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        navigateBackWithinApp();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [navigateBackWithinApp]);
-
+  // The dialog is open whenever a /settings route is mounted. Escape, the
+  // backdrop click and the close button all report `open: false` here.
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none bg-background text-foreground isolate">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
-        {!isElectron && (
-          <header
-            className={cn(
-              "border-b border-border px-3 py-2 transition-[padding-inline-start] duration-200 ease-linear motion-reduce:transition-none sm:px-5",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-            )}
-          >
-            <div className="flex min-h-7 items-center gap-2 sm:min-h-6">
-              <span className="text-sm font-medium text-foreground">{t("Settings")}</span>
-              {showRestoreDefaults ? (
-                <div className="ms-auto flex items-center gap-2">
-                  <RestoreDefaultsButton onRestored={handleRestored} />
-                </div>
-              ) : null}
-            </div>
-          </header>
-        )}
-
-        {isElectron && (
-          <div
-            className={cn(
-              "drag-region flex h-[52px] shrink-0 items-center border-b border-border px-5 transition-[padding-inline-start] duration-200 ease-linear motion-reduce:transition-none wco:h-[env(titlebar-area-height)] wco:pr-[calc(100vw-env(titlebar-area-width)-env(titlebar-area-x)+1em)]",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-            )}
-          >
-            <span className="text-xs font-medium tracking-wide text-muted-foreground/70">
-              {t("Settings")}
-            </span>
-            {showRestoreDefaults ? (
-              <div className="ms-auto flex items-center gap-2">
-                <RestoreDefaultsButton onRestored={handleRestored} />
-              </div>
-            ) : null}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) closeSettings();
+      }}
+    >
+      <DialogPopup
+        showCloseButton={false}
+        className="h-[min(44rem,calc(100dvh-3rem))] max-w-5xl overflow-hidden p-0"
+      >
+        <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-5">
+          <DialogTitle className="text-sm font-medium text-foreground">{t("Settings")}</DialogTitle>
+          <div className="ms-auto flex items-center gap-2">
+            {showRestoreDefaults ? <RestoreDefaultsButton onRestored={handleRestored} /> : null}
+            <DialogClose aria-label={t("Close")} render={<Button size="icon-xs" variant="ghost" />}>
+              <XIcon />
+            </DialogClose>
           </div>
-        )}
-
-        <div key={restoreSignal} className="min-h-0 flex flex-1 flex-col">
-          <Outlet />
         </div>
-      </div>
-    </SidebarInset>
+
+        <div className="flex min-h-0 flex-1">
+          <aside className="flex min-h-0 w-56 shrink-0 flex-col border-e border-border bg-card text-card-foreground">
+            <SettingsSidebarNav pathname={location.pathname} />
+          </aside>
+
+          <div key={restoreSignal} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+            <Outlet />
+          </div>
+        </div>
+      </DialogPopup>
+    </Dialog>
   );
 }
 
@@ -126,7 +100,7 @@ export const Route = createFileRoute("/settings")({
       throw redirect({ to: "/", replace: true });
     }
 
-    if (location.pathname === "/settings") {
+    if (location.pathname === "/settings" || isFlashDroppedSettingsPath(location.pathname)) {
       throw redirect({ to: "/settings/general", replace: true });
     }
   },

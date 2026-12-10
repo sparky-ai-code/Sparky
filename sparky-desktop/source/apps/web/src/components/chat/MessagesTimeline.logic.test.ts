@@ -886,6 +886,67 @@ describe("deriveMessagesTimelineRows", () => {
     expect(rows.map((row) => row.id)).toEqual(["stale-streaming-entry", "working-indicator-row"]);
   });
 
+  it("keeps the working row when a finished assistant paragraph precedes a pending tool call", () => {
+    const entries = [
+      {
+        id: "commentary-1",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:05Z",
+        message: {
+          id: "commentary-1-message" as never,
+          role: "assistant" as const,
+          text: "Checking the first file.",
+          turnId: "turn-1" as never,
+          createdAt: "2026-01-01T00:00:05Z",
+          updatedAt: "2026-01-01T00:00:06Z",
+          streaming: false,
+        },
+      },
+      {
+        id: "commentary-2",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:07Z",
+        message: {
+          id: "commentary-2-message" as never,
+          role: "assistant" as const,
+          text: "I've added the fix and am checking those tests now.",
+          turnId: "turn-1" as never,
+          createdAt: "2026-01-01T00:00:07Z",
+          updatedAt: "2026-01-01T00:00:08Z",
+          streaming: false,
+        },
+      },
+    ];
+    const latestTurn = {
+      turnId: "turn-1" as never,
+      state: "running" as const,
+      startedAt: "2026-01-01T00:00:00Z",
+      completedAt: null,
+    };
+    const base = {
+      timelineEntries: entries,
+      latestTurn,
+      isWorking: true,
+      activeTurnStartedAt: "2026-01-01T00:00:00Z",
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    };
+
+    const whileProviderRunning = deriveMessagesTimelineRows({
+      ...base,
+      runningTurnId: "turn-1" as never,
+    });
+    expect(whileProviderRunning.map((row) => row.id)).toContain("working-indicator-row");
+
+    // Once the provider no longer reports the turn as running, the finished
+    // tail is accepted as completion (existing fallback behavior).
+    const afterProviderSettled = deriveMessagesTimelineRows({
+      ...base,
+      runningTurnId: null,
+    });
+    expect(afterProviderSettled.map((row) => row.id)).not.toContain("working-indicator-row");
+  });
+
   it("does not fold the active in-progress turn", () => {
     const rows = deriveMessagesTimelineRows({
       timelineEntries: [
@@ -1116,10 +1177,11 @@ describe("deriveMessagesTimelineRows", () => {
       revertTurnCountByUserMessageId: new Map(),
     });
 
-    expect(rows.map((row) => row.id)).toEqual(["running-edit"]);
+    expect(rows.map((row) => row.id)).toEqual(["work-activity:running-edit"]);
+    expect(rows[0]).toMatchObject({ groupedEntries: [{ id: "running-edit" }] });
   });
 
-  it("models work log overflow expansion as inserted list rows", () => {
+  it("collapses a run of tool calls into one expandable activity row", () => {
     const timelineEntries = [
       {
         id: "work-entry-1",
@@ -1172,26 +1234,20 @@ describe("deriveMessagesTimelineRows", () => {
       expandedWorkGroupIds: new Set(["work-group:work-entry-1"]),
     });
 
-    expect(collapsedRows.map((row) => row.id)).toEqual(["work-3", "work-toggle:work-entry-1"]);
-    expect(collapsedRows.find((row) => row.kind === "work-toggle")).toMatchObject({
+    expect(collapsedRows.map((row) => row.id)).toEqual(["work-activity:work-entry-1"]);
+    expect(collapsedRows[0]).toMatchObject({
+      kind: "work-activity",
       groupId: "work-group:work-entry-1",
-      hiddenCount: 2,
+      groupedEntries: [{ id: "work-1" }, { id: "work-2" }, { id: "work-3" }],
+      activeEntry: null,
       expanded: false,
-      onlyToolEntries: true,
-      summary: "Used 2 tools",
+      summary: "Used 3 tools",
     });
-    expect(expandedRows.map((row) => row.id)).toEqual([
-      "work-1",
-      "work-2",
-      "work-3",
-      "work-toggle:work-entry-1",
-    ]);
-    expect(expandedRows.find((row) => row.kind === "work-toggle")).toMatchObject({
-      expanded: true,
-    });
+    expect(expandedRows.map((row) => row.id)).toEqual(["work-activity:work-entry-1"]);
+    expect(expandedRows[0]).toMatchObject({ expanded: true });
   });
 
-  it("keeps active tool calls together while collapsing older work", () => {
+  it("tracks the latest running tool call as the activity row status", () => {
     const timelineEntries = [
       {
         id: "work-old",
@@ -1260,19 +1316,10 @@ describe("deriveMessagesTimelineRows", () => {
       revertTurnCountByUserMessageId: new Map(),
     });
 
-    expect(rows.map((row) => row.id)).toEqual([
-      "recent",
-      "work-live:work-old",
-      "work-toggle:work-old",
-      "working-indicator-row",
-    ]);
-    expect(rows.find((row) => row.kind === "work-live")).toMatchObject({
-      entry: { id: "active-2" },
-      groupedEntries: [{ id: "active" }, { id: "active-2" }],
-    });
-    expect(rows.find((row) => row.kind === "work-toggle")).toMatchObject({
-      hiddenCount: 1,
-      summary: "Used 1 tool",
+    expect(rows.map((row) => row.id)).toEqual(["work-activity:work-old", "working-indicator-row"]);
+    expect(rows[0]).toMatchObject({
+      activeEntry: { id: "active-2" },
+      groupedEntries: [{ id: "old" }, { id: "recent" }, { id: "active" }, { id: "active-2" }],
     });
   });
 });

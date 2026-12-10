@@ -26,6 +26,27 @@ export const ProjectSearchEntriesResult = Schema.Struct({
 });
 export type ProjectSearchEntriesResult = typeof ProjectSearchEntriesResult.Type;
 
+export const ProjectSkillSource = Schema.Literals(["personal", "project", "plugin"]);
+export type ProjectSkillSource = typeof ProjectSkillSource.Type;
+
+/** A Claude Code skill the user can invoke with a leading slash. */
+export const ProjectSkill = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  description: Schema.optional(TrimmedNonEmptyString),
+  source: ProjectSkillSource,
+});
+export type ProjectSkill = typeof ProjectSkill.Type;
+
+export const ProjectListSkillsInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+});
+export type ProjectListSkillsInput = typeof ProjectListSkillsInput.Type;
+
+export const ProjectListSkillsResult = Schema.Struct({
+  skills: Schema.Array(ProjectSkill),
+});
+export type ProjectListSkillsResult = typeof ProjectListSkillsResult.Type;
+
 export const ProjectListEntriesInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
 });

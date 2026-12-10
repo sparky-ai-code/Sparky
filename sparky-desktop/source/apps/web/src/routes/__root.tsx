@@ -14,6 +14,7 @@ import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "../branding";
 import { resolveServerBackedAppDisplayName } from "../branding.logic";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
+import { CustomUiHost } from "../customUi/CustomUiHost";
 import { OnboardingGate } from "../components/OnboardingGate";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { Button } from "../components/ui/button";
@@ -33,6 +34,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { syncBrowserChromeTheme } from "../hooks/useTheme";
 import { configureClientTracing } from "../observability/clientTracing";
+import { isFlash } from "../flash";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { HostedAccountGate } from "../account/HostedAccountGate";
 import { hasNeonAuthConfig } from "../account/neonAuth";
@@ -99,6 +101,7 @@ function RootRouteView() {
     return (
       <>
         <DocumentTitleSync />
+        <CustomUiHost />
         <Outlet />
       </>
     );
@@ -116,6 +119,7 @@ function RootRouteView() {
     <ToastProvider>
       <AnchoredToastProvider>
         <DocumentTitleSync />
+        <CustomUiHost />
         {primaryEnvironmentAuthenticated ? <AuthenticatedTracingBootstrap /> : null}
         <SshPasswordPromptDialog />
         <HostedStaticEnvironmentBootstrap />
@@ -251,6 +255,8 @@ function errorDetails(error: unknown): string {
 
 function AuthenticatedTracingBootstrap() {
   useEffect(() => {
+    // Sparky Flash ships without client tracing.
+    if (isFlash) return;
     void configureClientTracing();
   }, []);
 

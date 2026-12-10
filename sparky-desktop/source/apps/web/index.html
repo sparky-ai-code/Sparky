@@ -18,7 +18,8 @@
         // LANGUAGE_STORAGE_KEY and APP_LANGUAGES in src/language.ts.
         try {
           const storedLanguage = window.localStorage.getItem("sparky-language");
-          const language = storedLanguage === "ar" || storedLanguage === "es" ? storedLanguage : "en";
+          const language =
+            storedLanguage === "ar" || storedLanguage === "es" ? storedLanguage : "en";
           document.documentElement.lang = language;
           document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
         } catch {

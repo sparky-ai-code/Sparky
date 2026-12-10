@@ -15,7 +15,9 @@ import type {
   OrchestrationShellSnapshot,
   OrchestrationThread,
   OrchestrationThreadDetailSnapshot,
+  OrchestrationThreadMessagePage,
   OrchestrationThreadShell,
+  MessageId,
   ProjectId,
   ThreadId,
 } from "@sparky/contracts";
@@ -157,6 +159,7 @@ export interface ProjectionSnapshotQueryShape {
    */
   readonly getThreadDetailById: (
     threadId: ThreadId,
+    options?: ThreadDetailReadOptions,
   ) => Effect.Effect<Option.Option<OrchestrationThread>, ProjectionRepositoryError>;
 
   /**
@@ -167,7 +170,26 @@ export interface ProjectionSnapshotQueryShape {
    */
   readonly getThreadDetailSnapshot: (
     threadId: ThreadId,
+    options?: ThreadDetailReadOptions,
   ) => Effect.Effect<Option.Option<OrchestrationThreadDetailSnapshot>, ProjectionRepositoryError>;
+
+  /**
+   * Read one page of a thread's messages, newest-first from `beforeMessageId`
+   * (exclusive) or from the newest message when omitted. Returns none when the
+   * thread does not exist.
+   */
+  readonly getThreadMessagePage: (
+    threadId: ThreadId,
+    input: { readonly beforeMessageId?: MessageId | undefined; readonly limit: number },
+  ) => Effect.Effect<Option.Option<OrchestrationThreadMessagePage>, ProjectionRepositoryError>;
+}
+
+export interface ThreadDetailReadOptions {
+  /**
+   * When set, threads longer than the window threshold return only their most
+   * recent `messageLimit` messages. Shorter threads are returned in full.
+   */
+  readonly messageLimit?: number | undefined;
 }
 
 /**

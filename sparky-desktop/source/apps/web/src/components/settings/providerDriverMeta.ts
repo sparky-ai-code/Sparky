@@ -1,7 +1,4 @@
-import {
-  ClaudeSettings,
-  ProviderDriverKind,
-} from "@sparky/contracts";
+import { ClaudeSettings, ProviderDriverKind } from "@sparky/contracts";
 import * as Schema from "effect/Schema";
 import { ClaudeAI, SparkyIcon, type Icon } from "../Icons";
 type ProviderSettingsSchema = {

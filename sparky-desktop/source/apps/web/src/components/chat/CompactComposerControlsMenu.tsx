@@ -12,10 +12,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import "./composerPlanModeChip.css";
-import {
-  getRuntimeModeGroupLabel,
-  getRuntimeModePresentation,
-} from "./runtimeModePresentation";
+import { getRuntimeModeGroupLabel, getRuntimeModePresentation } from "./runtimeModePresentation";
 
 export const CompactComposerControlsMenu = memo(function CompactComposerControlsMenu(props: {
   activePlan: boolean;
@@ -91,9 +88,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
               if (
                 nextMode === "full-access" &&
                 props.runtimeMode !== "full-access" &&
-                !window.confirm(
-                  getRuntimeModePresentation(nextMode, props.provider).confirmation,
-                )
+                !window.confirm(getRuntimeModePresentation(nextMode, props.provider).confirmation)
               ) {
                 return;
               }

@@ -1,5 +1,5 @@
 import type { ProviderDriverKind, RuntimeMode } from "@sparky/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { getRuntimeModeGroupLabel, getRuntimeModePresentation } from "./runtimeModePresentation";
 
 const sparky = "sparky" as ProviderDriverKind;

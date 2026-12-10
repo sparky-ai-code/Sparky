@@ -231,6 +231,7 @@ import {
   stepThreadFindIndex,
 } from "./chat/threadFind.logic";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
+import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
@@ -1451,8 +1452,37 @@ function ChatViewContent(props: ChatViewProps) {
   // Promotion is data-driven: the draft route keeps rendering while the
   // server thread (same pre-allocated ref) starts, so live state must not
   // depend on which route is mounted.
+  // Commander-internal turns (inbox messages, silent retries) are hidden from the
+  // chat. Their messages and their tool activity are removed here, so every
+  // chat view reads the visible thread only.
+  // Long threads load only their newest messages; older pages are fetched as
+  // the user scrolls up and are merged in front of the live window here.
+  const olderThreadMessages = useOlderThreadMessages({
+    thread:
+      serverThread === null
+        ? null
+        : { environmentId: serverThread.environmentId, threadId: serverThread.id },
+    windowMessages: serverThread?.messages ?? null,
+  });
+  const visibleServerThread = useMemo(() => {
+    if (serverThread === null) return null;
+    const messages = prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages);
+    const hiddenTurnIds = new Set<string>();
+    for (const message of messages) {
+      if (message.hidden === true && message.turnId !== null) {
+        hiddenTurnIds.add(message.turnId);
+      }
+    }
+    return {
+      ...serverThread,
+      messages: messages.filter((message) => message.hidden !== true),
+      activities: serverThread.activities.filter(
+        (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),
+      ),
+    };
+  }, [olderThreadMessages.olderMessages, serverThread]);
   const isServerThread = serverThread !== null;
-  const activeThread = isServerThread ? serverThread : localDraftThread;
+  const activeThread = isServerThread ? visibleServerThread : localDraftThread;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
   const threadError = isServerThread
     ? (localServerError ?? serverThread?.session?.lastError ?? null)
@@ -2041,7 +2071,7 @@ function ChatViewContent(props: ChatViewProps) {
     isPreparingWorktree,
     isSendBusy,
   } = useLocalDispatchState({
-    activeThread,
+    activeThread: activeThread ?? undefined,
     activeLatestTurn,
     phase,
     activePendingApproval: activePendingApproval?.requestId ?? null,
@@ -2335,10 +2365,11 @@ function ChatViewContent(props: ChatViewProps) {
       : null;
   const timelineCompletionEvidenceTurnId =
     activeProviderTurnId ?? (!latestTurnSettled ? (activeLatestTurn?.turnId ?? null) : null);
-  const timelineHasCompletedAssistantTail = hasCompletedAssistantTail(
-    timelineEntries,
-    timelineCompletionEvidenceTurnId,
-  );
+  // A finished assistant paragraph mid-turn (before a tool call) must not clear
+  // the working state while the provider still reports the turn as active.
+  const timelineHasCompletedAssistantTail =
+    activeProviderTurnId === null &&
+    hasCompletedAssistantTail(timelineEntries, timelineCompletionEvidenceTurnId);
   const timelineIsWorking = isWorking && !timelineHasCompletedAssistantTail;
   const timelineActiveTurnInProgress =
     timelineIsWorking || (!latestTurnSettled && !timelineHasCompletedAssistantTail);
@@ -3527,8 +3558,10 @@ function ChatViewContent(props: ChatViewProps) {
     () =>
       subscribePreviewAction((action) => {
         if (action === "toggle-panel") togglePreviewPanel();
+        // Opens the browser without closing it when it is already showing.
+        if (action === "open-panel" && !previewPanelOpen) togglePreviewPanel();
       }),
-    [togglePreviewPanel],
+    [previewPanelOpen, togglePreviewPanel],
   );
   const persistThreadSettingsForNextTurn = useCallback(
     async (input: {
@@ -5728,6 +5761,7 @@ function ChatViewContent(props: ChatViewProps) {
                 anchorMessageId={timelineAnchorMessageId}
                 onAnchorReady={onTimelineAnchorReady}
                 onAnchorSizeChanged={onTimelineAnchorSizeChanged}
+                onStartReached={olderThreadMessages.loadOlderMessages}
                 contentInsetEndAdjustment={composerOverlayHeight}
                 onIsAtEndChange={onIsAtEndChange}
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}

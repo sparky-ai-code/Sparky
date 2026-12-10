@@ -51,6 +51,8 @@ import {
   ClientOrchestrationCommand,
   ORCHESTRATION_WS_METHODS,
   OrchestrationDispatchCommandError,
+  OrchestrationEnqueueAgentMessageInput,
+  OrchestrationEnqueueAgentMessageResult,
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetFullThreadDiffInput,
   OrchestrationGetSnapshotError,
@@ -70,6 +72,8 @@ import {
   ProjectListEntriesError,
   ProjectListEntriesInput,
   ProjectListEntriesResult,
+  ProjectListSkillsInput,
+  ProjectListSkillsResult,
   ProjectReadFileError,
   ProjectReadFileInput,
   ProjectReadFileResult,
@@ -134,6 +138,20 @@ import {
   ServerUpsertKeybindingResult,
 } from "./server.ts";
 import {
+  CommanderActivityListInput,
+  CommanderActivityListResult,
+  CommanderDeleteInput,
+  CommanderDeleteResult,
+  CommanderError,
+  CommanderListResult,
+  CommanderMemoryReadResult,
+  CommanderMemoryWriteInput,
+  CommanderPromoteInput,
+  CommanderRecord,
+  CommanderSetIconInput,
+  CommanderThreadInput,
+} from "./commander.ts";
+import {
   Memory,
   MemoryAddInput,
   MemoryDeleteInput,
@@ -142,6 +160,32 @@ import {
   MemoryListResult,
   MemoryUpdateInput,
 } from "./memory.ts";
+import {
+  SpreadsheetCreateInput,
+  SpreadsheetError,
+  SpreadsheetListResult,
+  SpreadsheetReadInput,
+  SpreadsheetSnapshot,
+  SpreadsheetUpdateInput,
+} from "./spreadsheet.ts";
+import {
+  Whiteboard,
+  WhiteboardCreateInput,
+  WhiteboardDeleteInput,
+  WhiteboardDeleteResult,
+  WhiteboardError,
+  WhiteboardListResult,
+  WhiteboardReadInput,
+  WhiteboardUpdateInput,
+} from "./whiteboard.ts";
+import {
+  Doc,
+  DocsCreateInput,
+  DocsError,
+  DocsListResult,
+  DocsReadInput,
+  DocsUpdateInput,
+} from "./docs.ts";
 import {
   McpServerConnectionStatus,
   ServerSettings,
@@ -169,6 +213,7 @@ export const WS_METHODS = {
   projectsReadFile: "projects.readFile",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsListSkills: "projects.listSkills",
 
   // Shell methods
   shellOpenInEditor: "shell.openInEditor",
@@ -236,6 +281,30 @@ export const WS_METHODS = {
   memoryAdd: "memory.add",
   memoryUpdate: "memory.update",
   memoryDelete: "memory.delete",
+  spreadsheetList: "spreadsheet.list",
+  spreadsheetCreate: "spreadsheet.create",
+  spreadsheetRead: "spreadsheet.read",
+  spreadsheetUpdate: "spreadsheet.update",
+
+  // Local whiteboard methods
+  whiteboardList: "whiteboard.list",
+  whiteboardCreate: "whiteboard.create",
+  whiteboardRead: "whiteboard.read",
+  whiteboardUpdate: "whiteboard.update",
+  whiteboardDelete: "whiteboard.delete",
+  // Local docs methods
+  docsList: "docs.list",
+  docsCreate: "docs.create",
+  docsRead: "docs.read",
+  docsUpdate: "docs.update",
+  commanderList: "commander.list",
+  commanderPromote: "commander.promote",
+  commanderSetIcon: "commander.setIcon",
+  commanderUncommand: "commander.uncommand",
+  commanderDelete: "commander.delete",
+  commanderMemoryRead: "commander.memory.read",
+  commanderMemoryWrite: "commander.memory.write",
+  commanderActivityList: "commander.activity.list",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -352,6 +421,30 @@ export const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess,
   error: EnvironmentAuthorizationError,
 });
 
+export const WsSpreadsheetListRpc = Rpc.make(WS_METHODS.spreadsheetList, {
+  payload: Schema.Struct({}),
+  success: SpreadsheetListResult,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
+});
+
+export const WsSpreadsheetCreateRpc = Rpc.make(WS_METHODS.spreadsheetCreate, {
+  payload: SpreadsheetCreateInput,
+  success: SpreadsheetSnapshot,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
+});
+
+export const WsSpreadsheetReadRpc = Rpc.make(WS_METHODS.spreadsheetRead, {
+  payload: SpreadsheetReadInput,
+  success: SpreadsheetSnapshot,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
+});
+
+export const WsSpreadsheetUpdateRpc = Rpc.make(WS_METHODS.spreadsheetUpdate, {
+  payload: SpreadsheetUpdateInput,
+  success: SpreadsheetSnapshot,
+  error: Schema.Union([SpreadsheetError, EnvironmentAuthorizationError]),
+});
+
 export const WsMemoryListRpc = Rpc.make(WS_METHODS.memoryList, {
   payload: MemoryListInput,
   success: MemoryListResult,
@@ -374,6 +467,110 @@ export const WsMemoryDeleteRpc = Rpc.make(WS_METHODS.memoryDelete, {
   payload: MemoryDeleteInput,
   success: Schema.Struct({ deleted: Schema.Boolean }),
   error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardListRpc = Rpc.make(WS_METHODS.whiteboardList, {
+  payload: Schema.Struct({}),
+  success: WhiteboardListResult,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardCreateRpc = Rpc.make(WS_METHODS.whiteboardCreate, {
+  payload: WhiteboardCreateInput,
+  success: Whiteboard,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardReadRpc = Rpc.make(WS_METHODS.whiteboardRead, {
+  payload: WhiteboardReadInput,
+  success: Whiteboard,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardUpdateRpc = Rpc.make(WS_METHODS.whiteboardUpdate, {
+  payload: WhiteboardUpdateInput,
+  success: Whiteboard,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsWhiteboardDeleteRpc = Rpc.make(WS_METHODS.whiteboardDelete, {
+  payload: WhiteboardDeleteInput,
+  success: WhiteboardDeleteResult,
+  error: Schema.Union([WhiteboardError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsListRpc = Rpc.make(WS_METHODS.docsList, {
+  payload: Schema.Struct({}),
+  success: DocsListResult,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsCreateRpc = Rpc.make(WS_METHODS.docsCreate, {
+  payload: DocsCreateInput,
+  success: Doc,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsReadRpc = Rpc.make(WS_METHODS.docsRead, {
+  payload: DocsReadInput,
+  success: Doc,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
+});
+
+export const WsDocsUpdateRpc = Rpc.make(WS_METHODS.docsUpdate, {
+  payload: DocsUpdateInput,
+  success: Doc,
+  error: Schema.Union([DocsError, EnvironmentAuthorizationError]),
+});
+
+const CommanderRpcError = Schema.Union([CommanderError, EnvironmentAuthorizationError]);
+
+export const WsCommanderListRpc = Rpc.make(WS_METHODS.commanderList, {
+  payload: Schema.Struct({}),
+  success: CommanderListResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderPromoteRpc = Rpc.make(WS_METHODS.commanderPromote, {
+  payload: CommanderPromoteInput,
+  success: CommanderRecord,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderSetIconRpc = Rpc.make(WS_METHODS.commanderSetIcon, {
+  payload: CommanderSetIconInput,
+  success: CommanderRecord,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderUncommandRpc = Rpc.make(WS_METHODS.commanderUncommand, {
+  payload: CommanderThreadInput,
+  success: CommanderRecord,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderDeleteRpc = Rpc.make(WS_METHODS.commanderDelete, {
+  payload: CommanderDeleteInput,
+  success: CommanderDeleteResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderMemoryReadRpc = Rpc.make(WS_METHODS.commanderMemoryRead, {
+  payload: CommanderThreadInput,
+  success: CommanderMemoryReadResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderMemoryWriteRpc = Rpc.make(WS_METHODS.commanderMemoryWrite, {
+  payload: CommanderMemoryWriteInput,
+  success: CommanderMemoryReadResult,
+  error: CommanderRpcError,
+});
+
+export const WsCommanderActivityListRpc = Rpc.make(WS_METHODS.commanderActivityList, {
+  payload: CommanderActivityListInput,
+  success: CommanderActivityListResult,
+  error: CommanderRpcError,
 });
 
 export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -423,6 +620,12 @@ export const WsProjectsListEntriesRpc = Rpc.make(WS_METHODS.projectsListEntries,
   payload: ProjectListEntriesInput,
   success: ProjectListEntriesResult,
   error: Schema.Union([ProjectListEntriesError, EnvironmentAuthorizationError]),
+});
+
+export const WsProjectsListSkillsRpc = Rpc.make(WS_METHODS.projectsListSkills, {
+  payload: ProjectListSkillsInput,
+  success: ProjectListSkillsResult,
+  error: EnvironmentAuthorizationError,
 });
 
 export const WsProjectsReadFileRpc = Rpc.make(WS_METHODS.projectsReadFile, {
@@ -664,6 +867,15 @@ export const WsOrchestrationDispatchCommandRpc = Rpc.make(
   },
 );
 
+export const WsOrchestrationEnqueueAgentMessageRpc = Rpc.make(
+  ORCHESTRATION_WS_METHODS.enqueueAgentMessage,
+  {
+    payload: OrchestrationEnqueueAgentMessageInput,
+    success: OrchestrationEnqueueAgentMessageResult,
+    error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+  },
+);
+
 export const WsOrchestrationGetTurnDiffRpc = Rpc.make(ORCHESTRATION_WS_METHODS.getTurnDiff, {
   payload: OrchestrationGetTurnDiffInput,
   success: OrchestrationRpcSchemas.getTurnDiff.output,
@@ -765,6 +977,27 @@ export const WsRpcGroup = RpcGroup.make(
   WsMemoryAddRpc,
   WsMemoryUpdateRpc,
   WsMemoryDeleteRpc,
+  WsSpreadsheetListRpc,
+  WsSpreadsheetCreateRpc,
+  WsSpreadsheetReadRpc,
+  WsSpreadsheetUpdateRpc,
+  WsWhiteboardListRpc,
+  WsWhiteboardCreateRpc,
+  WsWhiteboardReadRpc,
+  WsWhiteboardUpdateRpc,
+  WsWhiteboardDeleteRpc,
+  WsDocsListRpc,
+  WsDocsCreateRpc,
+  WsDocsReadRpc,
+  WsDocsUpdateRpc,
+  WsCommanderListRpc,
+  WsCommanderPromoteRpc,
+  WsCommanderSetIconRpc,
+  WsCommanderUncommandRpc,
+  WsCommanderDeleteRpc,
+  WsCommanderMemoryReadRpc,
+  WsCommanderMemoryWriteRpc,
+  WsCommanderActivityListRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,
@@ -773,6 +1006,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsListEntriesRpc,
   WsProjectsReadFileRpc,
   WsProjectsSearchEntriesRpc,
+  WsProjectsListSkillsRpc,
   WsProjectsWriteFileRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
@@ -816,6 +1050,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsOrchestrationDispatchCommandRpc,
+  WsOrchestrationEnqueueAgentMessageRpc,
   WsOrchestrationGetTurnDiffRpc,
   WsOrchestrationGetFullThreadDiffRpc,
   WsOrchestrationReplayEventsRpc,

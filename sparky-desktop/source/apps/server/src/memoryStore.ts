@@ -140,7 +140,28 @@ const make = Effect.gen(function* () {
   return { list, add, update, remove };
 });
 
-export const layer = Layer.effect(MemoryStoreService, make);
+const flashUnavailable = (operation: string) =>
+  Effect.fail(new MemoryError({ operation, message: "Memory is not available in Sparky Flash." }));
+
+/**
+ * Sparky Flash drops memory: listing returns nothing and writes are refused,
+ * so the memory file is never read or created.
+ */
+export const flashStore = MemoryStoreService.of({
+  list: () => Effect.succeed({ memories: [] }),
+  add: () => flashUnavailable("add"),
+  update: () => flashUnavailable("update"),
+  remove: () => flashUnavailable("delete"),
+});
+
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { flash } = yield* ServerConfig.ServerConfig;
+    return flash
+      ? Layer.succeed(MemoryStoreService, flashStore)
+      : Layer.effect(MemoryStoreService, make);
+  }),
+);
 
 export function resolveGlobalMemoryFile(
   environment: NodeJS.ProcessEnv,

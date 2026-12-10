@@ -7,7 +7,10 @@ import { FileTree, useFileTree } from "@pierre/trees/react";
 import { serializeComposerFileLink } from "@sparky/shared/composerTrigger";
 import { FileText, LoaderCircle, Plus, Presentation, RefreshCw, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isAtomCommandInterrupted, squashAtomCommandFailure } from "@sparky/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@sparky/client-runtime/state/runtime";
 
 import { toastManager } from "~/components/ui/toast";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
@@ -283,7 +286,10 @@ export default function FileBrowserPanel({
             <MenuItem disabled={creatingArtifact} onClick={() => void createArtifact("document")}>
               <FileText /> New document
             </MenuItem>
-            <MenuItem disabled={creatingArtifact} onClick={() => void createArtifact("presentation")}>
+            <MenuItem
+              disabled={creatingArtifact}
+              onClick={() => void createArtifact("presentation")}
+            >
               <Presentation /> New presentation
             </MenuItem>
           </MenuPopup>

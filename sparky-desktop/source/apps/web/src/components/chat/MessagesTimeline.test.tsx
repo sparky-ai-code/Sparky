@@ -16,7 +16,9 @@ import {
   resolveTimelineMinimapHitStripWidth,
   resolveTimelineMinimapIndexFromPointer,
   resolveTimelineMinimapInteractiveWidth,
+  resolveTimelineMinimapTickOffsetPx,
   resolveTimelineMinimapTopPercent,
+  resolveTimelineMinimapTrackHeightPx,
 } from "./MessagesTimeline.logic";
 
 vi.mock("@legendapp/list/react", async () => {
@@ -273,7 +275,6 @@ describe("MessagesTimeline", () => {
       { name: "find", iconClass: "lucide-folder-search" },
       { name: "write", iconClass: "lucide-file-plus-corner" },
       { name: "edit", iconClass: "lucide-file-pen-line" },
-      { name: "review_pull_request", iconClass: "lucide-git-pull-request" },
     ] as const;
 
     const iconNames = tools.map(({ name }) => resolveWorkEntryToolIconName(name));
@@ -285,9 +286,8 @@ describe("MessagesTimeline", () => {
       "folder-search",
       "file-plus-2",
       "file-pen-line",
-      "git-pull-request",
     ]);
-    expect(new Set(iconNames).size).toBe(7);
+    expect(new Set(iconNames).size).toBe(6);
 
     for (const { name, iconClass } of tools) {
       const markup = renderToStaticMarkup(
@@ -319,11 +319,11 @@ describe("MessagesTimeline", () => {
     const tools = [
       ["sparky_threads_list", "List threads", "messages-square"],
       ["sparky_project_branches", "List project branches", "folder-git"],
-      ["sparky_thread_models", "List thread models", "brain"],
+      ["sparky_thread_models", "List thread models", "sliders-horizontal"],
       ["sparky_thread_read", "Read thread", "eye"],
       ["sparky_thread_create", "Create thread", "file-plus-corner"],
       ["sparky_thread_message", "Message thread", "message-circle"],
-      ["sparky_thread_steer", "Steer thread", "zap"],
+      ["sparky_thread_steer", "Steer thread", "corner-down-right"],
     ] as const;
 
     for (const [name, label, icon] of tools) {
@@ -438,7 +438,7 @@ describe("MessagesTimeline", () => {
       />,
     );
 
-    expect(markup).toContain("lucide-plug-zap");
+    expect(markup).toContain("lucide-send");
     expect(markup.toLowerCase()).toContain("run mcp tool");
     expect(markup).not.toContain("sparky_mcp_call_tool");
     expect(markup).not.toContain("lucide-hammer");
@@ -466,13 +466,21 @@ describe("MessagesTimeline", () => {
       "file-plus-2",
       "search",
       "folder-search",
-      "bot",
+      "split",
       "list-checks",
       "globe",
       "search-web",
       "file-pen-line",
     ]);
     expect(resolveWorkEntryToolIconName("SomeUnknownTool")).toBeUndefined();
+  });
+
+  it("maps thread archive and memory tools to restrained icons", () => {
+    expect(resolveWorkEntryToolIconName("sparky_thread_archive")).toBe("archive");
+    expect(resolveWorkEntryToolIconName("memory_add")).toBe("bookmark-plus");
+    expect(resolveWorkEntryToolIconName("memory_update")).toBe("bookmark");
+    expect(resolveWorkEntryToolIconName("memory_search")).toBe("search");
+    expect(resolveWorkEntryToolIconName("memory_delete")).toBe("trash-2");
   });
 
   it("renders live file-change stats while the tool is running", () => {
@@ -612,6 +620,10 @@ describe("MessagesTimeline", () => {
     expect(resolveTimelineIsAtEnd(undefined)).toBeUndefined();
 
     expect(resolveTimelineMinimapHeightStyle(5)).toBe("min(32px, calc(100vh - 18rem))");
+    // Long threads keep 8px per tick in the track; the visible rail is capped and scrolls.
+    expect(resolveTimelineMinimapTrackHeightPx(200)).toBe(1592);
+    expect(resolveTimelineMinimapHeightStyle(200)).toBe("min(1592px, calc(100vh - 18rem))");
+    expect(resolveTimelineMinimapTickOffsetPx(2)).toBe(16);
     expect(resolveTimelineMinimapTopPercent(2, 5)).toBe(50);
     expect(
       resolveTimelineMinimapIndexFromPointer({
@@ -1108,5 +1120,22 @@ describe("MessagesTimeline", () => {
 
     expect(markup).toContain("lucide-x");
     expect(markup).toContain('aria-label="Tool call failed"');
+  });
+});
+
+describe("Sparky MCP and UI tool icons", () => {
+  it("gives every MCP and UI customization tool its own icon", () => {
+    const tools = [
+      "sparky_mcp_setup_server",
+      "sparky_mcp_remove_server",
+      "sparky_mcp_list_tools",
+      "sparky_mcp_call_tool",
+      "sparky_ui_get",
+      "sparky_ui_update",
+      "sparky_ui_restore",
+    ];
+    const icons = tools.map((name) => resolveWorkEntryToolIconName(name));
+    for (const icon of icons) expect(icon).toBeDefined();
+    expect(new Set(icons).size).toBe(tools.length);
   });
 });

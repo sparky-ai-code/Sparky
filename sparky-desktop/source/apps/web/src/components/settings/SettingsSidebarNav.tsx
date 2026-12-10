@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   BoxesIcon,
   SlidersHorizontalIcon,
+  PaintbrushIcon,
   PaletteIcon,
   BrainIcon,
   GaugeIcon,
@@ -17,6 +18,7 @@ import {
 import { useCanGoBack, useNavigate } from "@tanstack/react-router";
 
 import { isElectron } from "../../env";
+import { isFlashDroppedSettingsPath } from "../../flash";
 import { useClientSettings } from "../../hooks/useSettings";
 import { translate } from "../../language";
 import { McpIcon } from "./McpIcon";
@@ -38,6 +40,7 @@ export type SettingsSectionPath =
   | "/settings/computer-use"
   | "/settings/personalize"
   | "/settings/appearance"
+  | "/settings/customization"
   | "/settings/keybindings"
   | "/settings/language"
   | "/settings/models"
@@ -72,6 +75,12 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
     to: "/settings/appearance",
     icon: PaletteIcon,
   },
+  {
+    label: "Customization",
+    section: "Your workspace",
+    to: "/settings/customization",
+    icon: PaintbrushIcon,
+  },
   { label: "Models", section: "AI & tools", to: "/settings/models", icon: BoxesIcon },
   { label: "Plugins", section: "AI & tools", to: "/settings/plugins", icon: PlugZapIcon },
   { label: "MCP", section: "AI & tools", to: "/settings/mcp", icon: McpIcon },
@@ -99,6 +108,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const filteredItems = SETTINGS_NAV_ITEMS.filter(
     (item) =>
       (isElectron || item.to !== "/settings/computer-use") &&
+      !isFlashDroppedSettingsPath(item.to) &&
       matchesSettingsNavSearch(item.label, search, language),
   );
   const handleSectionClick = useCallback(

@@ -39,12 +39,13 @@ import {
   clampCollapsedComposerCursor,
   type ComposerTrigger,
   collapseExpandedComposerCursor,
-  detectComposerTrigger,
+  detectComposerTrigger as detectComposerTriggerBase,
   expandCollapsedComposerCursor,
   replaceTextRange,
   shouldOpenComposerMenu,
   shouldSubmitComposerOnEnter,
 } from "../../composer-logic";
+import { isFlash } from "../../flash";
 import { deriveComposerSendState, readFileAsDataUrl } from "../ChatView.logic";
 import {
   dataTransferHasComposerMention,
@@ -65,6 +66,8 @@ import {
   removeInlineTerminalContextPlaceholder,
 } from "../../lib/terminalContext";
 import { useComposerPathSearch } from "../../lib/composerPathSearchState";
+import { useComposerClaudeSkills } from "../../state/queries";
+import { buildClaudeSkillComposerItems } from "./composerClaudeSkillItems";
 import { type ElementContextDraft } from "../../lib/elementContext";
 import { ComposerPendingElementContexts } from "./ComposerPendingElementContexts";
 import { ComposerPendingReviewComments } from "./ComposerPendingReviewComments";
@@ -142,6 +145,13 @@ import { formatProviderSkillDisplayName } from "../../providerSkillPresentation"
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
+
+// Flash has no skills menu, so a "$" token never opens the composer menu there.
+function detectComposerTrigger(text: string, cursor: number): ComposerTrigger | null {
+  const trigger = detectComposerTriggerBase(text, cursor);
+  if (isFlash && trigger?.kind === "skill") return null;
+  return trigger;
+}
 
 const IMAGE_SIZE_LIMIT_LABEL = `${Math.round(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES / (1024 * 1024))}MB`;
 
@@ -911,6 +921,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     cwd: isPathTrigger && showWorkspaceFiles ? gitCwd : null,
     query: isPathTrigger && showWorkspaceFiles ? pathTriggerQuery : null,
   });
+  // Claude Code skills are only fetched while the `/` menu is open.
+  const claudeSkills = useComposerClaudeSkills({
+    environmentId,
+    cwd: gitCwd,
+    enabled: composerTriggerKind === "slash-command",
+  });
 
   const composerMenuItems = useMemo<ComposerCommandItem[]>(() => {
     if (!activeComposerTrigger) return [];
@@ -948,7 +964,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           description: "Switch this thread back to normal build mode",
         },
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
-      const providerSlashCommandItems = (selectedProviderStatus?.slashCommands ?? []).map(
+      // Sparky's own commands win name clashes, so a provider command with the same name is hidden.
+      const providerSlashCommandItems = (selectedProviderStatus?.slashCommands ?? [])
+        .filter(
+          (command) => !builtInSlashCommandItems.some((item) => item.command === command.name),
+        )
+        .map(
         (command) => ({
           id: `provider-slash-command:${selectedProvider}:${command.name}`,
           type: "provider-slash-command" as const,
@@ -958,8 +979,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           description: command.description ?? command.input?.hint ?? "Run provider command",
         }),
       );
+      // Built-in and provider commands win name clashes, so their skill entries are dropped.
+      const claudeSkillItems = buildClaudeSkillComposerItems({
+        skills: claudeSkills,
+        reservedCommandNames: [
+          ...builtInSlashCommandItems.map((item) => item.command),
+          ...providerSlashCommandItems.map((item) => item.command.name),
+        ],
+      });
       const query = activeComposerTrigger.query.trim().toLowerCase();
-      const slashCommandItems = [...builtInSlashCommandItems, ...providerSlashCommandItems];
+      const slashCommandItems = [
+        ...builtInSlashCommandItems,
+        ...providerSlashCommandItems,
+        ...claudeSkillItems,
+      ];
       if (!query) return slashCommandItems;
       return searchSlashCommandItems(slashCommandItems, query);
     }
@@ -980,7 +1013,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }));
     }
     return [];
-  }, [activeComposerTrigger, selectedProvider, selectedProviderStatus, workspaceEntries.entries]);
+  }, [
+    activeComposerTrigger,
+    claudeSkills,
+    selectedProvider,
+    selectedProviderStatus,
+    workspaceEntries.entries,
+  ]);
 
   const liveComposerTrigger = detectComposerTrigger(
     prompt,
@@ -1524,8 +1563,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-      if (item.type === "provider-slash-command") {
-        const replacement = `/${item.command.name} `;
+      if (item.type === "provider-slash-command" || item.type === "claude-skill") {
+        // Inserted like a typed command; the user sends it with the normal send action.
+        const replacement = `/${item.type === "claude-skill" ? item.skill.name : item.command.name} `;
         const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
           snapshot.value,
           trigger.rangeEnd,
@@ -2021,8 +2061,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ref={composerSurfaceRef}
           data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
           className={cn(
-            "chat-composer-glass rounded-[20px] border border-border transition-[background-color] duration-200 outline-none focus-within:outline-none focus-within:ring-0",
-            isDragOverComposer ? "border-primary/70 bg-accent/45" : "border-border",
+            "chat-composer-glass rounded-[20px] border border-border transition-[background-color,border-color,box-shadow] duration-200 ease-(--app-motion-ease-smooth-out) outline-none focus-within:outline-none motion-reduce:transition-none",
+            isDragOverComposer
+              ? "border-primary/70 bg-accent/45"
+              : "border-border focus-within:border-foreground/15",
             projectSelectionRequired ? "opacity-75" : null,
             composerProviderState.composerSurfaceClassName,
           )}

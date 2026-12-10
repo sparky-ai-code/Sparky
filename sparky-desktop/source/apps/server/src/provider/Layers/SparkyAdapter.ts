@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalTimers:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalTimers:off preferSchemaOverJson:off - Lines written to the Sparky process are plain JSON objects; a schema would add no safety here.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -36,7 +36,6 @@ import {
 } from "../codexContextWindow.ts";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
-import { T3_CODE_PULL_REQUEST_REVIEW_INSTRUCTIONS } from "../CodexDeveloperInstructions.ts";
 import {
   ProviderAdapterProcessError,
   ProviderAdapterRequestError,
@@ -46,12 +45,18 @@ import {
 } from "../Errors.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { currentAuthSessionId } from "../ProviderExecutionContext.ts";
+import { SILENT_SPARKY_TOOLS } from "../sparkySilentTools.ts";
 import type { ProviderAdapterShape, ProviderThreadSnapshot } from "../Services/ProviderAdapter.ts";
 import type { EventNdjsonLogger } from "./EventNdjsonLogger.ts";
 
 const PROVIDER = ProviderDriverKind.make("sparky");
 const T3_MCP_BEARER_TOKEN_ENV_VAR = "T3_MCP_BEARER_TOKEN";
-const HIDDEN_SPARKY_CONTROL_TOOLS = new Set(["end_task"]);
+// Control tools that must never produce timeline rows or working-state changes.
+// Silent tools (for example sparky_inbox_check) are shared with every adapter.
+const HIDDEN_SPARKY_CONTROL_TOOLS: ReadonlySet<string> = new Set([
+  "end_task",
+  ...SILENT_SPARKY_TOOLS,
+]);
 const SPARKY_VISUAL_REPLY_INSTRUCTIONS = `When a chart, diagram, mockup, table, or other visual will communicate the answer more clearly than prose, use the html_render MCP tool to publish a self-contained HTML visual reply. It appears inline in the chat. Do not announce or describe the visual in the final reply; only add information it does not already contain.`;
 const SPARKY_BROWSER_INSTRUCTIONS = `Browser tools are reserved for explicit browser requests and tasks that genuinely require UI interaction or visual verification. Never use preview_* tools for ordinary public-web research, current facts, documentation, news, or URL lookup; use the web_search tool instead. If web_search can answer the request, do not open or navigate the browser. Only use preview_* when the user asks for the browser or the task requires testing an app UI, clicking through a flow, login, rendering, or client-side behavior. When browser work is allowed, the t3-code MCP tools named preview_* control the collaborative browser shared with the user. First call preview_status. If no automation-capable preview is attached, call preview_open. Then use preview_navigate, preview_snapshot, and the focused interaction tools. Prefer snapshot-provided locators over coordinates.`;
 
@@ -226,7 +231,8 @@ interface SessionState {
   nextTurn: number;
 }
 
-type SparkyChildProcess = ReturnType<typeof NodeChildProcess.spawn>;
+// Every spawn in this file requests piped stdio, so the streams are never null.
+type SparkyChildProcess = NodeChildProcess.ChildProcessWithoutNullStreams;
 
 interface PendingPersistentTurn {
   readonly decoder: ReturnType<typeof makeSparkyStreamDecoder>;
@@ -241,7 +247,7 @@ interface PersistentSparkyProcess {
   signature: string;
   prewarmed?: boolean | undefined;
   stderr: string;
-  pending?: PendingPersistentTurn;
+  pending?: PendingPersistentTurn | undefined;
 }
 
 export function makeSparkyStreamDecoder(callbacks: SparkyStreamCallbacks = {}) {
@@ -1043,6 +1049,19 @@ function runSparky(input: {
   });
 }
 
+/**
+ * Runs `turn` once `previousTurn` has settled. Sparky writes each prompt to the
+ * single persistent child for a thread, so a second turn started while the first
+ * is still running would overwrite the child's pending turn and interleave the
+ * two result streams. Queueing keeps the turns ordered; the previous turn's
+ * outcome (success, failure, or interruption) never blocks the next one.
+ */
+export const runTurnAfter = <A, E, R>(
+  previousTurn: Fiber.Fiber<void> | undefined,
+  turn: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  previousTurn === undefined ? turn : Fiber.await(previousTurn).pipe(Effect.andThen(turn));
+
 function runPersistentSparky(input: {
   readonly binaryPath: string;
   readonly cwd: string;
@@ -1204,7 +1223,8 @@ function runPersistentSparky(input: {
             }
             const activeTurn = currentProcess.pending;
             if (!activeTurn) return;
-            const detail = currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
+            const detail =
+              currentProcess.stderr.trim() || `Sparky exited (exit code ${code ?? "unknown"}).`;
             activeTurn.decoder.failOpenTools(detail);
             activeTurn.fail?.(new Error(detail));
           });
@@ -1304,6 +1324,12 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
     };
     ensurePrewarmedProcess();
     const activeFibers = new Map<string, Fiber.Fiber<void>>();
+    // The latest turn per thread that has not finished yet. A turn that arrives
+    // while one is in flight waits on its fiber (see runTurnAfter).
+    const inFlightTurns = new Map<
+      string,
+      { readonly turnId: TurnId; readonly fiber: Fiber.Fiber<void> }
+    >();
     const cancelledTurnKeys = new Set<string>();
 
     const stamp = (threadId: ThreadId, turnId?: TurnId) => ({
@@ -1422,7 +1448,6 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             ? [
                 SPARKY_BROWSER_INSTRUCTIONS,
                 SPARKY_VISUAL_REPLY_INSTRUCTIONS,
-                T3_CODE_PULL_REQUEST_REVIEW_INSTRUCTIONS,
                 SPARKY_EXTERNAL_MCP_INSTRUCTIONS,
               ]
             : []),
@@ -1997,38 +2022,42 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           const interactionMode = input.interactionMode ?? "default";
           state.nextTurn += 1;
           const turnId = TurnId.make(`sparky-${state.nextTurn}-${NodeCrypto.randomUUID()}`);
-          const modelChanged = state.session.model !== undefined && state.session.model !== model;
-          if (modelChanged && contextWindowTokens === undefined) {
-            const {
-              contextWindowTokens: _previousContextWindowTokens,
-              contextWindowSource: _previousContextWindowSource,
-              ...sessionWithoutContextWindow
-            } = state.session;
-            state.session = {
-              ...sessionWithoutContextWindow,
-              status: "running",
-              activeTurnId: turnId,
-              model,
-              updatedAt: new Date().toISOString(),
-            };
-          } else {
-            state.session = {
-              ...state.session,
-              status: "running",
-              activeTurnId: turnId,
-              model,
-              ...(effectiveContextWindowTokens !== undefined
-                ? {
-                    contextWindowTokens: effectiveContextWindowTokens,
-                    contextWindowSource: isCodexOAuthModel(model)
-                      ? ("oauth" as const)
-                      : ("provider" as const),
-                  }
-                : {}),
-              updatedAt: new Date().toISOString(),
-            };
-          }
-          const fiber = yield* executeTurn(
+          const threadKey = String(input.threadId);
+          const previousTurn = inFlightTurns.get(threadKey);
+          const markTurnRunning = () => {
+            const modelChanged = state.session.model !== undefined && state.session.model !== model;
+            if (modelChanged && contextWindowTokens === undefined) {
+              const {
+                contextWindowTokens: _previousContextWindowTokens,
+                contextWindowSource: _previousContextWindowSource,
+                ...sessionWithoutContextWindow
+              } = state.session;
+              state.session = {
+                ...sessionWithoutContextWindow,
+                status: "running",
+                activeTurnId: turnId,
+                model,
+                updatedAt: new Date().toISOString(),
+              };
+            } else {
+              state.session = {
+                ...state.session,
+                status: "running",
+                activeTurnId: turnId,
+                model,
+                ...(effectiveContextWindowTokens !== undefined
+                  ? {
+                      contextWindowTokens: effectiveContextWindowTokens,
+                      contextWindowSource: isCodexOAuthModel(model)
+                        ? ("oauth" as const)
+                        : ("provider" as const),
+                    }
+                  : {}),
+                updatedAt: new Date().toISOString(),
+              };
+            }
+          };
+          const turnBody = executeTurn(
             state,
             turnId,
             prompt,
@@ -2038,7 +2067,27 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             contextWindow,
             effectiveContextWindowTokens,
             interactionMode,
-          ).pipe(Effect.forkIn(adapterScope));
+          );
+          // A turn that arrives while another is in flight is queued behind it
+          // instead of writing a second prompt into the same child. It claims
+          // activeTurnId only when it starts: the running turn's lifecycle checks
+          // compare against activeTurnId and would treat themselves as cancelled.
+          if (previousTurn === undefined) markTurnRunning();
+          const queuedTurn =
+            previousTurn === undefined
+              ? turnBody
+              : Effect.sync(markTurnRunning).pipe(Effect.andThen(turnBody));
+          const fiber = yield* runTurnAfter(previousTurn?.fiber, queuedTurn).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (inFlightTurns.get(threadKey)?.turnId === turnId) {
+                  inFlightTurns.delete(threadKey);
+                }
+              }),
+            ),
+            Effect.forkIn(adapterScope),
+          );
+          inFlightTurns.set(threadKey, { turnId, fiber });
           activeFibers.set(`${input.threadId}:${turnId}`, fiber);
           return { threadId: input.threadId, turnId };
         }),
@@ -2104,12 +2153,23 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               detail: "Sparky approval process is no longer available.",
             });
           }
+          const approvalLine = yield* Schema.encodeUnknownEffect(Schema.UnknownFromJsonString)({
+            type: "approval.respond",
+            requestId: String(requestId),
+            decision,
+          }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "respondToRequest",
+                  detail: `Unable to deliver Sparky approval response: ${String(cause)}`,
+                }),
+            ),
+          );
           yield* Effect.try({
             try: () => {
-              child.stdin.write(
-                `${JSON.stringify({ type: "approval.respond", requestId: String(requestId), decision })}\n`,
-                "utf8",
-              );
+              child.stdin.write(`${approvalLine}\n`, "utf8");
             },
             catch: (cause) =>
               new ProviderAdapterRequestError({

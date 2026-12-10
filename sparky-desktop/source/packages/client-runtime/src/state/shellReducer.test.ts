@@ -100,6 +100,36 @@ describe("applyShellStreamEvent", () => {
     });
   });
 
+  describe("thread-upserted for hidden threads", () => {
+    it("never adds a hidden thread to the list", () => {
+      const next = applyShellStreamEvent(baseSnapshot, {
+        kind: "thread-upserted",
+        sequence: 1,
+        thread: { ...stubThread, hidden: true },
+      });
+
+      expect(next.threads).toHaveLength(0);
+      expect(next.snapshotSequence).toBe(1);
+    });
+
+    it("drops a previously visible thread when it arrives as hidden", () => {
+      const snapshotWithThread: OrchestrationShellSnapshot = {
+        ...baseSnapshot,
+        snapshotSequence: 1,
+        threads: [stubThread],
+      };
+
+      const next = applyShellStreamEvent(snapshotWithThread, {
+        kind: "thread-upserted",
+        sequence: 2,
+        thread: { ...stubThread, hidden: true },
+      });
+
+      expect(next.threads).toHaveLength(0);
+      expect(next.snapshotSequence).toBe(2);
+    });
+  });
+
   describe("project-removed", () => {
     it("removes a project by id", () => {
       const snapshotWithProject: OrchestrationShellSnapshot = {

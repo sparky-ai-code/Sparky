@@ -24,6 +24,7 @@
  * @module provider/builtInDrivers
  */
 import { ClaudeCodeDriver } from "./Drivers/ClaudeCodeDriver.ts";
+import { OpenCodeDriver } from "./Drivers/OpenCodeDriver.ts";
 import { SparkyDriver } from "./Drivers/SparkyDriver.ts";
 import type { AnyProviderDriver } from "./ProviderDriver.ts";
 import type { ServerSettingsService } from "../serverSettings.ts";
@@ -35,12 +36,22 @@ import type { ProviderEventLoggers } from "./Layers/ProviderEventLoggers.ts";
  * driver. The registry layer declares `R = BuiltInDriversEnv`; the runtime
  * layer must provide every service in this union.
  */
-export type BuiltInDriversEnv =
-  | ServerSettingsService
-  | ServerConfig
-  | ProviderEventLoggers;
+export type BuiltInDriversEnv = ServerSettingsService | ServerConfig | ProviderEventLoggers;
 
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
   SparkyDriver,
   ClaudeCodeDriver,
+  OpenCodeDriver,
 ];
+
+/**
+ * Sparky Flash ships one provider: the built-in Sparky driver. Claude Code
+ * and any other driver are not registered, so their instances never start.
+ */
+export const FLASH_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [SparkyDriver];
+
+/** The driver set for this build: all built-ins, or Flash's single driver. */
+export const builtInDriversFor = (
+  flash: boolean,
+): ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> =>
+  flash ? FLASH_DRIVERS : BUILT_IN_DRIVERS;

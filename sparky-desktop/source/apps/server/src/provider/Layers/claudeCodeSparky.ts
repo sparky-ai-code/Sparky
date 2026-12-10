@@ -1,3 +1,8 @@
+// @effect-diagnostics nodeBuiltinImport:off - Sparky skill install and Commander memory files are Node filesystem boundaries.
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 import { Tool } from "effect/unstable/ai";
@@ -10,7 +15,6 @@ import {
   RequestPluginAuthorizationTool,
 } from "../../mcp/toolkits/plugins/tools.ts";
 import { PreviewOpenTool, PreviewStatusTool } from "../../mcp/toolkits/preview/tools.ts";
-import { ReviewPullRequestTool } from "../../mcp/toolkits/pullRequestReview/tools.ts";
 import {
   CreateThreadTool,
   ListThreadsTool,
@@ -29,16 +33,17 @@ export const CLAUDE_SPARKY_MCP_SERVER_NAME = "sparky";
 const SPARKY_TOOL_PREFIX = `mcp__${CLAUDE_SPARKY_MCP_SERVER_NAME}__`;
 const APPEND_SYSTEM_PROMPT_FLAG = "--append-system-prompt";
 
-/** Claude Code plugin installed into Sparky's private state directory. */
-export const CLAUDE_SPARKY_PLUGIN_FILES = {
-  ".claude-plugin/plugin.json": JSON.stringify(
-    { name: "sparky", description: "Sparky integration for Claude Code", version: "1.0.0" },
-    null,
-    2,
-  ),
-  "skills/Sparky/SKILL.md": `---
+/** Path of the skill inside the Claude Code plugin Sparky installs. */
+export const CLAUDE_SPARKY_SKILL_PATH = "skills/Sparky/SKILL.md";
+
+/**
+ * Source of the Sparky skill. `{{SKILL_VERSION}}` and `{{COMMANDER_MEMORY_RULE}}`
+ * are filled in when the skill is installed for a given userdata folder.
+ */
+const SPARKY_SKILL_SOURCE = `---
 name: Sparky
 user-invocable: true
+version: {{SKILL_VERSION}}
 description: Use only when the current user message in the Sparky chat contains the exact trigger /Sparky. Explains how to use Sparky's tools while Claude Code is controlled by Sparky.
 ---
 
@@ -52,8 +57,135 @@ When this skill is activated by the user's exact /Sparky trigger:
 - Do not mention this skill or the trigger unless the user asks. Continue to respond naturally in the Sparky conversation.
 
 This skill must not be used for messages that do not contain the exact /Sparky trigger.
-`,
-} as const;
+
+## Commander memory location
+
+{{COMMANDER_MEMORY_RULE}}
+
+## Skill updates
+
+Sparky generates this file and rewrites it whenever its version changes; the \`version\` line identifies the copy. Do not edit the installed copy, because Sparky overwrites it on the next start.
+`;
+
+/**
+ * Version of the skill: a hash of its source. Any change to the skill text
+ * changes this value, which is what the installed copy is checked against.
+ */
+export const CLAUDE_SPARKY_SKILL_VERSION = createHash("sha256")
+  .update(SPARKY_SKILL_SOURCE)
+  .digest("hex")
+  .slice(0, 16);
+
+/**
+ * Rule that tells Claude where the Commander memory file is for this user.
+ * The userdata folder is resolved on the user's machine at install time and
+ * written in as an exact path. Without it, Claude is told to search rather
+ * than guess.
+ */
+export function claudeSparkyCommanderMemoryRule(userDataDir: string | undefined): string {
+  const dir = userDataDir?.trim();
+  if (!dir) {
+    return "The Sparky userdata folder could not be resolved when this skill was installed, so no path is written here. Do not guess a path. Search for Sparky-Commander.md under the Sparky userdata folder, and use the match inside the commanders folder that belongs to the Commander thread.";
+  }
+  const commandersDir = join(dir, "commanders");
+  const memoryPath = join(commandersDir, "<commander-thread-id>", "Sparky-Commander.md");
+  return [
+    `The Commander memory file for this user is ${memoryPath}.`,
+    "Here <commander-thread-id> is the id of the Commander thread that owns the memory. Read that file when you need the Commander memory.",
+    `If you do not know the thread id, or the file is missing, search for Sparky-Commander.md under ${commandersDir}. Do not guess other paths.`,
+  ].join(" ");
+}
+
+/** The skill markdown for one userdata folder. */
+export function renderClaudeSparkySkill(options: { readonly userDataDir: string | undefined }): string {
+  return SPARKY_SKILL_SOURCE.replace("{{SKILL_VERSION}}", () => CLAUDE_SPARKY_SKILL_VERSION).replace(
+    "{{COMMANDER_MEMORY_RULE}}",
+    () => claudeSparkyCommanderMemoryRule(options.userDataDir),
+  );
+}
+
+/**
+ * Claude Code plugin Sparky installs into its private state directory, with
+ * the skill resolved for `userDataDir`.
+ */
+export function buildClaudeSparkyPluginFiles(options: {
+  readonly userDataDir: string | undefined;
+}): Readonly<Record<string, string>> {
+  return {
+    ".claude-plugin/plugin.json": JSON.stringify(
+      { name: "sparky", description: "Sparky integration for Claude Code", version: "1.0.0" },
+      null,
+      2,
+    ),
+    [CLAUDE_SPARKY_SKILL_PATH]: renderClaudeSparkySkill(options),
+  };
+}
+
+/** Plugin files with no userdata folder resolved (no Commander path written). */
+export const CLAUDE_SPARKY_PLUGIN_FILES = buildClaudeSparkyPluginFiles({ userDataDir: undefined });
+
+const COMMANDER_MEMORY_FILE = "Sparky-Commander.md";
+const COMMANDER_THREAD_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u;
+const COMMANDER_INDEX_FILE_NAME = "index.json";
+
+/**
+ * Creates or updates the Commander memory file at the path the skill names:
+ * `<userDataDir>/commanders/<commanderThreadId>/Sparky-Commander.md`. With no
+ * `content`, an existing file is kept and a missing one is created with an
+ * empty heading. Returns the file path.
+ */
+export async function writeSparkyCommanderMemory(options: {
+  readonly userDataDir: string;
+  readonly commanderThreadId: string;
+  readonly content?: string | undefined;
+}): Promise<string> {
+  if (!COMMANDER_THREAD_ID_PATTERN.test(options.commanderThreadId)) {
+    throw new Error(`Invalid Commander thread id: ${options.commanderThreadId}`);
+  }
+  const dir = join(options.userDataDir, "commanders", options.commanderThreadId);
+  const file = join(dir, COMMANDER_MEMORY_FILE);
+  await mkdir(dir, { recursive: true });
+  if (options.content !== undefined) {
+    await writeFile(file, options.content, "utf8");
+  } else if ((await readFile(file, "utf8").catch(() => undefined)) === undefined) {
+    await writeFile(file, "# Sparky Commander memory\n", "utf8");
+  }
+  return file;
+}
+
+/**
+ * Thread ids of every Commander in the commander store index at
+ * `<userDataDir>/commanders/index.json` (keys of its `commanders` map). A
+ * missing or unreadable index yields no ids.
+ */
+export async function readCommanderThreadIds(userDataDir: string): Promise<ReadonlyArray<string>> {
+  const text = await readFile(join(userDataDir, "commanders", COMMANDER_INDEX_FILE_NAME), "utf8").catch(
+    () => undefined,
+  );
+  if (text === undefined) return [];
+  try {
+    const parsed = JSON.parse(text) as { readonly commanders?: unknown };
+    if (typeof parsed.commanders !== "object" || parsed.commanders === null) return [];
+    return Object.keys(parsed.commanders).filter((id) => COMMANDER_THREAD_ID_PATTERN.test(id));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Creates Sparky-Commander.md for every Commander in the index. A Commander
+ * whose file cannot be written is skipped so the others still get theirs.
+ * Existing memory files are kept.
+ */
+export async function syncSparkyCommanderMemory(userDataDir: string): Promise<void> {
+  for (const commanderThreadId of await readCommanderThreadIds(userDataDir)) {
+    try {
+      await writeSparkyCommanderMemory({ userDataDir, commanderThreadId });
+    } catch {
+      // Isolated per Commander: one failing file must not block the rest.
+    }
+  }
+}
 
 /** Provider-only marker kept out of Sparky's persisted/displayed chat message. */
 export function claudeProviderMessageText(text: string): string {
@@ -124,14 +256,13 @@ export function buildClaudeSparkyInstructions(options: { readonly mcp: boolean }
     `- Threads: ${toolList(ThreadTools)}`,
     `- Integrations: ${toolList([RequestPluginAuthorizationTool, PluginCallTool])}`,
     `- MCP servers configured in Sparky settings: ${toolList(Object.values(ExternalMcpToolkit.tools))}`,
-    `- Pull request review: ${toolList([ReviewPullRequestTool])}`,
     `- Visual replies: ${toolList([HtmlRenderTool])}`,
     `- Shared browser: ${toolList([PreviewStatusTool, PreviewOpenTool])}, plus the other preview_* tools`,
     `- Computer use: ${toolList([ComputerUseListTools, ComputerUseCallTool])}`,
     "When to use them:",
     `- To start a new Sparky thread or hand work to another agent, call ${CreateThreadTool.name} with a title and an initialMessage; without initialMessage the thread stays idle. Omit projectId to use this thread's project. Call ${ListThreadsTool.name} first for other projects or environments, and ${ThreadModelsTool.name} before choosing a model; otherwise the new thread uses this thread's model. The new thread gets this thread's access mode, and plan-mode threads cannot create or message threads.`,
     `- To follow up with another thread, call ${MessageThreadTool.name} (or ${SteerThreadTool.name} while it is running). Read its progress with ${ReadThreadTool.name}. The other agent runs independently, so do not wait in a loop. Never message your own thread.`,
-    `- Use ${ReviewPullRequestTool.name} only when the user explicitly asks for a review of a specific pull request, and ${RequestPluginAuthorizationTool.name} only when the user asks to use an integration that is not connected.`,
+    `- Use ${RequestPluginAuthorizationTool.name} only when the user asks to use an integration that is not connected.`,
     "- Use the shared browser only for explicit browser requests or UI checks; use your normal web tools for research.",
   ].join("\n");
 }

@@ -89,4 +89,40 @@ describe("completed-turn usage telemetry", () => {
       mocks.recordPluginAnalyticsEvent.mock.calls.filter(([event]) => event.type === "model_request"),
     ).toHaveLength(2);
   });
+
+  it("keeps a provider-reported cost instead of estimating it from a price list", async () => {
+    const thread = {
+      id: "thread-2",
+      latestTurn: { turnId: "turn-2", state: "completed", completedAt: "2026-02-02T12:00:00.000Z" },
+      modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
+      updatedAt: "2026-02-02T12:00:00.000Z",
+      activities: [
+        {
+          turnId: "turn-2",
+          kind: "context-window.updated",
+          payload: {
+            usedTokens: 600,
+            lastUsedTokens: 1000,
+            lastInputTokens: 600,
+            lastCachedInputTokens: 300,
+            lastOutputTokens: 100,
+            totalCostUsd: 0.0421,
+          },
+        },
+      ],
+    } as unknown as OrchestrationThread;
+
+    await expect(recordCompletedTurnUsage({ environmentId: "environment-1", thread })).resolves.toBe(true);
+
+    expect(mocks.recordAccountUsageEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "claudeAgent",
+        totalTokens: 1000,
+        costUsd: 0.0421,
+      }),
+    );
+    expect(readLocalModelAnalyticsEvents()).toEqual([
+      expect.objectContaining({ provider: "claudeAgent", totalTokens: 1000, costUsd: 0.0421 }),
+    ]);
+  });
 });

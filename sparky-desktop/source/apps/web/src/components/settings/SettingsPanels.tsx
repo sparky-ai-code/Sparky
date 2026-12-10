@@ -349,9 +349,7 @@ function AboutVersionSection() {
                 aria-label="Update track"
                 disabled={isChangingUpdateChannel}
               >
-                <SelectValue>
-                  {selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}
-                </SelectValue>
+                <SelectValue>{selectedUpdateChannel === "nightly" ? "Beta" : "Stable"}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value="latest">
@@ -662,26 +660,6 @@ export function GeneralSettingsPanel() {
         ) : null}
 
         <SettingsRow
-          title="Focus Mode"
-          description="Dim working and inactive threads so completed work stays easy to scan."
-          resetAction={
-            settings.focusMode !== DEFAULT_UNIFIED_SETTINGS.focusMode ? (
-              <SettingResetButton
-                label="focus mode"
-                onClick={() => updateSettings({ focusMode: DEFAULT_UNIFIED_SETTINGS.focusMode })}
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.focusMode}
-              onCheckedChange={(checked) => updateSettings({ focusMode: Boolean(checked) })}
-              aria-label="Focus Mode"
-            />
-          }
-        />
-
-        <SettingsRow
           title="Time format"
           description="System default follows your browser or OS clock preference."
           resetAction={
@@ -804,7 +782,8 @@ export function GeneralSettingsPanel() {
           title="Prewarm Sparky process"
           description="Keep one idle Sparky process ready so new threads can start faster."
           resetAction={
-            settings.sparkyProcessPrewarming !== DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
+            settings.sparkyProcessPrewarming !==
+            DEFAULT_UNIFIED_SETTINGS.sparkyProcessPrewarming ? (
               <SettingResetButton
                 label="Sparky process prewarming"
                 onClick={() =>

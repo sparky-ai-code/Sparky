@@ -323,7 +323,6 @@ export const WS_METHODS = {
   commanderMemoryRead: "commander.memory.read",
   commanderMemoryWrite: "commander.memory.write",
   commanderActivityList: "commander.activity.list",
-  commanderRecommand: "commander.recommand",
   subscribeCommanderRecommand: "subscribeCommanderRecommand",
   threadHeartbeatList: "threadHeartbeats.list",
   threadHeartbeatClear: "threadHeartbeats.clear",

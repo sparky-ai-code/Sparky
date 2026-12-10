@@ -196,9 +196,22 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
   return {
     handleOrchestrationEvent: async (event) => {
       // Reply capture and inbox go first, so a finished Commander turn releases the next queued message before triggers react.
+      if (event.type === "thread.message-sent" && event.payload.role === "assistant") {
+        replies.observeAssistant(
+          event.payload.threadId,
+          event.payload.messageId,
+          event.payload.text,
+          event.payload.streaming,
+        );
+      }
       const finished = finishedEventFromOrchestration(event);
       if (finished) {
-        replies.replyFinished(finished.event.threadId, finished.event.output, finished.event.errored);
+        replies.replyFinished(
+          finished.event.threadId,
+          finished.messageId,
+          finished.event.output,
+          finished.event.errored,
+        );
       }
       inbox.handleOrchestrationEvent(event);
       await engine.handleOrchestrationEvent(event);
@@ -211,6 +224,11 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       stopAutomation: async (commanderId) => {
         statusWatch.cancelOwner(commanderId);
         await engine.hooks.stopAutomation(commanderId);
+      },
+      // Re-command hand-over: stop the status watches only. Triggers move to the new
+      // Commander with their enabled state intact.
+      stopForTransfer: (commanderId) => {
+        statusWatch.cancelOwner(commanderId);
       },
     },
     askCommander: async (commanderId, text) => {

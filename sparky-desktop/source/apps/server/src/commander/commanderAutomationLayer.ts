@@ -236,6 +236,8 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       handOver: (fromThreadId, toThreadId) =>
         commanderStore.regenerate({ fromThreadId, toThreadId }),
       moveTriggers: (fromThreadId, toThreadId) => triggers.moveCommander(fromThreadId, toThreadId),
+      undoHandOver: (fromThreadId, toThreadId) =>
+        commanderStore.undoRegenerate({ fromThreadId, toThreadId }),
       newId: () => NodeCrypto.randomUUID(),
       now: () => new Date().toISOString(),
     }),

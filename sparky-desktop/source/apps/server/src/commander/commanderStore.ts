@@ -57,6 +57,11 @@ type IndexFile = { version: 1; commanders: Record<string, IndexEntry> };
 export type CommanderLifecycleHooks = {
   /** Stop triggers and scheduled memory runs for this Commander. */
   readonly stopAutomation: (threadId: string) => Promise<void> | void;
+  /**
+   * Stop watches and scheduled runs for a Commander that is handed over by re-command.
+   * Triggers keep their enabled state, because they move to the new Commander.
+   */
+  readonly stopForTransfer?: (threadId: string) => Promise<void> | void;
   /** Delete one background thread. Return false if it could not be deleted. */
   readonly deleteBackgroundThread: (threadId: string) => Promise<boolean> | boolean;
 };
@@ -289,7 +294,8 @@ export function createCommanderStore(input: {
           message: `Thread '${input.toThreadId}' is already a Commander.`,
         });
       }
-      await hooksNow().stopAutomation(input.fromThreadId);
+      // A hand-over keeps the triggers enabled. Only watches and scheduled runs stop here.
+      await hooksNow().stopForTransfer?.(input.fromThreadId);
       await notifyAutomationListeners("stopAutomation", input.fromThreadId);
       const next: IndexEntry = {
         threadId: input.toThreadId,
@@ -306,6 +312,30 @@ export function createCommanderStore(input: {
       await writeIndex(index);
       await notifyAutomationListeners("startAutomation", input.toThreadId);
       return toRecord(next);
+    });
+
+  /**
+   * Undo a hand-over that did not finish (for example, the trigger move failed).
+   * The old thread becomes the active Commander again, and the new thread is dropped.
+   */
+  const undoRegenerate = (input: {
+    readonly fromThreadId: string;
+    readonly toThreadId: string;
+  }): Promise<void> =>
+    serialize(async () => {
+      const index = await readIndex("recommand");
+      const from = index.commanders[input.fromThreadId];
+      const to = index.commanders[input.toThreadId];
+      if (!from || !to || from.replacedBy !== input.toThreadId || to.replaces !== input.fromThreadId) {
+        throw notFound("recommand", input.toThreadId);
+      }
+      await hooksNow().stopAutomation(input.toThreadId);
+      await notifyAutomationListeners("stopAutomation", input.toThreadId);
+      delete index.commanders[input.toThreadId];
+      delete from.replacedBy;
+      from.active = true;
+      await writeIndex(index);
+      await notifyAutomationListeners("startAutomation", input.fromThreadId);
     });
 
   /** Stop automation and keep the memory file and activity log readable. */
@@ -339,9 +369,18 @@ export function createCommanderStore(input: {
       await notifyAutomationListeners("deleteAutomationState", request.threadId);
 
       const dataFolder = await dataFolderFor(request.threadId);
+      // A backed-up predecessor shares its folder with the live Commander that replaced it.
+      // Its files and background threads then belong to that Commander, so nothing there is removed.
+      const folderKeyOf = (threadId: string, record: IndexEntry | undefined) =>
+        record?.memoryThreadId ?? threadId;
+      const ownKey = folderKeyOf(request.threadId, entry);
+      const sharedWithLiveCommander = Object.entries(index.commanders).some(
+        ([threadId, other]) =>
+          threadId !== request.threadId && other.active && folderKeyOf(threadId, other) === ownKey,
+      );
       const backgroundThreadsDeleted: string[] = [];
       const backgroundThreadsFailed: string[] = [];
-      if (request.deleteBackgroundThreads) {
+      if (request.deleteBackgroundThreads && !sharedWithLiveCommander) {
         const ids = await backgroundThreadIdsFromLog(dataFolder);
         for (const id of ids) {
           let deleted = false;
@@ -356,15 +395,16 @@ export function createCommanderStore(input: {
 
       let memoryDeleted = false;
       let activityLogDeleted = false;
-      if (request.deleteMemory) {
+      if (request.deleteMemory && !sharedWithLiveCommander) {
         memoryDeleted = await removeFileIfExists(NodePath.join(dataFolder, COMMANDER_MEMORY_FILE_NAME));
       }
-      if (request.deleteActivityLog) {
+      if (request.deleteActivityLog && !sharedWithLiveCommander) {
         activityLogDeleted = await removeFileIfExists(NodePath.join(dataFolder, COMMANDER_ACTIVITY_FILE_NAME));
       }
 
       // The icon always goes with the Commander. Memory and log go only if chosen.
-      await removeIconFiles(dataFolder);
+      // A shared folder keeps its icon too, because the live Commander still shows it.
+      if (!sharedWithLiveCommander) await removeIconFiles(dataFolder);
       if (entry) {
         delete index.commanders[request.threadId];
         await writeIndex(index);
@@ -536,6 +576,7 @@ export function createCommanderStore(input: {
     uncommand,
     remove,
     regenerate,
+    undoRegenerate,
     readMemory,
     writeMemory,
     recordPreference,

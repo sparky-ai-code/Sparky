@@ -68,6 +68,8 @@ export interface RecommandPorts {
   readonly handOver: (fromThreadId: string, toThreadId: string) => Promise<unknown>;
   /** Move the old thread's triggers and background threads to the new thread. */
   readonly moveTriggers: (fromThreadId: string, toThreadId: string) => Promise<void>;
+  /** Undo `handOver`, for when the trigger move fails after the hand-over committed. */
+  readonly undoHandOver: (fromThreadId: string, toThreadId: string) => Promise<unknown>;
   readonly newId: () => string;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
@@ -220,7 +222,24 @@ export function makeCommanderRecommandHandler(
       await ports.ask(newThreadId, buildHandoverText({ summary, messages: thread.messages }));
 
       await ports.handOver(threadId, newThreadId);
-      await ports.moveTriggers(threadId, newThreadId);
+      try {
+        await ports.moveTriggers(threadId, newThreadId);
+      } catch (cause) {
+        // The trigger file is written in one step, so a failed move changed nothing. Undo the
+        // hand-over, so the old Commander stays the active one and the request can be retried.
+        try {
+          await ports.undoHandOver(threadId, newThreadId);
+        } catch (undoCause) {
+          throw new CommanderError({
+            operation: "recommand",
+            reason: "storage",
+            message: `Trigger move failed and the hand-over could not be undone: ${
+              undoCause instanceof Error ? undoCause.message : String(undoCause)
+            }`,
+          });
+        }
+        throw cause;
+      }
 
       publish({ commanderId: threadId, status: "done", newThreadId, recordedAt: ports.now() });
       return { threadId, newThreadId };

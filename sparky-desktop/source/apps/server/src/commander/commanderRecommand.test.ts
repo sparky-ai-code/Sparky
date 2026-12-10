@@ -46,6 +46,9 @@ function fakePorts(overrides: Partial<RecommandPorts> = {}) {
     moveTriggers: async (from, to) => {
       calls.push(`moveTriggers:${from}->${to}`);
     },
+    undoHandOver: async (from, to) => {
+      calls.push(`undoHandOver:${from}->${to}`);
+    },
     newId: () => "new",
     now: () => "2026-12-10T00:00:00.000Z",
     ...overrides,
@@ -143,6 +146,17 @@ describe("makeCommanderRecommandHandler", () => {
     } finally {
       stop();
     }
+  });
+
+  it("undoes the hand-over when the trigger move fails, so the old Commander stays active", async () => {
+    const { ports, calls } = fakePorts({
+      moveTriggers: async () => {
+        throw new Error("trigger file write failed");
+      },
+    });
+    await expect(makeCommanderRecommandHandler(ports)("old")).rejects.toThrow("trigger file write failed");
+    expect(calls).toContain("handOver:old->new");
+    expect(calls.at(-1)).toBe("undoHandOver:old->new");
   });
 
   it("refuses a second request for a Commander that is already being re-commanded", async () => {

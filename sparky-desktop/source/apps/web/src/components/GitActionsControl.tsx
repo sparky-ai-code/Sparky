@@ -2037,7 +2037,8 @@ export function useGitActionsControl({
 
   return {
     primary,
-    menuItems,
+    // Outside a repository the header only offers "Initialize Git"; no repo menu items.
+    menuItems: isRepo ? menuItems : null,
     onMenuOpen: () => {
       requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
     },

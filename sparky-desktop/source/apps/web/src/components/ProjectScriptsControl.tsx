@@ -107,6 +107,8 @@ export type ProjectScriptActionResult = AtomCommandResult<void, unknown>;
 interface ProjectScriptsControlProps {
   /** `undefined` means the project has no script list, so nothing is rendered. */
   scripts: ReadonlyArray<ProjectScript> | undefined;
+  /** Identifies the project that owns `scripts`. A change discards any open edit or dialog. */
+  scopeKey?: string | null;
   keybindings: ResolvedKeybindingsConfig;
   preferredScriptId?: string | null;
   onRunScript: (script: ProjectScript) => void;
@@ -129,6 +131,7 @@ const NO_SCRIPTS: ReadonlyArray<ProjectScript> = [];
 
 export function useProjectScriptsControl({
   scripts: scriptsProp,
+  scopeKey = null,
   keybindings,
   preferredScriptId = null,
   onRunScript,
@@ -150,6 +153,15 @@ export function useProjectScriptsControl({
   const [autoOpenPreview, setAutoOpenPreview] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  // The hook outlives the project it was opened for, so an edit started in one project must not
+  // be saved into another project's script that shares the same id.
+  const [editScopeKey, setEditScopeKey] = useState(scopeKey);
+  if (editScopeKey !== scopeKey) {
+    setEditScopeKey(scopeKey);
+    setEditingScriptId(null);
+    setDialogOpen(false);
+    setDeleteConfirmOpen(false);
+  }
 
   const primaryScript = useMemo(() => {
     if (preferredScriptId) {

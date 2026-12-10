@@ -132,6 +132,7 @@ export const ChatHeader = memo(function ChatHeader({
   const hasWorkspaceEnvironment = activeThreadEnvironmentId !== undefined;
   const scriptsControl = useProjectScriptsControl({
     scripts: hasWorkspaceEnvironment ? activeProjectScripts : undefined,
+    scopeKey: hasWorkspaceEnvironment ? (activeProjectId ?? null) : null,
     keybindings,
     preferredScriptId,
     onRunScript: onRunProjectScript,

@@ -22,7 +22,7 @@ import {
 export class ThreadHeartbeatScheduler extends Context.Service<
   ThreadHeartbeatScheduler,
   { readonly start: Effect.Effect<void, never, Scope.Scope> }
->()("sparky/heartbeat/ThreadHeartbeatScheduler") {}
+>()("t3/heartbeat/threadHeartbeatLayer/ThreadHeartbeatScheduler") {}
 
 /**
  * Runs the heartbeat tick loop against the live read model and orchestration

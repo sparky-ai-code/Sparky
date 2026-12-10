@@ -81,4 +81,23 @@ describe("commander inbox runner", () => {
     await expect(runner.send("c", msg("m1"))).rejects.toThrow();
     expect(logs.find((l) => l.messageId === "m1" && l.status === "failed")).toBeDefined();
   });
+
+  it("ends a turn whose session was interrupted, so the queue moves on without waiting for the timeout", async () => {
+    const { runner, started } = harness();
+    const p1 = runner.send("c", msg("m1"));
+    const p2 = runner.send("c", msg("m2"));
+    await tick();
+    expect(started).toEqual(["m1"]);
+
+    runner.handleOrchestrationEvent({
+      type: "thread.session-set",
+      payload: { threadId: "c", session: { threadId: "c", status: "interrupted", activeTurnId: null, lastError: null } },
+    } as unknown as OrchestrationEvent);
+    await expect(p1).rejects.toThrow("interrupted");
+    await tick();
+    expect(started).toEqual(["m1", "m2"]);
+
+    runner.handleOrchestrationEvent(assistantMessage("c", "r2"));
+    await p2;
+  });
 });

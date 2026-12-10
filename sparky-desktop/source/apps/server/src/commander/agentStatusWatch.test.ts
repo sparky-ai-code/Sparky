@@ -488,6 +488,19 @@ describe("makeCommanderWakeGate", () => {
 });
 
 
+describe("makeCommanderWakeGate cancel", () => {
+  it("drops a queued wake, so it never starts after the running turn ends", async () => {
+    const started: string[] = [];
+    const gate = makeCommanderWakeGate({ start: async (id) => void started.push(id) });
+    gate.observeEvent(session("cmd", "running"));
+    gate.requestWake("cmd");
+    gate.cancelWake("cmd");
+    gate.observeEvent(session("cmd", "ready"));
+    await settle();
+    expect(started).toEqual([]);
+  });
+});
+
 describe("agentOutcomeInboxText", () => {
   it("carries a finished agent's reply", () => {
     expect(agentOutcomeInboxText({ threadId: "bg-1", outcome: { kind: "finished", output: "done" } })).toBe(

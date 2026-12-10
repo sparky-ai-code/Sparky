@@ -89,7 +89,10 @@ export interface CommanderAutomationInput {
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
   }>;
-  /** The Commander's hidden inbox. Writes one entry; the automation wakes the Commander after it. */
+  /**
+   * The Commander's hidden inbox. Writes one entry. The host must wake the Commander after each
+   * write (`wakeCommander`), so every inbox writer uses the same wake path.
+   */
   readonly agentInbox: {
     readonly enqueue: (input: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => Promise<void>;
   };
@@ -136,11 +139,10 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       }),
   });
 
-  // An agent outcome goes to the Commander's hidden inbox, out of the user's chat, then wakes the Commander.
-  const writeInbox = async (report: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => {
-    await input.agentInbox.enqueue(report);
-    wakeGate.requestWake(report.commanderId);
-  };
+  // An agent outcome goes to the Commander's hidden inbox, out of the user's chat. The host wakes the
+  // Commander after every inbox write, so the write itself does not request a wake. One path, no duplicates.
+  const writeInbox = (report: { readonly commanderId: string; readonly threadId: string; readonly text: string }) =>
+    input.agentInbox.enqueue(report);
 
   const background = makeBackgroundRunner({
     store: input.triggers,
@@ -236,6 +238,7 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       // Un-commanding ends the Commander's status watches and drops their pending reads and posts.
       stopAutomation: async (commanderId) => {
         statusWatch.cancelOwner(commanderId);
+        wakeGate.cancelWake(commanderId);
         await engine.hooks.stopAutomation(commanderId);
       },
     },

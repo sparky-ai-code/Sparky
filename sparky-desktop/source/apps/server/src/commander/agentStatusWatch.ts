@@ -442,6 +442,8 @@ export interface CommanderWakeGate {
   readonly observeEvent: (event: OrchestrationEvent) => void;
   /** True while the gate believes the thread has a turn running. */
   readonly isRunning: (threadId: string) => boolean;
+  /** Drops a wake that has not started yet. A turn that already started is not affected. */
+  readonly cancelWake: (commanderId: string) => void;
 }
 
 /** Session statuses that mean a turn is in progress. */
@@ -485,6 +487,9 @@ export function makeCommanderWakeGate(ports: CommanderWakeGatePorts): CommanderW
       drain(threadId);
     },
     isRunning: (threadId) => running.has(threadId),
+    cancelWake: (commanderId) => {
+      wanted.delete(commanderId);
+    },
   };
 }
 

@@ -22,6 +22,9 @@ import { finishedEventFromOrchestration } from "./triggerEngine.ts";
 /** How long one inbox turn may run before the message fails and the queue moves on. */
 export const INBOX_TURN_TIMEOUT_MS = 10 * 60 * 1000;
 
+/** Session states that end a turn without a reply. */
+const INTERRUPTED_STATES: ReadonlySet<string> = new Set(["interrupted", "stopped"]);
+
 export interface CommanderInboxMessage {
   /** Stable id for the message, used to group its status changes in the activity log. */
   readonly messageId: string;
@@ -78,6 +81,19 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
       waiting.set(commanderId, { resolve, reject, timer });
     });
 
+  /** Ends the wait for a Commander's turn: rejects with `error` when given, otherwise resolves. */
+  const settle = (commanderId: string, error: Error | null) => {
+    const pending = waiting.get(commanderId);
+    if (!pending) return;
+    waiting.delete(commanderId);
+    clearTimer(pending.timer);
+    if (error) {
+      pending.reject(error);
+    } else {
+      pending.resolve();
+    }
+  };
+
   const logStatus = (commanderId: string, message: CommanderInboxMessage, event: InboxEvent<CommanderInboxMessage>) => {
     void ports
       .appendActivity(commanderId, {
@@ -122,18 +138,15 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
     send: (commanderId, message) => inboxFor(commanderId).send(message),
 
     handleOrchestrationEvent: (event) => {
+      // A session that stopped without a reply ends the turn too. Without this the queue
+      // would wait for the timeout. It is recorded as a failure, because the message was not handled.
+      if (event.type === "thread.session-set" && INTERRUPTED_STATES.has(event.payload.session.status)) {
+        settle(String(event.payload.session.threadId), new Error("The Commander's turn was interrupted before it replied."));
+        return;
+      }
       const finished = finishedEventFromOrchestration(event);
       if (!finished) return;
-      const commanderId = finished.event.threadId;
-      const pending = waiting.get(commanderId);
-      if (!pending) return;
-      waiting.delete(commanderId);
-      clearTimer(pending.timer);
-      if (finished.event.errored) {
-        pending.reject(new Error(finished.event.output));
-      } else {
-        pending.resolve();
-      }
+      settle(finished.event.threadId, finished.event.errored ? new Error(finished.event.output) : null);
     },
 
     pendingCount: (commanderId) => inboxes.get(commanderId)?.pendingCount() ?? 0,

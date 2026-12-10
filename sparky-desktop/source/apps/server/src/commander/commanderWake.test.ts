@@ -82,8 +82,10 @@ function setup() {
     judgeFor: () => async () => ({ matchesGoal: true }),
     commanderThread: async () => commanderThreadFake,
     agentInbox: {
+      // The host wakes the Commander after every inbox write, as the layer's listener does.
       enqueue: async (input) => {
         inboxWrites.push(input);
+        automation.wakeCommander(input.commanderId);
       },
     },
     readAgent: async () => null,

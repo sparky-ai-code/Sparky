@@ -6,11 +6,17 @@ import { useEffect, useMemo } from "react";
 
 import { useClientSettings, useClientSettingsHydrated } from "../hooks/useSettings";
 import { renderNotificationBadgeDataUrl, isWindowsUserAgent } from "../notificationBadgeIcon";
-import { readThreadDetail, useThreadDetail, useThreadShells } from "../state/entities";
+import {
+  readThreadDetail,
+  useEnvironmentShellLive,
+  useThreadDetail,
+  useThreadShells,
+} from "../state/entities";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import {
   AGENT_NOTIFICATION_FALLBACK_BODY,
+  type AgentAttentionKind,
   type AttentionTrackingState,
   advanceAttentionTracking,
   advanceTurnTracking,
@@ -25,6 +31,9 @@ import {
 // sidebar list changes. Without this, a finished turn could be announced twice.
 const turnTrackingByThreadKey = new Map<string, TurnTrackingState>();
 const attentionTrackingByThreadKey = new Map<string, AttentionTrackingState>();
+// A request that rose while saved settings were still loading. It is announced
+// once they load, if the request is still open and the switch is on.
+const deferredAttentionByThreadKey = new Map<string, AgentAttentionKind>();
 
 const NOTIFICATION_TITLE_MAX_CHARS = 120;
 const NO_TURNS: ReadonlyArray<TurnId> = [];
@@ -114,6 +123,7 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
   const notifyOnAgentAttention = useClientSettings((settings) => settings.notifyOnAgentAttention);
   // Until saved settings load, the preference reads as its default, so it cannot be trusted.
   const settingsHydrated = useClientSettingsHydrated();
+  const shellLive = useEnvironmentShellLive(shell.environmentId);
 
   useEffect(() => {
     // Hidden Commander background threads have no sidebar entry and no
@@ -152,12 +162,26 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
   useEffect(() => {
     // Same rule as turn tracking: hidden Commander threads never notify.
     if (shell.hidden === true) return;
+    // Cached shells can predate the server's state, so the baseline is taken
+    // only from a synchronized shell. Otherwise a request that was already
+    // pending at launch would look like a new one.
+    if (!shellLive) return;
+
     // State is recorded even when the setting is off, so turning it back on
     // does not announce requests that were already waiting.
     const previous = attentionTrackingByThreadKey.get(threadKey) ?? null;
     const { state, attention } = advanceAttentionTracking(previous, shell);
     attentionTrackingByThreadKey.set(threadKey, state);
-    if (attention === null || !settingsHydrated || !notifyOnAgentAttention) return;
+    // A request raised before saved settings load is held until they do, so
+    // the notifications switch is read from its saved value.
+    if (attention !== null) deferredAttentionByThreadKey.set(threadKey, attention);
+
+    const pending = deferredAttentionByThreadKey.get(threadKey);
+    if (pending === undefined || !settingsHydrated) return;
+    deferredAttentionByThreadKey.delete(threadKey);
+    const stillBlocked =
+      pending === "approval" ? shell.hasPendingApprovals : shell.hasPendingUserInput;
+    if (!notifyOnAgentAttention || !stillBlocked) return;
 
     // The thread on screen in a focused window is already in front of the user.
     const { viewedThreadKey } = useThreadNotificationStore.getState();
@@ -174,9 +198,9 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
     showThreadNotification({
       threadRef,
       title: shell.title,
-      body: buildAgentAttentionBody(attention, activities),
+      body: buildAgentAttentionBody(pending, activities),
     });
-  }, [notifyOnAgentAttention, settingsHydrated, shell, threadKey, threadRef]);
+  }, [notifyOnAgentAttention, settingsHydrated, shell, shellLive, threadKey, threadRef]);
 
   return (
     <>

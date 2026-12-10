@@ -25,6 +25,9 @@ interface ComposerPrimaryActionsProps {
   isPreparingWorktree: boolean;
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
+  /** While running, offers "Queue for next turn" beside Stop. */
+  canQueueForNextTurn?: boolean;
+  onQueueForNextTurn?: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -64,6 +67,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   isPreparingWorktree,
   hasSendableContent,
   preserveComposerFocusOnPointerDown = false,
+  canQueueForNextTurn = false,
+  onQueueForNextTurn,
   onPreviousPendingQuestion,
   onInterrupt,
   onImplementPlanInNewThread,
@@ -124,7 +129,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   }
 
   if (isRunning) {
-    return (
+    const stopButton = (
       <button
         type="button"
         className="flex size-8 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-[0_1px_--theme(--color-white/16%)] transition-all duration-150 hover:bg-destructive active:inset-shadow-[0_1px_--theme(--color-black/8%)] active:shadow-none sm:h-8 sm:w-8"
@@ -136,6 +141,30 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           <rect x="2" y="2" width="8" height="8" rx="1.5" />
         </svg>
       </button>
+    );
+    if (!canQueueForNextTurn || !onQueueForNextTurn) return stopButton;
+    return (
+      <div className="flex items-center gap-1.5">
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="outline"
+                className="rounded-full"
+                aria-label="More send options"
+                {...pointerFocusProps}
+              />
+            }
+          >
+            <ChevronDownIcon className="size-3.5" />
+          </MenuTrigger>
+          <MenuPopup align="end" side="top">
+            <MenuItem onClick={() => void onQueueForNextTurn()}>Queue for next turn</MenuItem>
+          </MenuPopup>
+        </Menu>
+        {stopButton}
+      </div>
     );
   }
 

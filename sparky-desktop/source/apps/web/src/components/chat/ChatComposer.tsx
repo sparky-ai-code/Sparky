@@ -45,6 +45,7 @@ import {
   shouldOpenComposerMenu,
   shouldSubmitComposerOnEnter,
 } from "../../composer-logic";
+import { isChatQueueShortcut } from "../../keybindings";
 import { isFlash } from "../../flash";
 import { deriveComposerSendState, readFileAsDataUrl } from "../ChatView.logic";
 import {
@@ -383,6 +384,8 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
   isEnvironmentUnavailable: boolean;
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
+  canQueueForNextTurn?: boolean;
+  onQueueForNextTurn?: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
@@ -410,6 +413,8 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
         isPreparingWorktree={props.isPreparingWorktree}
         hasSendableContent={props.hasSendableContent}
         preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
+        canQueueForNextTurn={props.canQueueForNextTurn}
+        onQueueForNextTurn={props.onQueueForNextTurn}
         onPreviousPendingQuestion={props.onPreviousPendingQuestion}
         onInterrupt={props.onInterrupt}
         onImplementPlanInNewThread={props.onImplementPlanInNewThread}
@@ -514,6 +519,9 @@ export interface ChatComposerProps {
   composerElementContextsRef: React.RefObject<ElementContextDraft[]>;
   composerRef: React.RefObject<ChatComposerHandle | null>;
   onSend: (e?: { preventDefault: () => void }) => void;
+  /** Queues the composer content for after the running turn. Alt+Enter while running. */
+  canQueueForNextTurn?: boolean;
+  onQueueForNextTurn?: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
   onRespondToApproval: (
@@ -596,6 +604,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTerminalContextsRef,
     composerElementContextsRef,
     onSend,
+    canQueueForNextTurn = false,
+    onQueueForNextTurn,
     onInterrupt,
     onImplementPlanInNewThread,
     onRespondToApproval,
@@ -1756,6 +1766,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     if (
       key === "Enter" &&
+      onQueueForNextTurn !== undefined &&
+      canQueueForNextTurn &&
+      composerSendState.hasSendableContent &&
+      isChatQueueShortcut(event, keybindings)
+    ) {
+      onQueueForNextTurn();
+      return true;
+    }
+    if (
+      key === "Enter" &&
       shouldSubmitComposerOnEnter({ isMobileViewport, shiftKey: event.shiftKey })
     ) {
       submitComposer();
@@ -2579,6 +2599,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   isPreparingWorktree={isPreparingWorktree}
                   hasSendableContent={composerSendState.hasSendableContent}
                   preserveComposerFocusOnPointerDown={isMobileViewport}
+                  canQueueForNextTurn={canQueueForNextTurn && composerSendState.hasSendableContent}
+                  onQueueForNextTurn={onQueueForNextTurn}
                   onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                   onInterrupt={handleInterruptPrimaryAction}
                   onImplementPlanInNewThread={handleImplementPlanInNewThreadPrimaryAction}

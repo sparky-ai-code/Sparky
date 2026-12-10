@@ -33,9 +33,7 @@ import {
   scopeThreadRef,
 } from "@sparky/client-runtime/environment";
 import {
-  applyClaudePromptEffortPrefix,
   createModelSelection,
-  resolvePromptInjectedEffort,
 } from "@sparky/shared/model";
 import { CHAT_LIST_ANCHOR_OFFSET } from "@sparky/shared/chatList";
 import { projectScriptCwd, projectScriptRuntimeEnv } from "@sparky/shared/projectScripts";
@@ -153,13 +151,9 @@ import {
   nextProjectScriptId,
   projectScriptIdFromCommand,
 } from "~/projectScripts";
-import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
-import { getProviderModelCapabilities, resolveSelectableProvider } from "../providerModels";
-import {
-  replacePluginTokensWithNames,
-  serializePluginToken,
-  type PluginId,
-} from "./plugins/pluginCatalog";
+import { newDraftId, newMessageId, newThreadId, randomUUID } from "~/lib/utils";
+import { resolveSelectableProvider } from "../providerModels";
+import { serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
 import {
   resolveAppModelSelectionForInstance,
@@ -184,19 +178,9 @@ import {
   useComposerDraftStore,
   type DraftId,
 } from "../composerDraftStore";
-import {
-  appendTerminalContextsToPrompt,
-  formatTerminalContextLabel,
-  type TerminalContextDraft,
-  type TerminalContextSelection,
-} from "../lib/terminalContext";
-import {
-  appendElementContextsToPrompt,
-  type ElementContextDraft,
-  formatElementContextLabel,
-} from "../lib/elementContext";
-import { appendPreviewAnnotationPrompt } from "../lib/previewAnnotation";
-import { appendReviewCommentsToPrompt, type ReviewCommentContext } from "../reviewCommentContext";
+import { type TerminalContextDraft, type TerminalContextSelection } from "../lib/terminalContext";
+import { type ElementContextDraft } from "../lib/elementContext";
+import { type ReviewCommentContext } from "../reviewCommentContext";
 import { environmentCatalog } from "../connection/catalog";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -220,6 +204,14 @@ import {
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
+import { QueuedMessageCard } from "./chat/QueuedMessageCard";
+import {
+  buildOutgoingMessageText,
+  buildOutgoingTitle,
+  dataUrlToFile,
+  formatOutgoingPrompt,
+} from "./chat/outgoingTurnPayload";
+import { useQueuedTurnEntry, useQueuedTurnStore } from "../queuedTurnStore";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
@@ -278,8 +270,6 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { Button } from "./ui/button";
 import { useAssetUrls } from "../assets/assetUrls";
 
-const IMAGE_ONLY_BOOTSTRAP_PROMPT =
-  "[User attached one or more images without additional text. Respond using the conversation context and the attached image(s).]";
 const EMPTY_ACTIVITIES: OrchestrationThreadActivity[] = [];
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const EMPTY_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -429,17 +419,6 @@ function shouldTypeToFocusComposer(event: KeyboardEvent): boolean {
   return true;
 }
 
-function formatOutgoingPrompt(params: {
-  provider: ProviderDriverKind;
-  model: string | null;
-  models: ReadonlyArray<ServerProvider["models"][number]>;
-  effort: string | null;
-  text: string;
-}): string {
-  const caps = getProviderModelCapabilities(params.models, params.model, params.provider);
-  const promptEffort = resolvePromptInjectedEffort(caps, params.effort);
-  return applyClaudePromptEffortPrefix(params.text, promptEffort);
-}
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
 
@@ -1538,6 +1517,7 @@ function ChatViewContent(props: ChatViewProps) {
     [activeThread],
   );
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const queuedTurn = useQueuedTurnEntry(activeThreadKey);
   const [timelineAnchor, setTimelineAnchor] = useState<{
     readonly threadKey: string | null;
     readonly messageId: MessageId | null;
@@ -4502,18 +4482,6 @@ function ChatViewContent(props: ChatViewProps) {
     const composerElementContextsSnapshot = [...composerElementContexts];
     const composerPreviewAnnotationsSnapshot = [...composerPreviewAnnotations];
     const composerReviewCommentsSnapshot: ReviewCommentContext[] = [...composerReviewComments];
-    const messageTextWithContexts = appendElementContextsToPrompt(
-      appendTerminalContextsToPrompt(promptForSend, composerTerminalContextsSnapshot),
-      composerElementContextsSnapshot,
-    );
-    const messageTextWithPreviewAnnotations = composerPreviewAnnotationsSnapshot.reduce(
-      (text, annotation) => appendPreviewAnnotationPrompt(text, annotation),
-      messageTextWithContexts,
-    );
-    const messageTextForSend = appendReviewCommentsToPrompt(
-      messageTextWithPreviewAnnotations,
-      composerReviewCommentsSnapshot,
-    );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const steeringThisMessage = phase === "running";
@@ -4521,12 +4489,16 @@ function ChatViewContent(props: ChatViewProps) {
       setSteeredMessageIds((existing) => new Set(existing).add(String(messageIdForSend)));
       setSteeringStartedAt(messageCreatedAt);
     }
-    const outgoingMessageText = formatOutgoingPrompt({
+    const outgoingMessageText = buildOutgoingMessageText({
+      prompt: promptForSend,
+      terminalContexts: composerTerminalContextsSnapshot,
+      elementContexts: composerElementContextsSnapshot,
+      previewAnnotations: composerPreviewAnnotationsSnapshot,
+      reviewComments: composerReviewCommentsSnapshot,
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || IMAGE_ONLY_BOOTSTRAP_PROMPT,
     });
     const turnAttachmentsPromise = Promise.all(
       composerImagesSnapshot.map(async (image) => ({
@@ -4598,26 +4570,12 @@ function ChatViewContent(props: ChatViewProps) {
     clearComposerDraftContent(composerDraftTarget);
     composerRef.current?.resetCursorState();
 
-    let firstComposerImageName: string | null = null;
-    if (composerImagesSnapshot.length > 0) {
-      const firstComposerImage = composerImagesSnapshot[0];
-      if (firstComposerImage) {
-        firstComposerImageName = firstComposerImage.name;
-      }
-    }
-    let titleSeed = replacePluginTokensWithNames(trimmed);
-    if (!titleSeed) {
-      if (firstComposerImageName) {
-        titleSeed = `Image: ${firstComposerImageName}`;
-      } else if (composerTerminalContextsSnapshot.length > 0) {
-        titleSeed = formatTerminalContextLabel(composerTerminalContextsSnapshot[0]!);
-      } else if (composerElementContextsSnapshot.length > 0) {
-        titleSeed = formatElementContextLabel(composerElementContextsSnapshot[0]!);
-      } else {
-        titleSeed = "New thread";
-      }
-    }
-    const title = truncate(titleSeed);
+    const title = buildOutgoingTitle({
+      prompt: trimmed,
+      firstImageName: composerImagesSnapshot[0]?.name ?? null,
+      terminalContexts: composerTerminalContextsSnapshot,
+      elementContexts: composerElementContextsSnapshot,
+    });
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProject?.defaultModelSelection?.model || DEFAULT_MODEL,
@@ -4783,6 +4741,161 @@ function ChatViewContent(props: ChatViewProps) {
       );
       resetLocalDispatch();
     }
+  };
+
+  // Queues the composer content to send once the running turn settles. It
+  // takes the same preparation as onSend, but does not steer and does not
+  // start a turn: QueuedTurnDispatcher starts it later.
+  const onQueueForNextTurn = async () => {
+    if (
+      !activeThread ||
+      activeThreadKey === null ||
+      !isServerThread ||
+      isLocalDraftThread ||
+      phase !== "running" ||
+      queuedTurn !== null ||
+      isSendBusy ||
+      isConnecting ||
+      activeEnvironmentUnavailable ||
+      activePendingProgress ||
+      showPlanFollowUpPrompt
+    )
+      return;
+    const sendCtx = composerRef.current?.getSendContext();
+    if (!sendCtx) return;
+    const composerTerminalContexts = workspaceContextEnabled ? sendCtx.terminalContexts : [];
+    const composerElementContexts = workspaceContextEnabled ? sendCtx.elementContexts : [];
+    const composerPreviewAnnotations = workspaceContextEnabled ? sendCtx.previewAnnotations : [];
+    const composerReviewComments = workspaceContextEnabled ? sendCtx.reviewComments : [];
+    const { trimmedPrompt, sendableTerminalContexts, hasSendableContent } =
+      deriveComposerSendState({
+        prompt: sendCtx.prompt,
+        imageCount: sendCtx.images.length,
+        terminalContexts: composerTerminalContexts,
+        elementContextCount:
+          composerElementContexts.length +
+          composerPreviewAnnotations.length +
+          composerReviewComments.length,
+      });
+    if (!hasSendableContent) return;
+
+    const images = [...sendCtx.images];
+    const terminalContexts = [...sendableTerminalContexts];
+    const elementContexts = [...composerElementContexts];
+    const previewAnnotations = [...composerPreviewAnnotations];
+    const reviewComments: ReviewCommentContext[] = [...composerReviewComments];
+    const attachments = await Promise.all(
+      images.map(async (image) => ({
+        type: "image" as const,
+        name: image.name,
+        mimeType: image.mimeType,
+        sizeBytes: image.sizeBytes,
+        dataUrl: await readFileAsDataUrl(image.file),
+      })),
+    );
+    // Another queue action may have landed while the images were read.
+    if (useQueuedTurnStore.getState().entriesByThreadKey[activeThreadKey] !== undefined) return;
+
+    useQueuedTurnStore.getState().enqueue({
+      threadKey: activeThreadKey,
+      environmentId: activeThread.environmentId,
+      threadId: activeThread.id,
+      queuedAt: new Date().toISOString(),
+      status: "queued",
+      userReleased: false,
+      failureMessage: null,
+      payload: {
+        text: buildOutgoingMessageText({
+          prompt: sendCtx.prompt,
+          terminalContexts,
+          elementContexts,
+          previewAnnotations,
+          reviewComments,
+          provider: sendCtx.selectedProvider,
+          model: sendCtx.selectedModel,
+          models: sendCtx.selectedProviderModels,
+          effort: sendCtx.selectedPromptEffort,
+        }),
+        title: buildOutgoingTitle({
+          prompt: trimmedPrompt,
+          firstImageName: images[0]?.name ?? null,
+          terminalContexts,
+          elementContexts,
+        }),
+        modelSelection: sendCtx.selectedModelSelection,
+        runtimeMode,
+        interactionMode,
+        workspaceContext: workspaceContextEnabled ? "project" : "none",
+        attachments,
+      },
+      draft: {
+        prompt: sendCtx.prompt,
+        images: attachments,
+        terminalContexts,
+        elementContexts,
+        previewAnnotations,
+        reviewComments,
+      },
+    });
+    promptRef.current = "";
+    clearComposerDraftContent(composerDraftTarget);
+    composerRef.current?.resetCursorState();
+  };
+
+  // Puts a queued message back into the composer so it can be edited. Refuses
+  // when the composer already has content, so nothing the user typed is lost.
+  const onEditQueuedTurn = async () => {
+    const entry = queuedTurn;
+    if (!entry || entry.status === "dispatching") return;
+    if (
+      promptRef.current.length > 0 ||
+      composerImagesRef.current.length > 0 ||
+      composerTerminalContextsRef.current.length > 0 ||
+      composerElementContextsRef.current.length > 0
+    ) {
+      toastManager.add({
+        type: "warning",
+        title: "Clear the composer before editing the queued message.",
+      });
+      return;
+    }
+    const images = await Promise.all(
+      entry.draft.images.map(async (image) => {
+        const file = await dataUrlToFile(image.dataUrl, image.name, image.mimeType);
+        return {
+          type: "image" as const,
+          id: randomUUID(),
+          name: image.name,
+          mimeType: image.mimeType,
+          sizeBytes: image.sizeBytes,
+          previewUrl: URL.createObjectURL(file),
+          file,
+        };
+      }),
+    );
+    useQueuedTurnStore.getState().remove(entry.threadKey);
+    promptRef.current = entry.draft.prompt;
+    composerImagesRef.current = images;
+    composerTerminalContextsRef.current = entry.draft.terminalContexts;
+    composerElementContextsRef.current = entry.draft.elementContexts;
+    setComposerDraftPrompt(composerDraftTarget, entry.draft.prompt);
+    addComposerDraftImages(composerDraftTarget, images);
+    setComposerDraftTerminalContexts(composerDraftTarget, entry.draft.terminalContexts);
+    setComposerDraftElementContexts(composerDraftTarget, entry.draft.elementContexts);
+    setComposerDraftPreviewAnnotations(composerDraftTarget, entry.draft.previewAnnotations);
+    setComposerDraftReviewComments(composerDraftTarget, entry.draft.reviewComments);
+    composerRef.current?.resetCursorState({
+      cursor: collapseExpandedComposerCursor(entry.draft.prompt, entry.draft.prompt.length),
+      prompt: entry.draft.prompt,
+      detectTrigger: true,
+    });
+  };
+
+  const onRemoveQueuedTurn = () => {
+    if (queuedTurn) useQueuedTurnStore.getState().remove(queuedTurn.threadKey);
+  };
+  const onSendQueuedTurnNow = () => {
+    if (queuedTurn) useQueuedTurnStore.getState().release(queuedTurn.threadKey);
   };
 
   const onInterrupt = async () => {
@@ -5779,6 +5892,17 @@ function ChatViewContent(props: ChatViewProps) {
                       ref={attachDraftHeroComposerAnchorRef}
                       className="relative z-10 mx-auto w-full max-w-3xl"
                     >
+                      {queuedTurn ? (
+                        <QueuedMessageCard
+                          prompt={queuedTurn.draft.prompt}
+                          attachmentCount={queuedTurn.draft.images.length}
+                          status={queuedTurn.status}
+                          failureMessage={queuedTurn.failureMessage}
+                          onEdit={() => void onEditQueuedTurn()}
+                          onRemove={onRemoveQueuedTurn}
+                          onSendNow={onSendQueuedTurnNow}
+                        />
+                      ) : null}
                       <ChatComposer
                         composerRef={composerRef}
                         composerDraftTarget={composerDraftTarget}
@@ -5837,6 +5961,14 @@ function ChatViewContent(props: ChatViewProps) {
                         composerTerminalContextsRef={composerTerminalContextsRef}
                         composerElementContextsRef={composerElementContextsRef}
                         onSend={onSend}
+                        canQueueForNextTurn={
+                          phase === "running" &&
+                          queuedTurn === null &&
+                          isServerThread &&
+                          !isLocalDraftThread &&
+                          !activeEnvironmentUnavailable
+                        }
+                        onQueueForNextTurn={onQueueForNextTurn}
                         onInterrupt={onInterrupt}
                         onImplementPlanInNewThread={onImplementPlanInNewThread}
                         onRespondToApproval={onRespondToApproval}

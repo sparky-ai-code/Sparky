@@ -5,9 +5,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
-import { ChatAttachment } from "@sparky/contracts";
+import { ChatAttachment, IsoDateTime, MessageId, ThreadId } from "@sparky/contracts";
 
-import { toPersistenceSqlError } from "../Errors.ts";
+import { toPersistenceSqlError, type ProjectionRepositoryError } from "../Errors.ts";
 import {
   GetProjectionThreadMessageInput,
   ProjectionThreadMessageRepository,
@@ -15,7 +15,107 @@ import {
   DeleteProjectionThreadMessagesInput,
   ListProjectionThreadMessagesInput,
   ProjectionThreadMessage,
+  ProjectionThreadMessageSearchHit,
 } from "../Services/ProjectionThreadMessages.ts";
+
+/** Escape LIKE wildcards so user input is matched literally (paired with `ESCAPE '\'`). */
+function escapeLikeWildcards(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+/**
+ * SQLite's LIKE folds only ASCII case, so it can prefilter a query only when
+ * the LIKE result equals the Unicode-aware match. Two ASCII letters have
+ * non-ASCII case equivalents (k ~ U+212A KELVIN SIGN, s ~ U+017F LONG S), and
+ * queries containing non-printable or non-ASCII text are also excluded. Other
+ * queries are matched in JavaScript on pages, so results stay exact.
+ */
+function canPrefilterWithLike(value: string): boolean {
+  return /^[\x20-\x7e]*$/.test(value) && !/[ks]/i.test(value);
+}
+
+/** Rows fetched per page when scanning for search hits. */
+const SEARCH_PAGE_SIZE = 200;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const SNIPPET_CONTEXT_CHARS = 60;
+const SNIPPET_LENGTH_CHARS = 160;
+
+const SearchProjectionThreadMessageFirstPageInput = Schema.Struct({
+  /** LIKE pattern for prefilterable queries; null means no SQL prefilter. */
+  likePattern: Schema.NullOr(Schema.String),
+  pageSize: Schema.Number,
+});
+
+const SearchProjectionThreadMessageCursorInput = Schema.Struct({
+  likePattern: Schema.NullOr(Schema.String),
+  /** Keyset cursor: rows strictly after (createdAt, messageId) in newest-first order. */
+  cursorCreatedAt: Schema.String,
+  cursorMessageId: Schema.String,
+  pageSize: Schema.Number,
+});
+
+interface SearchCursor {
+  readonly createdAt: string;
+  readonly messageId: string;
+}
+
+const SearchProjectionThreadMessageRow = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  text: Schema.String,
+  createdAt: IsoDateTime,
+});
+
+function buildSnippet(text: string, matchIndex: number): string {
+  let start = Math.max(0, matchIndex - SNIPPET_CONTEXT_CHARS);
+  let end = Math.min(text.length, start + SNIPPET_LENGTH_CHARS);
+  // Do not split a UTF-16 surrogate pair at either edge.
+  if (start > 0 && isLowSurrogate(text.charCodeAt(start))) {
+    start += 1;
+  }
+  if (end < text.length && isHighSurrogate(text.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(start, end).replace(/[\r\n]/g, " ");
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** Filters candidate rows with Unicode-aware case-insensitive matching, newest first. */
+function toSearchHits(
+  rows: ReadonlyArray<Schema.Schema.Type<typeof SearchProjectionThreadMessageRow>>,
+  query: string,
+  limit: number,
+): ReadonlyArray<ProjectionThreadMessageSearchHit> {
+  const pattern = new RegExp(escapeRegExp(query), "iu");
+  const hits: ProjectionThreadMessageSearchHit[] = [];
+  for (const row of rows) {
+    if (hits.length >= limit) {
+      break;
+    }
+    const match = pattern.exec(row.text);
+    if (match === null) {
+      continue;
+    }
+    hits.push({
+      threadId: row.threadId,
+      messageId: row.messageId,
+      snippet: buildSnippet(row.text, match.index),
+      createdAt: row.createdAt,
+    });
+  }
+  return hits;
+}
 
 const ProjectionThreadMessageDbRowSchema = ProjectionThreadMessage.mapFields(
   Struct.assign({
@@ -178,6 +278,103 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
       `,
   });
 
+  // Commander-internal messages (hidden = 1) and messages in archived, deleted,
+  // or hidden threads are not openable from the palette, so they are dropped
+  // before the page is taken. Messages without a thread row (LEFT JOIN miss)
+  // are kept. Pages follow created_at DESC, the same order the palette shows.
+  //
+  // The first page and the cursor pages are separate statements. A nullable
+  // `? IS NULL OR ...` cursor predicate would stop SQLite from seeking into
+  // idx_projection_thread_messages_created_message. The cursor uses a row-value
+  // comparison, which is the strict (createdAt, messageId) tie-breaker and can
+  // also seek into that index.
+  const searchProjectionThreadMessageFirstPageRows = SqlSchema.findAll({
+    Request: SearchProjectionThreadMessageFirstPageInput,
+    Result: SearchProjectionThreadMessageRow,
+    execute: ({ likePattern, pageSize }) =>
+      sql`
+        SELECT
+          m.thread_id AS "threadId",
+          m.message_id AS "messageId",
+          m.text AS "text",
+          m.created_at AS "createdAt"
+        FROM projection_thread_messages AS m
+        LEFT JOIN projection_threads AS t ON t.thread_id = m.thread_id
+        WHERE m.hidden = 0
+          AND (
+            t.thread_id IS NULL
+            OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
+          )
+          AND (${likePattern} IS NULL OR m.text LIKE ${likePattern} ESCAPE '\\')
+        ORDER BY m.created_at DESC, m.message_id DESC
+        LIMIT ${pageSize}
+      `,
+  });
+
+  const searchProjectionThreadMessageCursorRows = SqlSchema.findAll({
+    Request: SearchProjectionThreadMessageCursorInput,
+    Result: SearchProjectionThreadMessageRow,
+    execute: ({ likePattern, cursorCreatedAt, cursorMessageId, pageSize }) =>
+      sql`
+        SELECT
+          m.thread_id AS "threadId",
+          m.message_id AS "messageId",
+          m.text AS "text",
+          m.created_at AS "createdAt"
+        FROM projection_thread_messages AS m
+        LEFT JOIN projection_threads AS t ON t.thread_id = m.thread_id
+        WHERE m.hidden = 0
+          AND (
+            t.thread_id IS NULL
+            OR (t.deleted_at IS NULL AND t.archived_at IS NULL AND t.hidden = 0)
+          )
+          AND (${likePattern} IS NULL OR m.text LIKE ${likePattern} ESCAPE '\\')
+          AND (m.created_at, m.message_id) < (${cursorCreatedAt}, ${cursorMessageId})
+        ORDER BY m.created_at DESC, m.message_id DESC
+        LIMIT ${pageSize}
+      `,
+  });
+
+  /**
+   * Scans pages newest first until `limit` hits are found or rows run out.
+   * Memory stays bounded to one page, and common queries stop after a few pages.
+   */
+  const collectSearchHits = (
+    query: string,
+    limit: number,
+    likePattern: string | null,
+    cursor: SearchCursor | null,
+    hits: ReadonlyArray<ProjectionThreadMessageSearchHit>,
+  ): Effect.Effect<ReadonlyArray<ProjectionThreadMessageSearchHit>, ProjectionRepositoryError> =>
+    (cursor === null
+      ? searchProjectionThreadMessageFirstPageRows({
+          likePattern,
+          pageSize: SEARCH_PAGE_SIZE,
+        })
+      : searchProjectionThreadMessageCursorRows({
+          likePattern,
+          cursorCreatedAt: cursor.createdAt,
+          cursorMessageId: cursor.messageId,
+          pageSize: SEARCH_PAGE_SIZE,
+        })
+    ).pipe(
+      Effect.mapError(toPersistenceSqlError("ProjectionThreadMessageRepository.searchByText:query")),
+      Effect.flatMap((rows) => {
+        const combined = [...hits, ...toSearchHits(rows, query, limit - hits.length)];
+        const lastRow = rows.at(-1);
+        if (combined.length >= limit || rows.length < SEARCH_PAGE_SIZE || lastRow === undefined) {
+          return Effect.succeed(combined);
+        }
+        return collectSearchHits(
+          query,
+          limit,
+          likePattern,
+          { createdAt: lastRow.createdAt, messageId: lastRow.messageId },
+          combined,
+        );
+      }),
+    );
+
   const deleteProjectionThreadMessageRows = SqlSchema.void({
     Request: DeleteProjectionThreadMessagesInput,
     execute: ({ threadId }) =>
@@ -217,6 +414,16 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
       Effect.map((rows) => rows.map(toProjectionThreadMessage)),
     );
 
+  const searchByText: ProjectionThreadMessageRepositoryShape["searchByText"] = (input) => {
+    if (input.query.length === 0) {
+      return Effect.succeed([]);
+    }
+    const likePattern = canPrefilterWithLike(input.query)
+      ? `%${escapeLikeWildcards(input.query)}%`
+      : null;
+    return collectSearchHits(input.query, input.limit, likePattern, null, []);
+  };
+
   const deleteByThreadId: ProjectionThreadMessageRepositoryShape["deleteByThreadId"] = (input) =>
     deleteProjectionThreadMessageRows(input).pipe(
       Effect.mapError(
@@ -229,6 +436,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
     appendStreamingDelta,
     getByMessageId,
     listByThreadId,
+    searchByText,
     deleteByThreadId,
   } satisfies ProjectionThreadMessageRepositoryShape;
 });

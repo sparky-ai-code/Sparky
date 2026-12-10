@@ -27,6 +27,7 @@ import { flushSync } from "react-dom";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
 import { deriveTimelineEntries } from "../../session-logic";
+import { scrollToMessageWhenRendered } from "../../lib/scrollToMessage";
 import { type TurnDiffSummary } from "../../types";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
@@ -227,6 +228,13 @@ const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "d
 // Props (public API)
 // ---------------------------------------------------------------------------
 
+/** A search hit the user selected: jump to `messageId` once it is rendered. */
+export interface MessageFocusRequest {
+  readonly messageId: string;
+  /** Unique per selection, so selecting the same hit again still jumps. */
+  readonly requestId: string;
+}
+
 interface MessagesTimelineProps {
   isWorking: boolean;
   activeTurnInProgress: boolean;
@@ -261,6 +269,8 @@ interface MessagesTimelineProps {
   hideEmptyPlaceholder?: boolean;
   /** Called when the user scrolls near the top; loads the next page of older messages. */
   onStartReached?: () => void;
+  /** Search hit to jump to and highlight once its row is in `rows`. */
+  focusRequest?: MessageFocusRequest | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +310,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   autoScrollThreads = true,
   hideEmptyPlaceholder = false,
   onStartReached,
+  focusRequest,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -411,6 +422,51 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [rawRows, workspaceContextEnabled],
   );
   const rows = useStableRows(rowsForDisplay);
+
+  // Jump to a search hit. LegendList only mounts rows near the viewport, so the
+  // list must scroll to the target row index before the DOM highlight can find it.
+  // Rerunning on `rows` covers messages that arrive after the thread opens. The
+  // ref is keyed by request id, so each palette selection jumps once, including
+  // a repeated selection of the same message.
+  const handledFocusRequestIdRef = useRef<string | null>(null);
+  const expandedForFocusRequestIdRef = useRef<string | null>(null);
+  const cancelFocusHighlightRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelFocusHighlightRef.current?.(), []);
+  useEffect(() => {
+    if (!focusRequest || handledFocusRequestIdRef.current === focusRequest.requestId) {
+      return;
+    }
+    const rowIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === focusRequest.messageId,
+    );
+    if (rowIndex < 0) {
+      // The hit may sit inside a folded turn. Expand that turn once per request
+      // so its row mounts; the rows change then reruns this effect.
+      let targetTurnId: TurnId | null | undefined;
+      for (const entry of timelineEntries) {
+        if (entry.kind === "message" && entry.message.id === focusRequest.messageId) {
+          targetTurnId = entry.message.turnId;
+          break;
+        }
+      }
+      if (targetTurnId && expandedForFocusRequestIdRef.current !== focusRequest.requestId) {
+        expandedForFocusRequestIdRef.current = focusRequest.requestId;
+        const turnId = targetTurnId;
+        setExpandedTurnIds((previous) =>
+          previous.has(turnId) ? previous : new Set([...previous, turnId]),
+        );
+      }
+      return;
+    }
+    handledFocusRequestIdRef.current = focusRequest.requestId;
+    // Selecting a hit is manual navigation: stop live-follow so the next stream
+    // update does not scroll the selected message away.
+    onManualNavigation();
+    void listRef.current?.scrollToIndex({ index: rowIndex, animated: false, viewOffset: 24 });
+    cancelFocusHighlightRef.current?.();
+    cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusRequest.messageId);
+  }, [focusRequest, listRef, onManualNavigation, rows, timelineEntries]);
+
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,

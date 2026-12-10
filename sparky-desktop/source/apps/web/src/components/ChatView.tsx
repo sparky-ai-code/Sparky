@@ -223,7 +223,7 @@ import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
-import { MessagesTimeline } from "./chat/MessagesTimeline";
+import { MessagesTimeline, type MessageFocusRequest } from "./chat/MessagesTimeline";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
@@ -453,6 +453,8 @@ export type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       routeKind: "server";
       draftId?: never;
+      /** Search hit to scroll to and highlight once its message is loaded. */
+      focusRequest?: MessageFocusRequest | undefined;
     }
   | {
       environmentId: EnvironmentId;
@@ -462,6 +464,7 @@ export type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       routeKind: "draft";
       draftId: DraftId;
+      focusRequest?: MessageFocusRequest | undefined;
     };
 
 interface TerminalLaunchContext {
@@ -1477,6 +1480,21 @@ function ChatViewContent(props: ChatViewProps) {
       ),
     };
   }, [olderThreadMessages.olderMessages, serverThread]);
+
+  // A search hit can sit in an older page that is not loaded yet. Keep paging
+  // older messages until the target is present; the timeline then jumps to it.
+  const focusTargetMessageId = props.focusRequest?.messageId;
+  useEffect(() => {
+    if (focusTargetMessageId === undefined || !olderThreadMessages.hasOlderMessages) {
+      return;
+    }
+    const loaded =
+      visibleServerThread?.messages.some((message) => message.id === focusTargetMessageId) ??
+      false;
+    if (!loaded) {
+      olderThreadMessages.loadOlderMessages();
+    }
+  }, [focusTargetMessageId, olderThreadMessages, visibleServerThread]);
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? visibleServerThread : localDraftThread;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
@@ -5768,6 +5786,7 @@ function ChatViewContent(props: ChatViewProps) {
                     : EMPTY_PROVIDER_SKILLS
                 }
                 anchorMessageId={timelineAnchorMessageId}
+                focusRequest={props.focusRequest}
                 onAnchorReady={onTimelineAnchorReady}
                 onAnchorSizeChanged={onTimelineAnchorSizeChanged}
                 onStartReached={olderThreadMessages.loadOlderMessages}

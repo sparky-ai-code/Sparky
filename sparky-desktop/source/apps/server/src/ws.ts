@@ -61,6 +61,8 @@ import {
   type TerminalError,
   type TerminalEvent,
   type TerminalMetadataStreamEvent,
+  THREAD_MESSAGE_SEARCH_DEFAULT_LIMIT,
+  ThreadSearchMessagesError,
   WS_METHODS,
   WsRpcGroup,
 } from "@sparky/contracts";
@@ -83,6 +85,7 @@ import { abandonQueuedCheckpointRevert } from "./orchestration/checkpointRevertL
 import { threadDetailReplayLimit } from "./orchestration/threadResumeStrategy.ts";
 import * as OrchestrationEngine from "./orchestration/Services/OrchestrationEngine.ts";
 import * as ProjectionSnapshotQuery from "./orchestration/Services/ProjectionSnapshotQuery.ts";
+import * as ProjectionThreadMessages from "./persistence/Services/ProjectionThreadMessages.ts";
 import {
   observeRpcEffect as instrumentRpcEffect,
   observeRpcStream as instrumentRpcStream,
@@ -436,6 +439,7 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.serverGetProcessDiagnostics, AuthOrchestrationReadScope],
   [WS_METHODS.serverGetProcessResourceHistory, AuthOrchestrationReadScope],
   [WS_METHODS.serverSignalProcess, AuthOrchestrationOperateScope],
+  [WS_METHODS.threadsSearchMessages, AuthOrchestrationReadScope],
   [WS_METHODS.memoryList, AuthOrchestrationReadScope],
   [WS_METHODS.memoryAdd, AuthOrchestrationOperateScope],
   [WS_METHODS.memoryUpdate, AuthOrchestrationOperateScope],
@@ -620,6 +624,8 @@ const makeWsRpcLayer = (
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const memoryStore = yield* MemoryStore.MemoryStoreService;
+      const projectionThreadMessages =
+        yield* ProjectionThreadMessages.ProjectionThreadMessageRepository;
       const whiteboardStore = yield* WhiteboardStore.WhiteboardStoreService;
       const docsStore = yield* DocsStore.DocsStoreService;
       const spreadsheetStore = yield* SpreadsheetStore.SpreadsheetStoreService;
@@ -1962,6 +1968,29 @@ const makeWsRpcLayer = (
               ).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
             }),
             { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.threadsSearchMessages]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.threadsSearchMessages,
+            projectionThreadMessages
+              .searchByText({
+                query: input.query.trim(),
+                limit: input.limit ?? THREAD_MESSAGE_SEARCH_DEFAULT_LIMIT,
+              })
+              .pipe(
+                Effect.map((hits) => ({ hits })),
+                Effect.tapError((cause) =>
+                  Effect.logError("thread message search failed", { cause }),
+                ),
+                Effect.mapError(
+                  (cause) =>
+                    new ThreadSearchMessagesError({
+                      message: "Failed to search thread messages",
+                      cause,
+                    }),
+                ),
+              ),
+            { "rpc.aggregate": "threads" },
           ),
         [WS_METHODS.memoryList]: (input) =>
           observeRpcEffect(WS_METHODS.memoryList, memoryStore.list(input), {

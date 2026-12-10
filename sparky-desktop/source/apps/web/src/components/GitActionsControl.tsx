@@ -1020,6 +1020,19 @@ export function useGitActionsControl({
   const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
   const [pendingDefaultBranchAction, setPendingDefaultBranchAction] =
     useState<PendingDefaultBranchAction | null>(null);
+  // The hook stays mounted across threads, so dialog state from one repository must not carry
+  // into another (or into a thread with no repository at all).
+  const gitScopeKey = enabled ? (gitCwd ?? null) : null;
+  const [editGitScopeKey, setEditGitScopeKey] = useState(gitScopeKey);
+  if (editGitScopeKey !== gitScopeKey) {
+    setEditGitScopeKey(gitScopeKey);
+    setIsCommitDialogOpen(false);
+    setDialogCommitMessage("");
+    setExcludedFiles(new Set());
+    setIsEditingFiles(false);
+    setIsPublishDialogOpen(false);
+    setPendingDefaultBranchAction(null);
+  }
   const activeGitActionProgressRef = useRef<ActiveGitActionProgress | null>(null);
   const sourceControlScope = useMemo(
     () => ({ environmentId: activeEnvironmentId, cwd: gitCwd }),

@@ -151,7 +151,7 @@ import {
   nextProjectScriptId,
   projectScriptIdFromCommand,
 } from "~/projectScripts";
-import { newDraftId, newMessageId, newThreadId, randomUUID } from "~/lib/utils";
+import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
 import { resolveSelectableProvider } from "../providerModels";
 import { serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
@@ -1522,6 +1522,11 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
   const queuedTurn = useQueuedTurnEntry(activeThreadKey);
+  // Reads the thread on screen at the time of the call, not the one the closure saw.
+  const latestThreadKeyRef = useRef(activeThreadKey);
+  useEffect(() => {
+    latestThreadKeyRef.current = activeThreadKey;
+  }, [activeThreadKey]);
   const [timelineAnchor, setTimelineAnchor] = useState<{
     readonly threadKey: string | null;
     readonly messageId: MessageId | null;
@@ -4848,6 +4853,29 @@ function ChatViewContent(props: ChatViewProps) {
       return null;
     });
     if (attachments === null) return;
+
+    // Anything that changed the composer while the files were read (a normal
+    // send, an edit, typing) means the captured draft is stale. Queue nothing,
+    // so the same content cannot go out twice.
+    const latest = composerRef.current?.getSendContext();
+    const sameDraft =
+      latest !== undefined &&
+      latest.prompt === sendCtx.prompt &&
+      latest.images.map((image) => image.id).join("|") === images.map((image) => image.id).join("|") &&
+      JSON.stringify(latest.terminalContexts) === JSON.stringify(sendCtx.terminalContexts) &&
+      JSON.stringify(latest.elementContexts) === JSON.stringify(sendCtx.elementContexts) &&
+      JSON.stringify(latest.previewAnnotations) === JSON.stringify(sendCtx.previewAnnotations) &&
+      JSON.stringify(latest.reviewComments) === JSON.stringify(sendCtx.reviewComments);
+    if (!sameDraft) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: "The composer changed while the message was being queued.",
+          description: "Nothing was queued. Send it again if you still want it queued.",
+        }),
+      );
+      return;
+    }
     // Another queue action may have landed while the images were read.
     if (useQueuedTurnStore.getState().entriesByThreadKey[activeThreadKey] !== undefined) return;
 
@@ -4860,6 +4888,7 @@ function ChatViewContent(props: ChatViewProps) {
       userReleased: false,
       failureMessage: null,
       payload: {
+        messageId: newMessageId(),
         text: buildOutgoingMessageText({
           prompt: sendCtx.prompt,
           terminalContexts,
@@ -4885,7 +4914,9 @@ function ChatViewContent(props: ChatViewProps) {
       },
       draft: {
         prompt: sendCtx.prompt,
-        images: attachments,
+        // Keep each image's id, so removing a preview annotation later still
+        // removes its screenshot after an Edit.
+        images: images.map((image, index) => ({ ...attachments[index]!, id: image.id })),
         terminalContexts,
         elementContexts,
         previewAnnotations,
@@ -4893,30 +4924,9 @@ function ChatViewContent(props: ChatViewProps) {
       },
     });
 
-    // Clear the composer only if it still holds what was queued. Text typed while
-    // the files were read stays where it is, so nothing the user typed is lost.
-    const latest = composerRef.current?.getSendContext();
-    const unchanged =
-      latest !== undefined &&
-      latest.prompt === sendCtx.prompt &&
-      latest.images.length === images.length &&
-      latest.terminalContexts.length === sendCtx.terminalContexts.length &&
-      latest.elementContexts.length === sendCtx.elementContexts.length &&
-      latest.previewAnnotations.length === sendCtx.previewAnnotations.length &&
-      latest.reviewComments.length === sendCtx.reviewComments.length;
-    if (unchanged) {
-      promptRef.current = "";
-      clearComposerDraftContent(composerDraftTarget);
-      composerRef.current?.resetCursorState();
-    } else {
-      toastManager.add(
-        stackedThreadToast({
-          type: "success",
-          title: "Message queued.",
-          description: "The text you typed while queuing is still in the composer.",
-        }),
-      );
-    }
+    promptRef.current = "";
+    clearComposerDraftContent(composerDraftTarget);
+    composerRef.current?.resetCursorState();
   };
 
   // Puts a queued message back into the composer so it can be edited. The entry
@@ -4938,7 +4948,7 @@ function ChatViewContent(props: ChatViewProps) {
         const file = await dataUrlToFile(image.dataUrl, image.name, image.mimeType);
         return {
           type: "image" as const,
-          id: randomUUID(),
+          id: image.id,
           name: image.name,
           mimeType: image.mimeType,
           sizeBytes: image.sizeBytes,
@@ -4961,6 +4971,15 @@ function ChatViewContent(props: ChatViewProps) {
       return null;
     });
     if (images === null) return;
+    // The user may have switched threads while the files were read. The composer
+    // on screen is then another thread's, so keep this message held for its own thread.
+    if (latestThreadKeyRef.current !== entry.threadKey) {
+      store.update(entry.threadKey, {
+        status: "held",
+        failureMessage: "Still queued: open its thread to edit it.",
+      });
+      return;
+    }
     if (composerHasDraftContent()) {
       // The user typed while the files were read. Keep the message queued rather
       // than overwrite their text.

@@ -4,11 +4,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@sparky/client-runtime/state/runtime";
-import type { EnvironmentThreadShell } from "@sparky/client-runtime/state/shell";
-import type { ModelSelection } from "@sparky/contracts";
 import { useEffect, useRef } from "react";
 
-import { newMessageId } from "~/lib/utils";
 import {
   type QueuedTurnEntry,
   resolveQueuedTurnReadiness,
@@ -18,15 +15,8 @@ import { useThreadShells } from "../state/entities";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 
-function isSameModelSelection(a: ModelSelection, b: ModelSelection): boolean {
-  return (
-    a.instanceId === b.instanceId &&
-    a.model === b.model &&
-    JSON.stringify(a.options ?? null) === JSON.stringify(b.options ?? null)
-  );
-}
-
 function describeFailure(result: AtomCommandResult<unknown, unknown>): string {
+  if (result._tag !== "Failure") return "the request failed.";
   if (isAtomCommandInterrupted(result)) return "the request was interrupted.";
   const error = squashAtomCommandFailure(result);
   return error instanceof Error ? error.message : "the request failed.";
@@ -52,48 +42,41 @@ export function QueuedTurnDispatcher() {
 
   // The send closes over the latest command functions. The ref keeps the effect
   // from re-running just because those identities changed.
-  const sendRef = useRef<(entry: QueuedTurnEntry, shell: EnvironmentThreadShell) => Promise<void>>(
-    async () => {},
-  );
-  sendRef.current = async (entry, shell) => {
-    const store = useQueuedTurnStore.getState();
+  const sendRef = useRef<(entry: QueuedTurnEntry) => Promise<void>>(async () => {});
+  sendRef.current = async (entry) => {
     const hold = (reason: string) =>
-      store.update(entry.threadKey, {
+      useQueuedTurnStore.getState().update(entry.threadKey, {
         status: "held",
         userReleased: false,
         failureMessage: `Not sent: ${reason}`,
       });
     try {
-      // The server builds the turn from the thread's stored settings, so the model
-      // and modes the message was composed with are saved first.
-      if (!isSameModelSelection(entry.payload.modelSelection, shell.modelSelection)) {
-        const result = await updateThreadMetadata({
-          environmentId: entry.environmentId,
-          input: { threadId: entry.threadId, modelSelection: entry.payload.modelSelection },
-        });
-        if (result._tag === "Failure") return hold(describeFailure(result));
-      }
-      if (entry.payload.runtimeMode !== shell.runtimeMode) {
-        const result = await setThreadRuntimeMode({
-          environmentId: entry.environmentId,
-          input: {
-            threadId: entry.threadId,
-            runtimeMode: entry.payload.runtimeMode,
-            createdAt: new Date().toISOString(),
-          },
-        });
-        if (result._tag === "Failure") return hold(describeFailure(result));
-      }
-      if (entry.payload.interactionMode !== shell.interactionMode) {
-        const result = await setThreadInteractionMode({
-          environmentId: entry.environmentId,
-          input: {
-            threadId: entry.threadId,
-            interactionMode: entry.payload.interactionMode,
-            createdAt: new Date().toISOString(),
-          },
-        });
-        if (result._tag === "Failure") return hold(describeFailure(result));
+      // The server builds the turn from the thread's stored settings. The shell
+      // snapshot can be stale, so the model and modes are always written.
+      const modelResult = await updateThreadMetadata({
+        environmentId: entry.environmentId,
+        input: { threadId: entry.threadId, modelSelection: entry.payload.modelSelection },
+      });
+      if (modelResult._tag === "Failure") return hold(describeFailure(modelResult));
+      const runtimeResult = await setThreadRuntimeMode({
+        environmentId: entry.environmentId,
+        input: {
+          threadId: entry.threadId,
+          runtimeMode: entry.payload.runtimeMode,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      if (runtimeResult._tag === "Failure") return hold(describeFailure(runtimeResult));
+      const interactionResult = await setThreadInteractionMode({
+        environmentId: entry.environmentId,
+        input: {
+          threadId: entry.threadId,
+          interactionMode: entry.payload.interactionMode,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      if (interactionResult._tag === "Failure") {
+        return hold(describeFailure(interactionResult));
       }
 
       const result = await startThreadTurn({
@@ -101,7 +84,7 @@ export function QueuedTurnDispatcher() {
         input: {
           threadId: entry.threadId,
           message: {
-            messageId: newMessageId(),
+            messageId: entry.payload.messageId,
             role: "user",
             text: entry.payload.text,
             attachments: entry.payload.attachments,
@@ -124,7 +107,9 @@ export function QueuedTurnDispatcher() {
 
   useEffect(() => {
     const store = useQueuedTurnStore.getState();
-    for (const entry of Object.values(entriesByThreadKey)) {
+    // Read the live entries, not the render snapshot: an Edit may have claimed
+    // one since this effect was scheduled.
+    for (const entry of Object.values(store.entriesByThreadKey)) {
       if (entry.status !== "queued") continue;
       const shell = shells.find(
         (candidate) =>
@@ -146,7 +131,7 @@ export function QueuedTurnDispatcher() {
       }
       // Mark it before the request leaves, so a re-run of this effect cannot send it twice.
       store.update(entry.threadKey, { status: "dispatching", failureMessage: null });
-      void sendRef.current(entry, shell);
+      void sendRef.current(entry);
     }
   }, [entriesByThreadKey, shells]);
 

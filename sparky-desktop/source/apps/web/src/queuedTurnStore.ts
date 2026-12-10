@@ -1,5 +1,6 @@
 import type {
   EnvironmentId,
+  MessageId,
   ModelSelection,
   OrchestrationThreadShell,
   PreviewAnnotationPayload,
@@ -29,6 +30,8 @@ export interface QueuedTurnImage {
 }
 
 export interface QueuedTurnPayload {
+  /** Fixed when the message is queued, so a retry carries the same message identity. */
+  readonly messageId: MessageId;
   readonly text: string;
   readonly title: string;
   readonly modelSelection: ModelSelection;
@@ -40,7 +43,8 @@ export interface QueuedTurnPayload {
 
 export interface QueuedTurnDraft {
   readonly prompt: string;
-  readonly images: QueuedTurnImage[];
+  /** Keeps each composer image id, which preview annotations are matched by. */
+  readonly images: Array<QueuedTurnImage & { readonly id: string }>;
   readonly terminalContexts: TerminalContextDraft[];
   readonly elementContexts: ElementContextDraft[];
   readonly previewAnnotations: PreviewAnnotationPayload[];
@@ -84,7 +88,11 @@ export function resolveQueuedTurnReadiness(shell: QueuedTurnShellSnapshot): Queu
   if (shell.session?.activeTurnId != null) return "busy";
   if (shell.hasPendingApprovals || shell.hasPendingUserInput) return "busy";
   const latestTurn = shell.latestTurn;
-  if (latestTurn === null) return "settled";
+  if (latestTurn === null) {
+    // An interrupted or errored session can lose its latest turn in the projection.
+    const status = shell.session?.status;
+    return status === "interrupted" || status === "error" ? "failed" : "settled";
+  }
   if (latestTurn.state === "running") return "busy";
   if (latestTurn.state === "completed") return "settled";
   return "failed";
@@ -122,15 +130,23 @@ export function restoreQueuedTurnEntries(
   const restored: Record<string, QueuedTurnEntry> = {};
   for (const [threadKey, value] of Object.entries(entries)) {
     if (!isQueuedTurnEntryShape(value)) continue;
-    restored[threadKey] =
-      value.status === "dispatching"
-        ? {
-            ...value,
-            status: "held",
-            userReleased: false,
-            failureMessage: "Not sent: the app closed before the message was confirmed.",
-          }
-        : { ...value, userReleased: false };
+    if (value.status === "dispatching") {
+      restored[threadKey] = {
+        ...value,
+        status: "held",
+        userReleased: false,
+        failureMessage: "Not sent: the app closed before the message was confirmed.",
+      };
+    } else if (value.status === "editing") {
+      restored[threadKey] = {
+        ...value,
+        status: "held",
+        userReleased: false,
+        failureMessage: "Still queued: the edit was interrupted by a reload.",
+      };
+    } else {
+      restored[threadKey] = { ...value, userReleased: false };
+    }
   }
   return restored;
 }
@@ -151,6 +167,13 @@ const resilientLocalStorage: StateStorage = {
       localStorage.setItem(name, value);
     } catch (error) {
       console.error("Could not save queued messages.", error);
+      // The stored copy is now stale. Drop it, so a reload cannot resend a message
+      // that was already dispatched or removed in memory.
+      try {
+        localStorage.removeItem(name);
+      } catch {
+        // Nothing more can be done: storage is unavailable.
+      }
     }
   },
   removeItem: (name) => {

@@ -1734,7 +1734,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // turn. While a turn runs it is always consumed, so it can never steer the turn.
   const handleQueueShortcut = (event: KeyboardEvent): boolean => {
     if (!canQueueForNextTurn || event.isComposing) return false;
-    if (!isChatQueueShortcut(event, keybindings)) return false;
+    if (!isChatQueueShortcut(event, keybindings, { context: { terminalOpen } })) return false;
     if (composerSendState.hasSendableContent) onQueueForNextTurn?.();
     return true;
   };

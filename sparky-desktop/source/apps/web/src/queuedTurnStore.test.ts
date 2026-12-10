@@ -102,6 +102,14 @@ describe("resolveQueuedTurnReadiness", () => {
     expect(resolveQueuedTurnReadiness(shell())).toBe("settled");
   });
 
+  it("is failed when the session was interrupted even without a latest turn", () => {
+    expect(
+      resolveQueuedTurnReadiness(
+        shell({ session: { status: "interrupted", activeTurnId: null } as never }),
+      ),
+    ).toBe("failed");
+  });
+
   it("is failed when the latest turn errored or was interrupted", () => {
     expect(resolveQueuedTurnReadiness(shell({ latestTurn: latestTurn("error") as never }))).toBe(
       "failed",
@@ -159,6 +167,14 @@ describe("restoreQueuedTurnEntries", () => {
     expect(restored.k?.status).toBe("held");
     expect(restored.k?.userReleased).toBe(false);
     expect(restored.k?.failureMessage).toContain("Not sent");
+  });
+
+  it("holds a message caught mid-edit by a reload", () => {
+    const restored = restoreQueuedTurnEntries({
+      entriesByThreadKey: { k: entry("k", { status: "editing" }) },
+    });
+    expect(restored.k?.status).toBe("held");
+    expect(restored.k?.failureMessage).toContain("Still queued");
   });
 
   it("keeps waiting messages queued but clears the release flag", () => {

@@ -1040,13 +1040,14 @@ function ComposerCommandKeyPlugin(props: {
       (event) => handleCommand("Tab", event),
       COMMAND_PRIORITY_HIGH,
     );
-    // Every other key also reaches the composer, so configurable shortcuts such as
-    // chat.queue work. Keys with their own command above are left to those.
+    // Every other key also reaches the composer first, so a configured chat.queue
+    // binding on Tab or an arrow key works. The composer returns false for keys that
+    // are not the queue shortcut, which leaves them to their own handlers above.
     const unregisterKeyDown = editor.registerCommand(
       KEY_DOWN_COMMAND,
       (event) => {
-        if (event.key === "Enter" || event.key === "Tab") return false;
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") return false;
+        // Enter has its own command, which also checks the queue shortcut.
+        if (event.key === "Enter") return false;
         return handleCommand("KeyDown", event);
       },
       COMMAND_PRIORITY_HIGH,

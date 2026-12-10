@@ -2473,14 +2473,25 @@ function ChatViewContent(props: ChatViewProps) {
     setThreadFindQuery(query);
     setThreadFindIndex(0);
   }, []);
+  // Step from the displayed (clamped) index, not the stored one. The stored
+  // index can exceed the match count after a revert shrinks the results.
   const onThreadFindNext = useCallback(() => {
-    setThreadFindIndex((index) => stepThreadFindIndex(index, threadFindMatches.length, "next"));
-  }, [threadFindMatches.length]);
+    setThreadFindIndex(stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "next"));
+  }, [threadFindMatches.length, threadFindSafeIndex]);
   const onThreadFindPrevious = useCallback(() => {
-    setThreadFindIndex((index) =>
-      stepThreadFindIndex(index, threadFindMatches.length, "previous"),
+    setThreadFindIndex(
+      stepThreadFindIndex(threadFindSafeIndex, threadFindMatches.length, "previous"),
     );
-  }, [threadFindMatches.length]);
+  }, [threadFindMatches.length, threadFindSafeIndex]);
+
+  // Search covers the whole thread, not just the loaded window. While a search
+  // is open, page in older history so a match there is not reported as absent.
+  const { hasOlderMessages: threadFindHasOlder, loadOlderMessages: threadFindLoadOlder } =
+    olderThreadMessages;
+  useEffect(() => {
+    if (!threadFindOpen || threadFindQuery.trim().length === 0) return;
+    if (threadFindHasOlder) threadFindLoadOlder();
+  }, [threadFindOpen, threadFindQuery, threadFindHasOlder, threadFindLoadOlder]);
 
   useEffect(() => {
     setThreadFindOpen(false);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  applyThreadFindHighlights,
+  clearThreadFindHighlights,
   findThreadFindMatches,
   findThreadFindOccurrences,
   formatThreadFindCounter,
@@ -93,5 +95,45 @@ describe("formatThreadFindCounter", () => {
   it("shows no results and hides for a blank query", () => {
     expect(formatThreadFindCounter(-1, 0, "x")).toBe("No results");
     expect(formatThreadFindCounter(-1, 0, " ")).toBe("");
+  });
+});
+
+describe("thread find highlight ownership", () => {
+  type Registry = Map<string, { ranges: unknown[] }>;
+
+  function installFakeHighlightApi(): Registry {
+    const registry: Registry = new Map();
+    class FakeHighlight {
+      readonly ranges: unknown[];
+      constructor(...ranges: unknown[]) {
+        this.ranges = ranges;
+      }
+    }
+    const css = {
+      highlights: {
+        set: (name: string, highlight: { ranges: unknown[] }) => registry.set(name, highlight),
+        delete: (name: string) => registry.delete(name),
+      },
+    };
+    Object.assign(globalThis, { CSS: css, Highlight: FakeHighlight });
+    return registry;
+  }
+
+  it("keeps another timeline's ranges when one timeline repaints or clears", () => {
+    const registry = installFakeHighlightApi();
+    const left = { id: "left" } as unknown as Range;
+    const right = { id: "right" } as unknown as Range;
+
+    applyThreadFindHighlights("left", [left], left);
+    applyThreadFindHighlights("right", [right], null);
+    expect(registry.get("thread-find")?.ranges).toEqual([left, right]);
+    expect(registry.get("thread-find-active")?.ranges).toEqual([left]);
+
+    clearThreadFindHighlights("left");
+    expect(registry.get("thread-find")?.ranges).toEqual([right]);
+    expect(registry.has("thread-find-active")).toBe(false);
+
+    clearThreadFindHighlights("right");
+    expect(registry.has("thread-find")).toBe(false);
   });
 });

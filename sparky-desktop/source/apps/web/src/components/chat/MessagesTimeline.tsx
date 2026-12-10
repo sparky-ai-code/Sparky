@@ -14,6 +14,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -37,7 +38,9 @@ import {
 import ChatMarkdown from "../ChatMarkdown";
 import {
   applyThreadFindHighlights,
+  clearThreadFindHighlights,
   collectThreadFindRanges,
+  revealThreadFindRange,
   type ThreadFindActive,
 } from "./threadFind.logic";
 import {
@@ -422,6 +425,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     null,
   );
 
+  const findHighlightOwner = useId();
   const findActiveMessageId = threadFindActive?.messageId ?? null;
   const findActiveOccurrence = threadFindActive?.occurrence ?? 0;
   const findScrollKeyRef = useRef<string | null>(null);
@@ -486,7 +490,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     if (!timelineViewportElement) return;
     if (threadFindQuery.trim().length === 0) {
       findRevealKeyRef.current = null;
-      applyThreadFindHighlights([], null);
+      clearThreadFindHighlights(findHighlightOwner);
       return;
     }
     let frame: number | null = null;
@@ -503,12 +507,12 @@ export const MessagesTimeline = memo(function MessagesTimeline({
           activeRange = ranges[findActiveOccurrence] ?? null;
         }
       }
-      applyThreadFindHighlights(allRanges, activeRange);
+      applyThreadFindHighlights(findHighlightOwner, allRanges, activeRange);
       if (activeRange) {
         const revealKey = `${threadFindQuery}|${findActiveMessageId}|${findActiveOccurrence}`;
         if (findRevealKeyRef.current !== revealKey) {
           findRevealKeyRef.current = revealKey;
-          activeRange.startContainer.parentElement?.scrollIntoView({ block: "nearest" });
+          revealThreadFindRange(activeRange);
         }
       }
     };
@@ -522,9 +526,15 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       observer.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, [timelineViewportElement, threadFindQuery, findActiveMessageId, findActiveOccurrence]);
+  }, [
+    timelineViewportElement,
+    threadFindQuery,
+    findActiveMessageId,
+    findActiveOccurrence,
+    findHighlightOwner,
+  ]);
 
-  useEffect(() => () => applyThreadFindHighlights([], null), []);
+  useEffect(() => () => clearThreadFindHighlights(findHighlightOwner), [findHighlightOwner]);
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);
   const [minimapHitStripWidth, setMinimapHitStripWidth] = useState(0);
   const handleAnchorReady = useCallback(

@@ -192,11 +192,20 @@ interface HighlightRegistryLike {
   delete(name: string): boolean;
 }
 
+interface ThreadFindOwnerHighlights {
+  readonly all: ReadonlyArray<Range>;
+  readonly active: ReadonlyArray<Range>;
+}
+
 /**
- * Paints matches via the CSS Custom Highlight API. Silently does nothing where
- * the API is unavailable, so the bar still scrolls and counts.
+ * Highlights are tracked per timeline owner. The CSS registry only holds one
+ * `thread-find` entry, so every owner's ranges are combined on each write.
+ * Split view mounts two timelines, and each must only replace its own ranges.
  */
-export function applyThreadFindHighlights(allRanges: Range[], activeRange: Range | null): void {
+const threadFindHighlightsByOwner = new Map<string, ThreadFindOwnerHighlights>();
+
+/** Rewrites the shared CSS highlight entries from every owner's ranges. */
+function syncThreadFindRegistry(): void {
   const registry = (globalThis.CSS as unknown as { highlights?: HighlightRegistryLike } | undefined)
     ?.highlights;
   const HighlightCtor = (
@@ -204,15 +213,77 @@ export function applyThreadFindHighlights(allRanges: Range[], activeRange: Range
   ).Highlight;
   if (!registry || !HighlightCtor) return;
 
+  const allRanges: Range[] = [];
+  const activeRanges: Range[] = [];
+  for (const owner of threadFindHighlightsByOwner.values()) {
+    allRanges.push(...owner.all);
+    activeRanges.push(...owner.active);
+  }
+
   if (allRanges.length === 0) {
     registry.delete("thread-find");
   } else {
     registry.set("thread-find", new HighlightCtor(...allRanges));
   }
 
-  if (activeRange) {
-    registry.set("thread-find-active", new HighlightCtor(activeRange));
-  } else {
+  if (activeRanges.length === 0) {
     registry.delete("thread-find-active");
+  } else {
+    registry.set("thread-find-active", new HighlightCtor(...activeRanges));
+  }
+}
+
+/**
+ * Paints matches for one timeline via the CSS Custom Highlight API. `owner`
+ * identifies the timeline so other timelines' highlights are left alone.
+ * Silently does nothing where the API is unavailable, so the bar still
+ * scrolls and counts.
+ */
+export function applyThreadFindHighlights(
+  owner: string,
+  allRanges: Range[],
+  activeRange: Range | null,
+): void {
+  if (allRanges.length === 0 && activeRange === null) {
+    threadFindHighlightsByOwner.delete(owner);
+  } else {
+    threadFindHighlightsByOwner.set(owner, {
+      all: allRanges,
+      active: activeRange ? [activeRange] : [],
+    });
+  }
+  syncThreadFindRegistry();
+}
+
+/** Removes only `owner`'s highlights, leaving other timelines' ranges painted. */
+export function clearThreadFindHighlights(owner: string): void {
+  threadFindHighlightsByOwner.delete(owner);
+  syncThreadFindRegistry();
+}
+
+/**
+ * Scrolls the nearest scrollable ancestor just enough to bring `range` into
+ * view. Scrolling the range's parent element instead aligns the whole
+ * paragraph, which can leave a match near its end below the viewport.
+ */
+export function revealThreadFindRange(range: Range): void {
+  const rect = range.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return;
+  const margin = 24;
+  let node: HTMLElement | null = range.startContainer.parentElement;
+  while (node) {
+    const scrollable =
+      node.scrollHeight > node.clientHeight &&
+      /(auto|scroll)/.test(getComputedStyle(node).overflowY);
+    if (scrollable) {
+      const box = node.getBoundingClientRect();
+      if (rect.top < box.top) {
+        node.scrollTop += rect.top - box.top - margin;
+      } else if (rect.bottom > box.bottom) {
+        node.scrollTop += rect.bottom - box.bottom + margin;
+      }
+      return;
+    }
+    node = node.parentElement;
   }
 }

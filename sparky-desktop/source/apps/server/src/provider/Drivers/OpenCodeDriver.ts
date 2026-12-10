@@ -55,9 +55,13 @@ export const MIN_OPENCODE_VERSION = "1.0.0";
 export const OPENCODE_NPM_PACKAGE = "opencode-ai";
 const OPENCODE_INSTANCE_ID = ProviderInstanceId.make("opencode");
 const DETECT_TIMEOUT_MS = 4_000;
-const PROBE_TIMEOUT_MS = 20_000;
-/** Budget for selecting each model in turn to read its options. */
-const MODEL_OPTIONS_PROBE_TIMEOUT_MS = 60_000;
+/**
+ * One deadline for the whole probe (handshake plus selecting each model to read
+ * its options). The probe runs while the server starts, so it must end well
+ * inside the backend readiness window (60s by default). Models not reached before
+ * the deadline report no options.
+ */
+const PROBE_TIMEOUT_MS = 30_000;
 
 const configSchema = Schema.Struct({
   binaryPath: OpenCodeSettings.fields.binaryPath,
@@ -223,7 +227,7 @@ async function probeOpenCodeModels(
     onRequest: async () => ({ outcome: { outcome: "cancelled" } }),
     onExit: () => undefined,
   });
-  let timer = setTimeout(() => proc.kill(), PROBE_TIMEOUT_MS);
+  const timer = setTimeout(() => proc.kill(), PROBE_TIMEOUT_MS);
   try {
     await proc.request("initialize", {
       protocolVersion: ACP_PROTOCOL_VERSION,
@@ -234,9 +238,6 @@ async function probeOpenCodeModels(
     if (!option) {
       return { ok: false, detail: "OpenCode did not report a model list." };
     }
-    // Selecting every model takes longer than the list read, so it gets its own budget.
-    clearTimeout(timer);
-    timer = setTimeout(() => proc.kill(), MODEL_OPTIONS_PROBE_TIMEOUT_MS);
     const slugs = [...new Set([...option.models.map((model) => model.value), ...extraSlugs])];
     const optionsByModel = await probeModelOptionDescriptors(
       proc,

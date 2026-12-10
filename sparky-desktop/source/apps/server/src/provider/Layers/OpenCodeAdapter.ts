@@ -741,14 +741,17 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           }
           const plan = input.interactionMode === "plan";
           const wantedMode = acpModeId(state.modes, plan);
+          // Decide the switch before beginTurn overwrites state.session.model.
+          const switchTarget =
+            model && state.modelConfigId && model !== state.session.model ? model : undefined;
           const active = beginTurn(state, model ?? "");
           const threadId = input.threadId;
           yield* Effect.tryPromise({
             try: async () => {
-              if (model && state.modelConfigId && model !== state.session.model) {
+              if (switchTarget && state.modelConfigId) {
                 const switched = await proc.request<AcpSetConfigResult | null>(
                   "session/set_config_option",
-                  { sessionId: acpSessionId, configId: state.modelConfigId, value: model },
+                  { sessionId: acpSessionId, configId: state.modelConfigId, value: switchTarget },
                 );
                 // The thinking level and context window depend on the model, so use the
                 // options it reports.

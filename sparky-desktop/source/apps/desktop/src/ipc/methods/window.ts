@@ -6,8 +6,10 @@ import {
   DesktopThemeSchema,
   PickFolderOptionsSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  SaveTextFileOptionsSchema,
   type DesktopEnvironmentBootstrap,
 } from "@sparky/contracts";
+import * as Fs from "node:fs/promises";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -188,6 +190,40 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
       selectedPath.value,
     );
     return Option.getOrElse(converted, () => selectedPath.value);
+  }),
+});
+
+export class SaveTextFileWriteError extends Schema.TaggedErrorClass<SaveTextFileWriteError>()(
+  "SaveTextFileWriteError",
+  {
+    filePath: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to write the saved text file at ${this.filePath}.`;
+  }
+}
+
+export const saveTextFile = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SAVE_TEXT_FILE_CHANNEL,
+  payload: SaveTextFileOptionsSchema,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.saveTextFile")(function* (options) {
+    const dialog = yield* ElectronDialog.ElectronDialog;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const selectedPath = yield* dialog.showSaveDialog({
+      owner: yield* electronWindow.focusedMainOrFirst,
+      defaultPath: Option.some(options.defaultFileName),
+    });
+    if (Option.isNone(selectedPath)) return false;
+
+    const filePath = selectedPath.value;
+    yield* Effect.tryPromise({
+      try: () => Fs.writeFile(filePath, options.contents, "utf8"),
+      catch: (cause) => new SaveTextFileWriteError({ filePath, cause }),
+    });
+    return true;
   }),
 });
 

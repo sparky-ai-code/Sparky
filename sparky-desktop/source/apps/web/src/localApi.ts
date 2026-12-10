@@ -288,6 +288,24 @@ function createBrowserLocalApi(): LocalApi {
         if (!window.desktopBridge) return null;
         return window.desktopBridge.pickFolder(options);
       },
+      saveTextFile: async (options) => {
+        if (window.desktopBridge) {
+          return window.desktopBridge.saveTextFile(options);
+        }
+        // Browser: no native save dialog, so trigger a download of the file instead.
+        const url = URL.createObjectURL(new Blob([options.contents], { type: "text/markdown" }));
+        try {
+          const anchor = document.createElement("a");
+          anchor.href = url;
+          anchor.download = options.defaultFileName;
+          anchor.rel = "noopener";
+          anchor.click();
+        } finally {
+          // Defer revoke so the browser has started the download before the URL is released.
+          setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+        return true;
+      },
       confirm: async (message) => {
         if (window.desktopBridge) {
           return window.desktopBridge.confirm(message);

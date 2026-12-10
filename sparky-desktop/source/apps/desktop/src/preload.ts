@@ -265,6 +265,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
   pickFileOrFolder: (options) =>
     ipcRenderer.invoke(IpcChannels.PICK_FILE_OR_FOLDER_CHANNEL, options),
+  saveTextFile: (options) => ipcRenderer.invoke(IpcChannels.SAVE_TEXT_FILE_CHANNEL, options),
   confirm: (message) => ipcRenderer.invoke(IpcChannels.CONFIRM_CHANNEL, message),
   setTheme: (theme) => ipcRenderer.invoke(IpcChannels.SET_THEME_CHANNEL, theme),
   showContextMenu: (items, position) =>

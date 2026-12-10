@@ -47,6 +47,7 @@ import {
   openExternal,
   pickFileOrFolder,
   pickFolder,
+  saveTextFile,
   setTheme,
   showContextMenu,
   showNotification,
@@ -106,6 +107,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
 
   yield* ipc.handle(pickFolder);
   yield* ipc.handle(pickFileOrFolder);
+  yield* ipc.handle(saveTextFile);
   yield* ipc.handle(confirm);
   yield* ipc.handle(setTheme);
   yield* ipc.handle(showContextMenu);

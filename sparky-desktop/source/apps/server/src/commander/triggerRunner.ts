@@ -91,6 +91,11 @@ export interface TriggerRunnerPorts {
     readonly resolution: TriggerResolution;
     readonly output: string;
   }) => Promise<void>;
+  /**
+   * The Commander that owns the trigger now. Read when the outcome is delivered, because a
+   * re-command can move the trigger while it is being judged. Defaults to the trigger's own owner.
+   */
+  readonly currentCommanderId?: (trigger: Trigger) => Promise<string>;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
 }
@@ -144,12 +149,14 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       return;
     }
 
-    // Terminal outcome: record, then decide what the user sees.
+    // Terminal outcome: record, then decide what the user sees. The judge above may have run for
+    // a while, and a re-command can have moved the trigger meanwhile, so the owner is read now.
     retryState.delete(key);
+    const commanderId = ports.currentCommanderId ? await ports.currentCommanderId(trigger) : trigger.commanderId;
     const resolution = resolutionFor(decision);
     const shownInChat = shouldShowInChat(trigger.displayMode, resolution);
     await ports.appendActivity({
-      commanderId: trigger.commanderId,
+      commanderId,
       triggerId: trigger.id,
       triggerName: trigger.name,
       threadId: event.threadId,
@@ -160,7 +167,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       shownInChat,
     });
     await ports.reportToInbox({
-      commanderId: trigger.commanderId,
+      commanderId,
       message: describeOutcome({
         triggerName: trigger.name,
         threadId: event.threadId,
@@ -171,7 +178,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
     });
     if (shownInChat) {
       await ports.showInChat({
-        commanderId: trigger.commanderId,
+        commanderId,
         threadId: event.threadId,
         triggerName: trigger.name,
         resolution,

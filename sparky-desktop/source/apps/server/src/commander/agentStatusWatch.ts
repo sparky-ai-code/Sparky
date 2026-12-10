@@ -158,8 +158,13 @@ export function watchSignalFromEvent(
 }
 
 export interface AgentStatusWatchDeps {
-  /** The Commander that owns a background thread, or null for any other thread. */
+  /** The Commander that owns a background thread, or null for any other thread. May be inactive. */
   readonly ownerOf: (threadId: string) => Promise<string | null>;
+  /**
+   * Whether a new watch may be started for this owner, checked after the owner moves are followed.
+   * Defaults to true. The composition root admits a commanded owner, or one being handed over.
+   */
+  readonly isWatchable?: (commanderId: string) => Promise<boolean>;
   /** Reads the agent's session now. Null when the thread no longer exists. */
   readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
   /** Posts one outcome to the owner's chat. */
@@ -239,6 +244,8 @@ export interface AgentStatusWatch {
    * held reports go to it. With null (rolled back), everything stays with the old Commander.
    */
   readonly endTransfer: (fromCommanderId: string, toCommanderId: string | null) => void;
+  /** Whether a hand-over of this Commander's watches is in progress. */
+  readonly isHandingOver: (commanderId: string) => boolean;
 }
 
 export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusWatch {
@@ -349,15 +356,27 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
       return;
     }
     const movesBefore = moves.length;
-    let commanderId = await deps.ownerOf(threadId);
-    if (commanderId === null) return;
+    const ownerRead = await deps.ownerOf(threadId);
+    if (ownerRead === null) return;
     // A hand-over that committed during the lookup moved the owner after it was read. Follow it.
-    for (const move of moves.slice(movesBefore)) {
-      if (move.from === commanderId) commanderId = move.to;
-    }
-    // Check again: the owner lookup is async, so another start may have arrived.
+    // The owner is checked only after that, because a hand-over deactivates the old Commander
+    // before its watches move, so the read owner may already be inactive.
+    let commanderId = followMoves(ownerRead, movesBefore);
+    if (deps.isWatchable && !(await deps.isWatchable(commanderId))) return;
+    // The checks are async, so a hand-over may have committed since. Follow it again.
+    commanderId = followMoves(ownerRead, movesBefore);
+    // Check again: another start may have arrived during the lookups.
     if (watches.has(threadId)) return;
     install(threadId, newWatch(commanderId));
+  };
+
+  /** Applies the owner moves committed since `fromIndex` to an owner read at that point. */
+  const followMoves = (owner: string, fromIndex: number): string => {
+    let current = owner;
+    for (const move of moves.slice(fromIndex)) {
+      if (move.from === current) current = move.to;
+    }
+    return current;
   };
 
   const onDelta = (threadId: string, messageId: string, text: string) => {
@@ -416,6 +435,8 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
       if (delivery.report.commanderId !== commanderId) continue;
       clearTimer(delivery);
       deliveries.delete(delivery);
+      // A report held for a hand-over is dropped too, so it is not kept (or released) after cancel.
+      heldDeliveries.delete(delivery);
     }
   };
 
@@ -442,6 +463,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
 
   return {
     moveOwner,
+    isHandingOver: (commanderId) => heldCommanders.has(commanderId),
     beginTransfer: (fromCommanderId) => {
       heldCommanders.add(fromCommanderId);
     },

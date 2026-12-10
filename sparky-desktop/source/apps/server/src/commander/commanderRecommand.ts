@@ -38,6 +38,8 @@ export interface RecommandThreadSnapshot {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly messages: ReadonlyArray<{
+    /** Message id from the read model. Needed to tell messages accepted later apart. */
+    readonly id?: string | undefined;
     readonly role: string;
     readonly text: string;
     readonly hidden?: boolean | undefined;
@@ -155,6 +157,42 @@ export function buildHandoverText(input: {
   ].join("\n");
 }
 
+/**
+ * Visible user messages in `after` that `before` did not have. The read model prunes old
+ * messages, so positions shift and the ids are what identify a message.
+ */
+export function userMessagesAcceptedSince(
+  before: RecommandThreadSnapshot["messages"],
+  after: RecommandThreadSnapshot["messages"],
+): ReadonlyArray<{ readonly role: string; readonly text: string }> {
+  const known = new Set<string>();
+  for (const message of before) {
+    if (message.id !== undefined) known.add(message.id);
+  }
+  return after
+    .filter(
+      (message) =>
+        message.id !== undefined &&
+        !known.has(message.id) &&
+        message.role === "user" &&
+        message.hidden !== true &&
+        message.text.trim().length > 0,
+    )
+    .map((message) => ({ role: message.role, text: clip(message.text) }));
+}
+
+/** The hidden turn that gives the new thread the messages sent to the old one during the summary. */
+export function buildCatchUpText(messages: ReadonlyArray<{ readonly role: string; readonly text: string }>): string {
+  return [
+    "<re-command-catch-up>",
+    "While the earlier thread was being regenerated, the user sent these messages to it. They were not in the handover, so take them into account.",
+    ...messages.map((message) => `[${message.role}]\n${message.text}`),
+    "</re-command-catch-up>",
+    "",
+    "Reply in one sentence to confirm you have them.",
+  ].join("\n");
+}
+
 function asCommanderError(cause: unknown): CommanderError {
   if (Schema.is(CommanderError)(cause)) return cause;
   return new CommanderError({
@@ -239,6 +277,14 @@ export function makeCommanderRecommandHandler(
           });
         }
         throw cause;
+      }
+
+      // The old thread accepted messages while the summary and the handover were running, and they
+      // are not in the handover text. The hand-over has committed, so a fresh read holds them all.
+      const latest = await ports.readThread(threadId);
+      const missed = latest ? userMessagesAcceptedSince(thread.messages, latest.messages) : [];
+      if (missed.length > 0) {
+        await ports.ask(newThreadId, buildCatchUpText(missed));
       }
 
       publish({ commanderId: threadId, status: "done", newThreadId, recordedAt: ports.now() });

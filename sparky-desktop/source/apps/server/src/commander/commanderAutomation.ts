@@ -30,7 +30,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { makeBackgroundRunner } from "./backgroundRunner.ts";
-import { createAgentStatusWatch, type AgentSnapshot } from "./agentStatusWatch.ts";
+import { createAgentStatusWatch, type AgentSnapshot, type AgentStatusWatch } from "./agentStatusWatch.ts";
 import { makeCommanderChat } from "./commanderChat.ts";
 import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
 import { makeCommanderReplyCapture } from "./commanderReplyCapture.ts";
@@ -181,14 +181,15 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
 
   // Watches each background agent a Commander starts or messages, and reports finished,
   // blocked and failed agents to that Commander's chat without being asked.
-  const statusWatch = createAgentStatusWatch({
+  // Typed, because the isWatchable callback below refers back to it.
+  const statusWatch: AgentStatusWatch = createAgentStatusWatch({
     // Ownership is kept after un-command, so a trigger that was still judging can send a late
-    // follow-up. Only a currently commanded owner is watched, and re-commanding restores that.
-    ownerOf: async (threadId) => {
-      const owner = await input.triggers.backgroundOwner(threadId);
-      if (owner === null) return null;
-      return (await input.isActiveCommander(owner)) ? owner : null;
-    },
+    // follow-up. Admission (isWatchable) decides whether that owner is watched.
+    ownerOf: (threadId) => input.triggers.backgroundOwner(threadId),
+    // Only a currently commanded owner is watched, and re-commanding restores that. An owner that
+    // is being handed over is also admitted: the old Commander is deactivated before its watches move.
+    isWatchable: async (commanderId) =>
+      statusWatch.isHandingOver(commanderId) || (await input.isActiveCommander(commanderId)),
     readAgent: input.readAgent,
     report: (report) => chat.showAgentOutcome(report),
     timers: {

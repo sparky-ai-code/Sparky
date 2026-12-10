@@ -304,7 +304,13 @@ export function createCommanderStore(input: {
       from.active = false;
       from.replacedBy = input.toThreadId;
       index.commanders[input.toThreadId] = next;
-      await writeIndex(index);
+      try {
+        await writeIndex(index);
+      } catch (cause) {
+        // The hand-over did not commit, so the old Commander is still the active one. Restart its schedule.
+        await notifyAutomationListeners("startAutomation", input.fromThreadId);
+        throw cause;
+      }
       await notifyAutomationListeners("startAutomation", input.toThreadId);
       return toRecord(next);
     });

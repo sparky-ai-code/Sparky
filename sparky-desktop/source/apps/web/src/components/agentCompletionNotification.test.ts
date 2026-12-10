@@ -1,10 +1,20 @@
-import type { OrchestrationLatestTurn, OrchestrationSession, TurnId } from "@sparky/contracts";
+import type {
+  EventId,
+  OrchestrationLatestTurn,
+  OrchestrationSession,
+  OrchestrationThreadActivity,
+  TurnId,
+} from "@sparky/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  advanceAttentionTracking,
   advanceTurnTracking,
+  AGENT_ATTENTION_APPROVAL_FALLBACK,
+  AGENT_ATTENTION_INPUT_FALLBACK,
   AGENT_NOTIFICATION_FALLBACK_BODY,
   AGENT_NOTIFICATION_MAX_CHARS,
+  buildAgentAttentionBody,
   buildAgentFailureNotificationBody,
   buildAgentNotificationBody,
   markdownToPlainText,
@@ -244,5 +254,138 @@ describe("advanceTurnTracking", () => {
     );
     expect(first.outcome).not.toBeNull();
     expect(flicker.outcome).toBeNull();
+  });
+});
+
+describe("advanceAttentionTracking", () => {
+  const waiting = (approval: boolean, input: boolean) => ({
+    hasPendingApprovals: approval,
+    hasPendingUserInput: input,
+  });
+
+  it("only records state on the first observation, so reopening the app replays nothing", () => {
+    const { attention, state } = advanceAttentionTracking(null, waiting(true, false));
+    expect(attention).toBeNull();
+    expect(state).toEqual({ approval: true, input: false });
+  });
+
+  it("reports an approval when its flag rises, and not again while it stays set", () => {
+    const idle = advanceAttentionTracking(null, waiting(false, false)).state;
+    const blocked = advanceAttentionTracking(idle, waiting(true, false));
+    expect(blocked.attention).toBe("approval");
+    const still = advanceAttentionTracking(blocked.state, waiting(true, false));
+    expect(still.attention).toBeNull();
+  });
+
+  it("reports a question when the input flag rises", () => {
+    const idle = advanceAttentionTracking(null, waiting(false, false)).state;
+    const asked = advanceAttentionTracking(idle, waiting(false, true));
+    expect(asked.attention).toBe("input");
+  });
+
+  it("reports again after the flag clears and rises a second time", () => {
+    const first = advanceAttentionTracking(
+      advanceAttentionTracking(null, waiting(false, false)).state,
+      waiting(true, false),
+    );
+    const cleared = advanceAttentionTracking(first.state, waiting(false, false));
+    expect(cleared.attention).toBeNull();
+    const second = advanceAttentionTracking(cleared.state, waiting(true, false));
+    expect(second.attention).toBe("approval");
+  });
+
+  it("prefers approval when both flags rise in one step", () => {
+    const idle = advanceAttentionTracking(null, waiting(false, false)).state;
+    const both = advanceAttentionTracking(idle, waiting(true, true));
+    expect(both.attention).toBe("approval");
+  });
+});
+
+describe("buildAgentAttentionBody", () => {
+  const activity = (
+    id: string,
+    kind: string,
+    payload: unknown,
+    createdAt = "2026-01-01T00:00:02.000Z",
+  ): OrchestrationThreadActivity => ({
+    id: id as EventId,
+    tone: kind === "user-input.requested" ? "info" : "approval",
+    kind,
+    summary: kind,
+    payload,
+    turnId: turn("turn-1"),
+    createdAt,
+  });
+
+  it("names the pending command when the approval is loaded", () => {
+    const body = buildAgentAttentionBody("approval", [
+      activity("e1", "approval.requested", {
+        requestId: "r1",
+        requestKind: "command",
+        detail: "pnpm test",
+      }),
+    ]);
+    expect(body).toBe("Needs your approval to run pnpm test");
+  });
+
+  it("keeps command text literal, including underscores and asterisks", () => {
+    const body = buildAgentAttentionBody("approval", [
+      activity("e1", "approval.requested", {
+        requestId: "r1",
+        requestKind: "command",
+        detail: "cat __init__.py *.md",
+      }),
+    ]);
+    expect(body).toBe("Needs your approval to run cat __init__.py *.md");
+  });
+
+  it("uses the generic approval line when no activity is loaded", () => {
+    expect(buildAgentAttentionBody("approval", [])).toBe(AGENT_ATTENTION_APPROVAL_FALLBACK);
+  });
+
+  it("drops an approval that was already resolved", () => {
+    const body = buildAgentAttentionBody("approval", [
+      activity("e1", "approval.requested", {
+        requestId: "r1",
+        requestKind: "command",
+        detail: "rm -rf x",
+      }),
+      activity("e2", "approval.resolved", { requestId: "r1" }, "2026-01-01T00:00:03.000Z"),
+    ]);
+    expect(body).toBe(AGENT_ATTENTION_APPROVAL_FALLBACK);
+  });
+
+  it("quotes the first question of the pending input request", () => {
+    const body = buildAgentAttentionBody("input", [
+      activity("e1", "user-input.requested", {
+        requestId: "r2",
+        questions: [
+          {
+            id: "q1",
+            header: "Scope",
+            question: "Should the migration keep the old column?",
+            options: [{ label: "Yes", description: "Keep it" }],
+          },
+        ],
+      }),
+    ]);
+    expect(body).toBe("Has a question for you: Should the migration keep the old column?");
+  });
+
+  it("uses the generic input line when the question is not loaded", () => {
+    expect(buildAgentAttentionBody("input", [])).toBe(AGENT_ATTENTION_INPUT_FALLBACK);
+  });
+
+  it("caps a long command at the notification limit", () => {
+    const longCommand = `echo ${"word ".repeat(200)}`;
+    const body = buildAgentAttentionBody("approval", [
+      activity("e1", "approval.requested", {
+        requestId: "r1",
+        requestKind: "command",
+        detail: longCommand,
+      }),
+    ]);
+    expect(body.length).toBeLessThanOrEqual(AGENT_NOTIFICATION_MAX_CHARS);
+    expect(body.endsWith("…")).toBe(true);
   });
 });

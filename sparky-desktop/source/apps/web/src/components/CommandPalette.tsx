@@ -32,6 +32,7 @@ import {
   FolderPlusIcon,
   LinkIcon,
   MessageSquareIcon,
+  RotateCcwIcon,
   SettingsIcon,
   SquarePenIcon,
 } from "lucide-react";
@@ -64,7 +65,7 @@ import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useEnvironments, usePrimaryEnvironment } from "../state/environments";
-import { useProjects, useThread, useThreadShells } from "../state/entities";
+import { useProjects, useThread, useThreadMessages, useThreadShells } from "../state/entities";
 import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -124,6 +125,7 @@ import {
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteResults } from "./CommandPaletteResults";
+import { dispatchRetryLastTurn, findRetryableTurn } from "./retryTurn";
 import { AzureDevOpsIcon, BitbucketIcon, GitHubIcon, GitLabIcon } from "./Icons";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadRowLeadingStatus, ThreadRowTrailingStatus } from "./ThreadStatusIndicators";
@@ -536,6 +538,28 @@ function OpenCommandPaletteDialog(props: {
   const projects = useProjects();
   const threads = useThreadShells();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  // Retry targets the thread on screen, so the action is offered only when that
+  // thread has a failed latest turn that can be resent. Hidden messages are
+  // included so a failed hidden turn is not offered.
+  const retryTargetRef = useMemo(
+    () =>
+      activeThread
+        ? { environmentId: activeThread.environmentId, threadId: activeThread.id }
+        : null,
+    [activeThread],
+  );
+  const retryTargetMessages = useThreadMessages(retryTargetRef);
+  const retryTargetAvailable = useMemo(() => {
+    if (!activeThread) return false;
+    const sessionStatus = activeThread.session?.status ?? null;
+    if (sessionStatus === "running" || sessionStatus === "starting") return false;
+    return (
+      findRetryableTurn({
+        latestTurn: activeThread.latestTurn ?? null,
+        messages: retryTargetMessages,
+      }) !== null
+    );
+  }, [activeThread, retryTargetMessages]);
   const [viewStack, setViewStack] = useState<CommandPaletteView[]>([]);
   const currentView = viewStack.at(-1) ?? null;
   const [browseGeneration, setBrowseGeneration] = useState(0);
@@ -1123,6 +1147,21 @@ function OpenCommandPaletteDialog(props: {
       keepOpen: true,
       run: async () => {
         startAddProjectBrowse(wslAddProjectEnvironmentOption.environmentId);
+      },
+    });
+  }
+
+  if (retryTargetAvailable && activeThread) {
+    const retryThreadId = activeThread.id;
+    actionItems.push({
+      kind: "action",
+      value: "action:retry-last-turn",
+      searchTerms: ["retry", "resend", "last turn", "failed", "try again", "rerun"],
+      title: "Retry last turn",
+      icon: <RotateCcwIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "thread.retry",
+      run: async () => {
+        dispatchRetryLastTurn(retryThreadId);
       },
     });
   }

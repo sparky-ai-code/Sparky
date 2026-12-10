@@ -113,6 +113,7 @@ import {
   PanelsTopLeftIcon,
   PowerIcon,
   RadioIcon,
+  LoaderIcon,
   RefreshCwIcon,
   RocketIcon,
   RouteIcon,
@@ -235,6 +236,10 @@ interface TimelineRowActivityState {
   isWorking: boolean;
   isRevertingCheckpoint: boolean;
   activeTurnInProgress: boolean;
+  /** Turn whose error row offers Retry, or null when retry is not available. */
+  retryableTurnId: TurnId | null;
+  isRetryingTurn: boolean;
+  onRetryLastTurn: (() => void) | undefined;
 }
 
 const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
@@ -292,6 +297,10 @@ interface MessagesTimelineProps {
   threadFindRevealToken?: number;
   /** Called when the user scrolls near the top; loads the next page of older messages. */
   onStartReached?: () => void;
+  /** Turn whose failed error row should offer Retry; null hides the action. */
+  retryableTurnId?: TurnId | null;
+  isRetryingTurn?: boolean;
+  onRetryLastTurn?: (() => void) | undefined;
   /** Search hit to jump to and highlight once its row is in `rows`. */
   focusRequest?: MessageFocusRequest | undefined;
 }
@@ -336,6 +345,9 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   threadFindActive = null,
   threadFindRevealToken = 0,
   onStartReached,
+  retryableTurnId = null,
+  isRetryingTurn = false,
+  onRetryLastTurn,
   focusRequest,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
@@ -767,8 +779,18 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       isWorking,
       isRevertingCheckpoint,
       activeTurnInProgress,
+      retryableTurnId,
+      isRetryingTurn,
+      onRetryLastTurn,
     }),
-    [activeTurnInProgress, isRevertingCheckpoint, isWorking],
+    [
+      activeTurnInProgress,
+      isRevertingCheckpoint,
+      isWorking,
+      retryableTurnId,
+      isRetryingTurn,
+      onRetryLastTurn,
+    ],
   );
 
   // Stable renderItem — no closure deps. Row components read shared state
@@ -3134,6 +3156,11 @@ const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: {
     (workEntry.diffStats.additions > 0 || workEntry.diffStats.deletions > 0);
   const expandedBody = buildToolCallExpandedBody(workEntry, workspaceRoot);
   const canExpand = expandedBody !== null;
+  const showRetry =
+    workEntry.tone === "error" &&
+    activity.retryableTurnId !== null &&
+    workEntry.turnId === activity.retryableTurnId &&
+    activity.onRetryLastTurn !== undefined;
   const iconWrapperClass = cn(
     "flex size-6 shrink-0 items-center justify-center",
     showWarningIndicator
@@ -3208,6 +3235,27 @@ const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: {
               ) : null}
             </p>
           </div>
+          {showRetry ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-label="Retry last turn"
+              disabled={activity.isRetryingTurn}
+              onClick={(event) => {
+                event.stopPropagation();
+                activity.onRetryLastTurn?.();
+              }}
+              onPointerDown={stopRowToggle}
+              onKeyDown={stopRowToggle}
+            >
+              {activity.isRetryingTurn ? (
+                <LoaderIcon className="animate-spin" aria-hidden />
+              ) : (
+                <RefreshCwIcon aria-hidden />
+              )}
+              Retry
+            </Button>
+          ) : null}
           <div className="flex shrink-0 items-center gap-px text-muted-foreground/55">
             <span
               className="flex size-4 shrink-0 items-center justify-center"

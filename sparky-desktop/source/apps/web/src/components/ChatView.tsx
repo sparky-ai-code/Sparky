@@ -212,6 +212,7 @@ import {
   buildOutgoingTitle,
   dataUrlToFile,
   formatOutgoingPrompt,
+  IMAGE_ONLY_BOOTSTRAP_PROMPT,
 } from "./chat/outgoingTurnPayload";
 import {
   type QueuedTurnDraft,
@@ -243,6 +244,12 @@ import { NoActiveThreadState } from "./NoActiveThreadState";
 import { resolveEffectiveEnvMode } from "./BranchToolbar.logic";
 import { ProviderStatusBanner } from "./chat/ProviderStatusBanner";
 import { ThreadErrorBanner } from "./chat/ThreadErrorBanner";
+import {
+  canRetryLastTurn,
+  findRetryableTurn,
+  rebuildRetryAttachments,
+  subscribeRetryLastTurn,
+} from "./retryTurn";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import {
   DRAFT_HERO_TRANSITION_ANIMATION_ID,
@@ -269,6 +276,7 @@ import {
   type LocalDispatchSnapshot,
   PullRequestDialogState,
   cloneComposerImageForRetry,
+  fetchAttachmentDataUrl,
   deriveLockedProvider,
   readFileAsDataUrl,
   reconcileMountedTerminalThreadIds,
@@ -2191,6 +2199,44 @@ function ChatViewContent(props: ChatViewProps) {
     });
   }, []);
   const serverMessages = activeThread?.messages;
+  // The pending retry is keyed by the thread that started it, so another
+  // thread's failed turn never shows a pending Retry.
+  const [retryingThreadId, setRetryingThreadId] = useState<string | null>(null);
+  const isRetryingLastTurn = retryingThreadId !== null && retryingThreadId === activeThread?.id;
+  // Hidden Commander messages are filtered out of `visibleServerThread`, but
+  // retry needs them to recognise a failed hidden turn, so read the full list.
+  const retryCandidateMessages = useMemo(
+    () =>
+      serverThread === null
+        ? []
+        : prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages),
+    [olderThreadMessages.olderMessages, serverThread],
+  );
+  const retryableTurn = useMemo(
+    () => findRetryableTurn({ latestTurn: activeLatestTurn, messages: retryCandidateMessages }),
+    [activeLatestTurn, retryCandidateMessages],
+  );
+  const latestTurnKey = activeThread ? `${activeThread.id}:${activeLatestTurn?.turnId ?? ""}` : "";
+  // Once the retry is accepted, the failed turn can still read as the latest
+  // error until the server projects the new turn. Keep Retry hidden until the
+  // latest turn moves on, so a second click cannot submit the prompt again.
+  const [acceptedRetryKey, setAcceptedRetryKey] = useState<string | null>(null);
+  const awaitingRetryAcceptance = acceptedRetryKey !== null && acceptedRetryKey === latestTurnKey;
+  const retryIdle = canRetryLastTurn({
+    retryableTurn,
+    sessionStatus: activeThread?.session?.status ?? null,
+    isWorking,
+    hasPendingApproval: activePendingApproval !== null,
+    hasPendingUserInput: activePendingUserInput !== null,
+  });
+  // Stay visible as a spinner while the retry is in flight; the thread turns
+  // "working" during that window, so the idle check alone would hide it.
+  const showRetryAction =
+    retryableTurn !== null && !awaitingRetryAcceptance && (retryIdle || isRetryingLastTurn);
+  // Lets an in-flight retry confirm the failed turn is still the latest one
+  // before it dispatches; read through a ref because the request is async.
+  const latestTurnKeyRef = useRef(latestTurnKey);
+  latestTurnKeyRef.current = latestTurnKey;
   const serverAttachmentIds = useMemo(() => {
     const attachmentIds = new Set<string>();
     for (const message of serverMessages ?? []) {
@@ -4923,6 +4969,156 @@ function ChatViewContent(props: ChatViewProps) {
     }
   };
 
+  const onRetryLastTurn = async () => {
+    // Share the send reservation: a Send made during the image fetch would
+    // otherwise start a newer turn that this retry then re-sends over.
+    if (!activeThread || retryableTurn === null || isRetryingLastTurn) return;
+    if (sendInFlightRef.current || awaitingRetryAcceptance) return;
+    if (!retryIdle) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: "Nothing to retry",
+          description: "Retry is available once the latest turn fails and the thread is idle.",
+        }),
+      );
+      return;
+    }
+    const threadId = activeThread.id;
+    const failedTurnKey = `${threadId}:${retryableTurn.turnId}`;
+    // The composer handle is shared across split panes, so trust its model only
+    // when it belongs to this thread. Otherwise keep the stored thread model.
+    const retrySendContext = composerRef.current?.getSendContext();
+    const retryModelSelection: ModelSelection =
+      (retrySendContext?.activeThreadId === threadId
+        ? retrySendContext.selectedModelSelection
+        : null) ?? activeThread.modelSelection;
+    sendInFlightRef.current = true;
+    setRetryingThreadId(threadId);
+    try {
+      const { uploads, droppedCount } = await rebuildRetryAttachments({
+        attachments: retryableTurn.attachments,
+        resolveUrl: (attachmentId) => serverAttachmentUrlById.get(attachmentId),
+        readDataUrl: fetchAttachmentDataUrl,
+      });
+      if (latestTurnKeyRef.current !== failedTurnKey) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: "Retry cancelled",
+            description: "The thread moved on while the retry was being prepared.",
+          }),
+        );
+        return;
+      }
+      if (droppedCount > 0) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: "Retrying without some images",
+            description: `${droppedCount} image${droppedCount === 1 ? "" : "s"} could not be fetched again and ${droppedCount === 1 ? "was" : "were"} left out.`,
+          }),
+        );
+      }
+      // The image-only bootstrap text is a placeholder, not user content.
+      const hasRealText =
+        retryableTurn.text.trim().length > 0 &&
+        !retryableTurn.text.includes(IMAGE_ONLY_BOOTSTRAP_PROMPT);
+      if (!hasRealText && uploads.length === 0) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Could not retry",
+            description: "The failed message has no text or images left to send.",
+          }),
+        );
+        return;
+      }
+      // Settings the user changed in the composer without sending still apply
+      // to the retry, as they do for a normal Send. The stored thread is the
+      // fallback when no composer override exists.
+      const settingsResult = await persistThreadSettingsForNextTurn({
+        threadId,
+        createdAt: new Date().toISOString(),
+        modelSelection: retryModelSelection,
+        runtimeMode,
+        interactionMode,
+      });
+      if (settingsResult._tag === "Failure") {
+        if (!isAtomCommandInterrupted(settingsResult)) {
+          const error = squashAtomCommandFailure(settingsResult);
+          setThreadError(
+            threadId,
+            error instanceof Error ? error.message : "Failed to save thread settings for the retry.",
+          );
+        }
+        return;
+      }
+      beginLocalDispatch({ preparingWorktree: false });
+      const startResult = await startThreadTurn({
+        environmentId,
+        input: {
+          threadId,
+          message: {
+            messageId: newMessageId(),
+            role: "user",
+            text: retryableTurn.text,
+            attachments: uploads,
+          },
+          modelSelection: retryModelSelection,
+          titleSeed: activeThread.title,
+          runtimeMode,
+          interactionMode,
+          workspaceContext: workspaceContextEnabled ? "project" : "none",
+          createdAt: new Date().toISOString(),
+        },
+      });
+      if (startResult._tag === "Failure") {
+        resetLocalDispatch();
+        if (!isAtomCommandInterrupted(startResult)) {
+          const error = squashAtomCommandFailure(startResult);
+          setThreadError(
+            threadId,
+            error instanceof Error ? error.message : "Failed to retry the turn.",
+          );
+        }
+        return;
+      }
+      setAcceptedRetryKey(failedTurnKey);
+      setThreadError(threadId, null);
+      // A Stop pressed while the retry was dispatching applies to the retry
+      // turn that was just accepted, as it does for a normal Send.
+      if (stopRequestedDuringDispatchRef.current) {
+        stopRequestedDuringDispatchRef.current = false;
+        const interruptResult = await interruptThreadTurn({
+          environmentId,
+          input: buildThreadTurnInterruptInput(activeThread),
+        });
+        if (interruptResult._tag === "Failure" && !isAtomCommandInterrupted(interruptResult)) {
+          const error = squashAtomCommandFailure(interruptResult);
+          setThreadError(
+            threadId,
+            error instanceof Error ? error.message : "Failed to interrupt the current turn.",
+          );
+        }
+      }
+    } finally {
+      sendInFlightRef.current = false;
+      // Drop any Stop still pending from dispatch so it cannot interrupt a later Send.
+      stopRequestedDuringDispatchRef.current = false;
+      setRetryingThreadId((current) => (current === threadId ? null : current));
+    }
+  };
+  // Keybinding and palette fire a window event; keep the subscription stable and
+  // read the latest handler through a ref. Only the pane showing the targeted
+  // thread reacts to the event.
+  const retryLastTurnRef = useRef(onRetryLastTurn);
+  retryLastTurnRef.current = onRetryLastTurn;
+  const triggerRetryLastTurn = useCallback(() => void retryLastTurnRef.current(), []);
+  useEffect(
+    () => subscribeRetryLastTurn(activeThreadId, triggerRetryLastTurn),
+    [activeThreadId, triggerRetryLastTurn],
+  );
   const composerHasDraftContent = () => {
     const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     return (
@@ -6150,6 +6346,8 @@ function ChatViewContent(props: ChatViewProps) {
         <ThreadErrorBanner
           error={visibleThreadError}
           onDismiss={() => setThreadError(activeThread.id, null)}
+          onRetry={showRetryAction ? triggerRetryLastTurn : undefined}
+          isRetrying={isRetryingLastTurn}
         />
         {continuedFromThread ? <ContinuedFromChip continuation={continuedFromThread} /> : null}
         {/* Main content area with optional plan sidebar */}
@@ -6195,6 +6393,9 @@ function ChatViewContent(props: ChatViewProps) {
                 onRevertUserMessage={onRevertUserMessage}
                 onEditUserMessage={onEditUserMessage}
                 isRevertingCheckpoint={isRevertingCheckpoint}
+                retryableTurnId={showRetryAction ? (retryableTurn?.turnId ?? null) : null}
+                isRetryingTurn={isRetryingLastTurn}
+                onRetryLastTurn={showRetryAction ? triggerRetryLastTurn : undefined}
                 onImageExpand={onExpandTimelineImage}
                 markdownCwd={gitCwd ?? undefined}
                 resolvedTheme={resolvedTheme}

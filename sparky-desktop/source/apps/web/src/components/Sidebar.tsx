@@ -10,13 +10,16 @@ import {
   EllipsisIcon,
   FolderPlusIcon,
   Globe2Icon,
+  ImageIcon,
   LoaderIcon,
   PlusIcon,
   PinIcon,
   SettingsIcon,
   SquarePenIcon,
   TerminalIcon,
+  TrashIcon,
   TriangleAlertIcon,
+  UserMinusIcon,
 } from "./Hugeicons";
 import {
   ChangeRequestStatusIcon,
@@ -1017,6 +1020,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     }}
                   >
                     {item.id === "commander-promote" ? <BotIcon className="size-3.5" /> : null}
+                    {item.id === "commander-icon" ? <ImageIcon className="size-3.5" /> : null}
+                    {item.id === "commander-uncommand" ? (
+                      <UserMinusIcon className="size-3.5" />
+                    ) : null}
+                    {item.id === "commander-delete" ? <TrashIcon className="size-3.5" /> : null}
                     {item.label}
                   </MenuItem>
                 ))}

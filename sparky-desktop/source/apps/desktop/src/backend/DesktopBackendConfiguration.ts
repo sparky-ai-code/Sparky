@@ -350,6 +350,18 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         ? environment.path.join(environment.resourcesPath, "cua-driver", "cua-driver.exe")
         : undefined;
     const cuaDriverPath = configuredCuaDriverPath || bundledCuaDriverPath;
+    // The speech model ships in the app's resources on every platform (see the
+    // read-aloud folder in build-desktop-artifact.ts). Dev runs read the checkout copy.
+    const readAloudModelPath = environment.isPackaged
+      ? environment.path.join(environment.resourcesPath, "read-aloud", "tiny-voca-js.gguf")
+      : environment.path.join(
+        environment.rootDir,
+        "apps",
+        "desktop",
+        "resources",
+        "read-aloud",
+        "tiny-voca-js.gguf",
+      );
 
     const bootstrap = {
       mode: "desktop" as const,
@@ -383,6 +395,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
                 sparkyExecutable,
               )),
         ...(cuaDriverPath ? { SPARKY_CUA_DRIVER_PATH: cuaDriverPath } : {}),
+        SPARKY_READ_ALOUD_MODEL_PATH: readAloudModelPath,
       },
       // Primary wants process.env (PATH, dev-runner's T3CODE_HOME, etc.).
       extendEnv: true,
@@ -501,6 +514,22 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   if (Option.isSome(wslAuthHome)) {
     forwardedEnv.SPARKY_CODEX_HOME = wslAuthHome.value;
     forwardedEnvNames.push("SPARKY_CODEX_HOME");
+  }
+  // The WSL backend reads the bundled speech model through its /mnt/... path.
+  const windowsModelPath = environment.isPackaged
+    ? environment.path.join(environment.resourcesPath, "read-aloud", "tiny-voca-js.gguf")
+    : environment.path.join(
+        environment.rootDir,
+        "apps",
+        "desktop",
+        "resources",
+        "read-aloud",
+        "tiny-voca-js.gguf",
+      );
+  const wslModelPath = yield* wslEnvironment.windowsToWslPath(distroForConfig, windowsModelPath);
+  if (Option.isSome(wslModelPath)) {
+    forwardedEnv.SPARKY_READ_ALOUD_MODEL_PATH = wslModelPath.value;
+    forwardedEnvNames.push("SPARKY_READ_ALOUD_MODEL_PATH");
   }
 
   // Build an explicit copy of process.env minus T3CODE_HOME (dev-runner

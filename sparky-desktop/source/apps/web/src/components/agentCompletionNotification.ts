@@ -1,9 +1,21 @@
-import type { OrchestrationLatestTurn, OrchestrationSession, TurnId } from "@sparky/contracts";
-import { isLatestTurnSettled } from "../session-logic";
+import type {
+  OrchestrationLatestTurn,
+  OrchestrationSession,
+  OrchestrationThreadActivity,
+  OrchestrationThreadShell,
+  TurnId,
+} from "@sparky/contracts";
+import {
+  derivePendingApprovals,
+  derivePendingUserInputs,
+  isLatestTurnSettled,
+} from "../session-logic";
 
 export const AGENT_NOTIFICATION_MAX_CHARS = 280;
 export const AGENT_NOTIFICATION_FALLBACK_BODY = "Task completed.";
 export const AGENT_NOTIFICATION_FAILURE_FALLBACK = "The run stopped with an error.";
+export const AGENT_ATTENTION_APPROVAL_FALLBACK = "Needs your approval to run a tool";
+export const AGENT_ATTENTION_INPUT_FALLBACK = "Has a question for you";
 
 const OPEN_FENCE_PATTERN = /^(`{3,}|~{3,})/;
 const CLOSE_FENCE_PATTERN = /^(`{3,}|~{3,})\s*$/;
@@ -244,4 +256,60 @@ export function advanceTurnTracking(
   }
   // Interrupted turns were stopped by the user, so they are not announced.
   return { state: announced, outcome: null };
+}
+
+/** What a thread is blocked on, as the sidebar flags report it. */
+export type AgentAttentionKind = "approval" | "input";
+
+/** Per-thread memory of the last blocked-on-user flags seen. */
+export interface AttentionTrackingState {
+  readonly approval: boolean;
+  readonly input: boolean;
+}
+
+/**
+ * Reports a thread that has just started waiting on the user: a flag going from
+ * false to true. A request that stays open is reported once, and a new request
+ * after the flag cleared is reported again. The first observation only records
+ * state, so opening the app does not replay requests that were already waiting.
+ * If both flags rise in the same step, approval wins; the question is still
+ * shown in the thread.
+ */
+export function advanceAttentionTracking(
+  previous: AttentionTrackingState | null,
+  shell: Pick<OrchestrationThreadShell, "hasPendingApprovals" | "hasPendingUserInput">,
+): { readonly state: AttentionTrackingState; readonly attention: AgentAttentionKind | null } {
+  const state: AttentionTrackingState = {
+    approval: shell.hasPendingApprovals,
+    input: shell.hasPendingUserInput,
+  };
+  if (previous === null) return { state, attention: null };
+  if (state.approval && !previous.approval) return { state, attention: "approval" };
+  if (state.input && !previous.input) return { state, attention: "input" };
+  return { state, attention: null };
+}
+
+/**
+ * Body text for a thread waiting on the user. Names the pending command or
+ * question when the thread's activity is already loaded, otherwise uses a
+ * generic line. Capped at the same length as reply bodies.
+ */
+export function buildAgentAttentionBody(
+  kind: AgentAttentionKind,
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): string {
+  if (kind === "approval") {
+    // The command is literal text, so it is not run through Markdown conversion:
+    // `cat __init__.py` must keep its underscores.
+    const detail = derivePendingApprovals(activities).at(-1)?.detail;
+    const plain = detail ? detail.replace(/\s+/g, " ").trim() : "";
+    const text =
+      plain.length > 0 ? `Needs your approval to run ${plain}` : AGENT_ATTENTION_APPROVAL_FALLBACK;
+    return truncateAtWordBoundary(text, AGENT_NOTIFICATION_MAX_CHARS);
+  }
+  const question = derivePendingUserInputs(activities).at(-1)?.questions[0]?.question;
+  const plain = question ? markdownToPlainText(question) : "";
+  const text =
+    plain.length > 0 ? `Has a question for you: ${plain}` : AGENT_ATTENTION_INPUT_FALLBACK;
+  return truncateAtWordBoundary(text, AGENT_NOTIFICATION_MAX_CHARS);
 }

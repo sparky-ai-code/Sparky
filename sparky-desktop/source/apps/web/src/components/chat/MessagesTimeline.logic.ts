@@ -660,7 +660,7 @@ export function deriveMessagesTimelineRows(input: {
   /** Set only for Commander threads; enables the continued-working divider. */
   commanderName?: string | null;
   /** Hidden Commander turns and when each began; they are absent from timelineEntries. */
-  hiddenTurnStarts?: ReadonlyArray<HiddenTurnStart>;
+  hiddenTurnStarts?: ReadonlyArray<HiddenTurnStart> | undefined;
 }): MessagesTimelineRow[] {
   const nextRows: MessagesTimelineRow[] = [];
   const durationStartByMessageId = computeMessageDurationStart(

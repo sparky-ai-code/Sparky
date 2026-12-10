@@ -32,6 +32,7 @@ import {
   PreviewStandardToolkit,
 } from "./toolkits/preview/tools.ts";
 import { HtmlRenderToolkit, HtmlRenderToolkitHandlersLive } from "./toolkits/htmlRender.ts";
+import { registerHeartbeatTools } from "./toolkits/heartbeats/handlers.ts";
 import { registerThreadTools } from "./toolkits/threads/handlers.ts";
 
 const unauthorized = HttpServerResponse.jsonUnsafe(
@@ -240,9 +241,11 @@ const HtmlRenderToolkitRegistrationLive = McpServer.toolkit(HtmlRenderToolkit).p
 );
 
 export const ThreadToolkitRegistrationLive = Layer.effectDiscard(registerThreadTools());
+export const HeartbeatToolkitRegistrationLive = Layer.effectDiscard(registerHeartbeatTools());
 
 const ToolkitRegistrationLive = Layer.mergeAll(
   ThreadToolkitRegistrationLive,
+  HeartbeatToolkitRegistrationLive,
   PreviewToolkitRegistrationLive,
   HtmlRenderToolkitRegistrationLive,
   ExternalMcpToolkitRegistrationLive,
@@ -264,6 +267,7 @@ const McpTransportLive = McpServer.layerHttp({
  */
 const FlashToolkitRegistrationLive = Layer.mergeAll(
   ThreadToolkitRegistrationLive,
+  HeartbeatToolkitRegistrationLive,
   PreviewToolkitRegistrationLive,
   HtmlRenderToolkitRegistrationLive,
 );

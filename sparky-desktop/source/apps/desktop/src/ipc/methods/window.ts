@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Electron main-process save dialog writes the user-chosen file path.
 import {
   ContextMenuItemSchema,
   DesktopAppBadgeInputSchema,
@@ -8,8 +9,12 @@ import {
   DesktopThemeSchema,
   PickFolderOptionsSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  SaveTextFileOptionsSchema,
   type DesktopEnvironmentBootstrap,
 } from "@sparky/contracts";
+import { randomUUID } from "node:crypto";
+import * as Fs from "node:fs/promises";
+import * as Path from "node:path";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -190,6 +195,61 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
       selectedPath.value,
     );
     return Option.getOrElse(converted, () => selectedPath.value);
+  }),
+});
+
+export class SaveTextFileWriteError extends Schema.TaggedErrorClass<SaveTextFileWriteError>()(
+  "SaveTextFileWriteError",
+  {
+    filePath: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Failed to write the saved text file at ${this.filePath}.`;
+  }
+}
+
+export const saveTextFile = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SAVE_TEXT_FILE_CHANNEL,
+  payload: SaveTextFileOptionsSchema,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.saveTextFile")(function* (options) {
+    const dialog = yield* ElectronDialog.ElectronDialog;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const selectedPath = yield* dialog.showSaveDialog({
+      owner: yield* electronWindow.focusedMainOrFirst,
+      defaultPath: Option.some(options.defaultFileName),
+    });
+    if (Option.isNone(selectedPath)) return false;
+
+    const filePath = selectedPath.value;
+    // Write beside the destination, then rename over it, so a failed write leaves any previous
+    // file at that path intact. The temporary basename is kept short and fixed-length so long
+    // export titles cannot exceed the filesystem's name limit.
+    const temporaryPath = Path.join(Path.dirname(filePath), `.sparky-export-${randomUUID()}.tmp`);
+    yield* Effect.tryPromise({
+      try: async () => {
+        try {
+          // Carry over the existing destination's permission bits so overwriting an export does
+          // not widen or narrow access to it.
+          const existingMode = await Fs.stat(filePath).then(
+            (stats) => stats.mode & 0o7777,
+            () => null,
+          );
+          await Fs.writeFile(temporaryPath, options.contents, "utf8");
+          if (existingMode !== null) {
+            await Fs.chmod(temporaryPath, existingMode);
+          }
+          await Fs.rename(temporaryPath, filePath);
+        } catch (error) {
+          await Fs.rm(temporaryPath, { force: true }).catch(() => undefined);
+          throw error;
+        }
+      },
+      catch: (cause) => new SaveTextFileWriteError({ filePath, cause }),
+    });
+    return true;
   }),
 });
 

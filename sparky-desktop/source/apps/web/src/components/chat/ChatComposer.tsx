@@ -45,6 +45,7 @@ import {
   shouldOpenComposerMenu,
   shouldSubmitComposerOnEnter,
 } from "../../composer-logic";
+import { isChatQueueShortcut } from "../../keybindings";
 import { isFlash } from "../../flash";
 import { deriveComposerSendState, readFileAsDataUrl } from "../ChatView.logic";
 import {
@@ -383,9 +384,12 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
   isEnvironmentUnavailable: boolean;
   hasSendableContent: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
+  canQueueForNextTurn?: boolean | undefined;
+  onQueueForNextTurn?: (() => void) | undefined;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
+  onContinueInNewThread?: () => void;
 }) {
   return (
     <>
@@ -393,6 +397,9 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
         <ContextWindowMeter
           usage={props.activeContextWindow}
           providerDisplayName={props.activeThreadProviderDisplayName}
+          {...(props.onContinueInNewThread
+            ? { onContinueInNewThread: props.onContinueInNewThread }
+            : {})}
         />
       ) : null}
       {props.isPreparingWorktree ? (
@@ -410,6 +417,8 @@ const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
         isPreparingWorktree={props.isPreparingWorktree}
         hasSendableContent={props.hasSendableContent}
         preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
+        canQueueForNextTurn={props.canQueueForNextTurn}
+        onQueueForNextTurn={props.onQueueForNextTurn}
         onPreviousPendingQuestion={props.onPreviousPendingQuestion}
         onInterrupt={props.onInterrupt}
         onImplementPlanInNewThread={props.onImplementPlanInNewThread}
@@ -438,6 +447,8 @@ export interface ChatComposerHandle {
   }) => void;
   addTerminalContext: (selection: TerminalContextSelection) => void;
   getSendContext: () => {
+    /** Thread this composer belongs to; the handle is shared across split panes. */
+    activeThreadId: string | null;
     prompt: string;
     images: ComposerImageAttachment[];
     terminalContexts: TerminalContextDraft[];
@@ -469,6 +480,8 @@ export interface ChatComposerProps {
   phase: SessionPhase;
   isConnecting: boolean;
   isSendBusy: boolean;
+  /** True while an edit-and-resend is reverting and restoring the original message. */
+  isEditPending: boolean;
   isPreparingWorktree: boolean;
   environmentUnavailable: {
     readonly label: string;
@@ -514,8 +527,12 @@ export interface ChatComposerProps {
   composerElementContextsRef: React.RefObject<ElementContextDraft[]>;
   composerRef: React.RefObject<ChatComposerHandle | null>;
   onSend: (e?: { preventDefault: () => void }) => void;
+  /** Queues the composer content for after the running turn. Alt+Enter while running. */
+  canQueueForNextTurn?: boolean;
+  onQueueForNextTurn?: () => void;
   onInterrupt: () => void;
   onImplementPlanInNewThread: () => void;
+  onContinueInNewThread?: () => void;
   onRespondToApproval: (
     requestId: ApprovalRequestId,
     decision: ProviderApprovalDecision,
@@ -560,6 +577,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     phase,
     isConnecting,
     isSendBusy,
+    isEditPending,
     isPreparingWorktree,
     environmentUnavailable,
     activePendingApproval,
@@ -596,8 +614,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTerminalContextsRef,
     composerElementContextsRef,
     onSend,
+    canQueueForNextTurn = false,
+    onQueueForNextTurn,
     onInterrupt,
     onImplementPlanInNewThread,
+    onContinueInNewThread,
     onRespondToApproval,
     onSelectActivePendingUserInputOption,
     onAdvanceActivePendingUserInput,
@@ -1150,6 +1171,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     phase === "running" ||
     isSendBusy ||
     isConnecting ||
+    isEditPending ||
     projectSelectionRequired ||
     environmentUnavailable !== null ||
     !composerSendState.hasSendableContent;
@@ -1720,10 +1742,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   }, []);
 
+  // Alt+Enter (chat.queue) parks the composer content for after the running
+  // turn. While a turn runs it is always consumed, so it can never steer the turn.
+  const handleQueueShortcut = (event: KeyboardEvent): boolean => {
+    if (!canQueueForNextTurn || event.isComposing) return false;
+    if (!isChatQueueShortcut(event, keybindings, { context: { terminalOpen } })) return false;
+    if (composerSendState.hasSendableContent) onQueueForNextTurn?.();
+    return true;
+  };
+
   const onComposerCommandKey = (
-    key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab",
+    key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab" | "KeyDown",
     event: KeyboardEvent,
   ) => {
+    if (key === "KeyDown") return handleQueueShortcut(event);
     if (key === "Tab" && event.shiftKey) {
       toggleInteractionMode();
       return true;
@@ -1754,6 +1786,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return true;
       }
     }
+    if (key === "Enter" && handleQueueShortcut(event)) return true;
     if (
       key === "Enter" &&
       shouldSubmitComposerOnEnter({ isMobileViewport, shiftKey: event.shiftKey })
@@ -1994,6 +2027,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(nextCollapsedCursor));
       },
       getSendContext: () => ({
+        activeThreadId,
         prompt: promptRef.current,
         images: composerImagesRef.current,
         terminalContexts: composerTerminalContextsRef.current,
@@ -2020,6 +2054,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerElementContextsRef,
       composerPreviewAnnotations,
       composerReviewComments,
+      activeThreadId,
       isConnecting,
       isComposerApprovalState,
       pendingUserInputs.length,
@@ -2174,7 +2209,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       showPlanFollowUpPrompt={false}
                       promptHasText={false}
                       isSendBusy={isSendBusy}
-                      isConnecting={isConnecting}
+                      isConnecting={isConnecting || isEditPending}
                       isEnvironmentUnavailable={
                         environmentUnavailable !== null || projectSelectionRequired
                       }
@@ -2424,7 +2459,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? "Ask for follow-up changes or attach images"
                               : "Ask anything, @tag files/folders, $use skills, or / for commands"
                 }
-                disabled={isConnecting || isComposerApprovalState || projectSelectionRequired}
+                disabled={
+                  isConnecting || isEditPending || isComposerApprovalState || projectSelectionRequired
+                }
               />
               {showMobilePendingAnswerActions ? (
                 <div
@@ -2438,7 +2475,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     showPlanFollowUpPrompt={false}
                     promptHasText={false}
                     isSendBusy={isSendBusy}
-                    isConnecting={isConnecting}
+                    isConnecting={isConnecting || isEditPending}
                     isEnvironmentUnavailable={
                       environmentUnavailable !== null || projectSelectionRequired
                     }
@@ -2479,7 +2516,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   cwd={gitCwd}
                   workspaceContextEnabled={workspaceContextEnabled}
                   interactionMode={interactionMode}
-                  disabled={isConnecting || isComposerApprovalState || projectSelectionRequired}
+                  disabled={
+                    isConnecting || isEditPending || isComposerApprovalState || projectSelectionRequired
+                  }
                   onOpenPicker={openComposerPathPicker}
                   onPlanMode={() => {
                     if (interactionMode !== "plan") {
@@ -2567,18 +2606,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   compact={isComposerPrimaryActionsCompact}
                   activeContextWindow={null}
                   activeThreadProviderDisplayName={null}
+                  {...(onContinueInNewThread ? { onContinueInNewThread } : {})}
                   pendingAction={pendingPrimaryAction}
                   isRunning={phase === "running" || isSendBusy}
                   showPlanFollowUpPrompt={pendingUserInputs.length === 0 && showPlanFollowUpPrompt}
                   promptHasText={prompt.trim().length > 0}
                   isSendBusy={isSendBusy}
-                  isConnecting={isConnecting}
+                  isConnecting={isConnecting || isEditPending}
                   isEnvironmentUnavailable={
                     environmentUnavailable !== null || projectSelectionRequired
                   }
                   isPreparingWorktree={isPreparingWorktree}
                   hasSendableContent={composerSendState.hasSendableContent}
                   preserveComposerFocusOnPointerDown={isMobileViewport}
+                  canQueueForNextTurn={canQueueForNextTurn && composerSendState.hasSendableContent}
+                  onQueueForNextTurn={onQueueForNextTurn}
                   onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                   onInterrupt={handleInterruptPrimaryAction}
                   onImplementPlanInNewThread={handleImplementPlanInNewThreadPrimaryAction}

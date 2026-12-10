@@ -402,10 +402,19 @@ interface ComposerDraftStoreState {
   clearDraftThread: (threadRef: ComposerThreadTarget) => void;
   setStickyModelSelection: (modelSelection: ModelSelection | null | undefined) => void;
   setPrompt: (threadRef: ComposerThreadTarget, prompt: string) => void;
+  /** Replaces the prompt and appends images (deduped by id) in one call, e.g. when editing a sent message. */
+  prefillDraft: (
+    threadRef: ComposerThreadTarget,
+    draft: { prompt: string; images: ComposerImageAttachment[] },
+  ) => void;
   setTerminalContexts: (threadRef: ComposerThreadTarget, contexts: TerminalContextDraft[]) => void;
   setModelSelection: (
     threadRef: ComposerThreadTarget,
     modelSelection: ModelSelection | null | undefined,
+    options?: {
+      /** Drop the provider's inherited options when the selection carries none. */
+      readonly replaceOptions?: boolean;
+    },
   ) => void;
   /** Replace the model options for one or more providers in the draft. */
   setModelOptions: (
@@ -2592,6 +2601,48 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
+        prefillDraft: (threadRef, draft) => {
+          // The replacement prompt has no inline placeholders for the draft's
+          // current terminal contexts, so drop them. Otherwise the send path
+          // would still attach contexts the composer no longer shows.
+          get().setTerminalContexts(threadRef, []);
+          get().setPrompt(threadRef, draft.prompt);
+          // Append by attachment id only. addImages also dedupes by name, type
+          // and size, which would drop a restored original that merely matches a
+          // different image already in the draft.
+          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
+          if (threadKey.length === 0 || draft.images.length === 0) {
+            return;
+          }
+          set((state) => {
+            const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
+            const existingIds = new Set(existing.images.map((image) => image.id));
+            const acceptedPreviewUrls = new Set(existing.images.map((image) => image.previewUrl));
+            const incoming: ComposerImageAttachment[] = [];
+            for (const image of draft.images) {
+              if (existingIds.has(image.id)) {
+                if (!acceptedPreviewUrls.has(image.previewUrl)) {
+                  revokeObjectPreviewUrl(image.previewUrl);
+                }
+                continue;
+              }
+              existingIds.add(image.id);
+              incoming.push(image);
+            }
+            if (incoming.length === 0) {
+              return state;
+            }
+            return {
+              draftsByThreadKey: {
+                ...state.draftsByThreadKey,
+                [threadKey]: {
+                  ...existing,
+                  images: [...existing.images, ...incoming],
+                },
+              },
+            };
+          });
+        },
         setTerminalContexts: (threadRef, contexts) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           const threadId = resolveComposerThreadId(get(), threadRef);
@@ -2618,7 +2669,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        setModelSelection: (threadRef, modelSelection) => {
+        setModelSelection: (threadRef, modelSelection, setOptions) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           if (threadKey.length === 0) {
             return;
@@ -2639,10 +2690,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               } else {
                 // No options in selection → keep the options only for the same model. Another
                 // model has its own options, so the previous model's values must not carry over.
+                // A caller can also ask to drop the inherited options outright (replaceOptions).
                 nextMap[normalized.instanceId] = createModelSelection(
                   normalized.instanceId,
                   normalized.model,
-                  current?.model === normalized.model ? current.options : undefined,
+                  setOptions?.replaceOptions === true || current?.model !== normalized.model
+                    ? undefined
+                    : current.options,
                 );
               }
             }
@@ -3406,6 +3460,54 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
 );
 
 export const useComposerDraftStore = composerDraftStore;
+
+/**
+ * True when a draft that has not been sent yet still points at this worktree,
+ * so removing the thread that owns the worktree would strand that draft.
+ */
+export function hasUnsentDraftForWorktree(worktreePath: string): boolean {
+  return Object.values(composerDraftStore.getState().draftThreadsByThreadKey).some(
+    (draft) => draft.promotedTo == null && draft.worktreePath === worktreePath,
+  );
+}
+
+/**
+ * True when the project already has an unsent draft with content. Opening a new
+ * draft in that project would replace it, so callers should refuse instead.
+ * Drafts in another environment still count when they share the logical project key,
+ * because a new draft for that key replaces the shared draft slot.
+ */
+export function hasUnsentDraftContentForProject(
+  projectRef: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  },
+  logicalProjectKey?: string,
+): boolean {
+  const state = composerDraftStore.getState();
+  return Object.entries(state.draftThreadsByThreadKey).some(([draftKey, draft]) => {
+    if (draft.promotedTo != null) {
+      return false;
+    }
+    const sameProject =
+      draft.environmentId === projectRef.environmentId && draft.projectId === projectRef.projectId;
+    const sameLogicalProject =
+      logicalProjectKey !== undefined && draft.logicalProjectKey === logicalProjectKey;
+    if (!sameProject && !sameLogicalProject) {
+      return false;
+    }
+    const composer = state.draftsByThreadKey[draftKey];
+    return (
+      composer !== undefined &&
+      (composer.prompt.trim().length > 0 ||
+        composer.images.length > 0 ||
+        composer.terminalContexts.length > 0 ||
+        composer.elementContexts.length > 0 ||
+        composer.reviewComments.length > 0 ||
+        composer.previewAnnotations.length > 0)
+    );
+  });
+}
 
 export function clearComposerDraftsEnvironment(environmentId: EnvironmentId): void {
   useComposerDraftStore.setState((state) => {

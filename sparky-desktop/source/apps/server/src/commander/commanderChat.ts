@@ -14,6 +14,7 @@ import type {
   ThreadId,
 } from "@sparky/contracts";
 
+import type { AgentOutcome } from "./agentStatusWatch.ts";
 import type { TriggerResolution } from "./triggerPolicy.ts";
 
 export interface CommanderChatPorts {
@@ -50,8 +51,52 @@ export function summaryFor(input: { readonly triggerName: string; readonly resol
   return `Trigger "${input.triggerName}" ${verb}`;
 }
 
+/** Short label for a background thread, so the chat row can name it. */
+export function agentLabel(threadId: string): string {
+  return `Agent ${threadId.slice(0, 8)}`;
+}
+
+/** Summary line for an agent status row, for example "Agent 1a2b3c4d is blocked". */
+export function agentOutcomeSummary(input: { readonly threadId: string; readonly outcome: AgentOutcome }): string {
+  switch (input.outcome.kind) {
+    case "finished":
+      return `${agentLabel(input.threadId)} finished`;
+    case "blocked":
+      return `${agentLabel(input.threadId)} is blocked: ${input.outcome.reason}`;
+    case "failed":
+      return `${agentLabel(input.threadId)} failed: ${input.outcome.reason}`;
+  }
+}
+
 export function makeCommanderChat(ports: CommanderChatPorts) {
   return {
+    /** Posts one agent status (finished, blocked, or failed) to the Commander's chat. */
+    showAgentOutcome: async (input: {
+      readonly commanderId: string;
+      readonly threadId: string;
+      readonly outcome: AgentOutcome;
+    }): Promise<void> => {
+      const output = input.outcome.kind === "finished" ? input.outcome.output : "";
+      const truncated =
+        output.length > MAX_CHAT_OUTPUT_CHARS ? `${output.slice(0, MAX_CHAT_OUTPUT_CHARS)}... (truncated)` : output;
+      // The activity row requires its own createdAt, so one timestamp serves both fields.
+      const createdAt = ports.now();
+      await ports.dispatch({
+        type: "thread.activity.append",
+        commandId: ports.newCommandId() as CommandId,
+        threadId: input.commanderId as ThreadId,
+        activity: {
+          id: ports.newEventId() as EventId,
+          tone: input.outcome.kind === "failed" ? "error" : input.outcome.kind === "blocked" ? "approval" : "info",
+          kind: "commander.agent.status",
+          summary: agentOutcomeSummary(input),
+          payload: { threadId: input.threadId, outcome: input.outcome.kind, output: truncated },
+          turnId: null,
+          createdAt,
+        },
+        createdAt,
+      } as OrchestrationCommand);
+    },
     showInChat: async (input: EscalationInput): Promise<void> => {
       const output =
         input.output.length > MAX_CHAT_OUTPUT_CHARS
@@ -68,6 +113,7 @@ export function makeCommanderChat(ports: CommanderChatPorts) {
           summary: summaryFor(input),
           payload: { threadId: input.threadId, output },
           turnId: null,
+          createdAt: ports.now(),
         },
         createdAt: ports.now(),
       } as OrchestrationCommand);

@@ -369,6 +369,16 @@ describe("composerDraftStore terminal contexts", () => {
     expect(draft?.terminalContexts.map((context) => context.id)).toEqual(["ctx-1"]);
   });
 
+  it("drops existing terminal contexts when prefilling an edited message", () => {
+    const store = useComposerDraftStore.getState();
+    store.addTerminalContext(threadRef, makeTerminalContext({ id: "ctx-1" }));
+    store.prefillDraft(threadRef, { prompt: "original prompt", images: [] });
+
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.prompt).toBe("original prompt");
+    expect(draft?.terminalContexts).toEqual([]);
+  });
+
   it("clears terminal contexts when clearing composer content", () => {
     useComposerDraftStore
       .getState()
@@ -765,6 +775,16 @@ describe("composerDraftStore project draft thread mapping", () => {
       interactionMode: "default",
       createdAt: "2026-01-01T00:00:00.000Z",
     });
+  });
+
+  it("prefills prompt and images into a draft, replacing the prompt", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(draftId, "stale text");
+    const image = makeImage({ id: "prefill-image", previewUrl: "blob:prefill-image" });
+    store.prefillDraft(draftId, { prompt: "original prompt", images: [image] });
+    const draft = useComposerDraftStore.getState().getComposerDraft(draftId);
+    expect(draft?.prompt).toBe("original prompt");
+    expect(draft?.images.map((entry) => entry.id)).toEqual(["prefill-image"]);
   });
 
   it("clears only matching project draft mapping entries", () => {

@@ -12,6 +12,7 @@ import {
   PreviewSnapshotTool,
   PreviewStandardToolkit,
 } from "./toolkits/preview/tools.ts";
+import { HeartbeatTools } from "./toolkits/heartbeats/tools.ts";
 import { ThreadTools } from "./toolkits/threads/tools.ts";
 import { UiCustomizationToolkit } from "./toolkits/uiCustomizationTools.ts";
 
@@ -28,7 +29,7 @@ const registeredTools = (): ReadonlyArray<Tool.Any> => {
   ]) {
     tools.push(...Object.values(toolkit.tools));
   }
-  tools.push(HtmlRenderTool, PreviewSnapshotTool, ...ThreadTools);
+  tools.push(HtmlRenderTool, PreviewSnapshotTool, ...ThreadTools, ...HeartbeatTools);
   return tools;
 };
 

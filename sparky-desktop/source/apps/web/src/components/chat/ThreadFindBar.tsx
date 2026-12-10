@@ -38,6 +38,14 @@ export function ThreadFindBar({
     <div
       role="search"
       className="absolute top-2 right-4 z-30 flex items-center gap-1 rounded-lg border border-border bg-popover px-2 py-1 text-popover-foreground shadow-lg"
+      onKeyDown={(event) => {
+        // Escape closes from anywhere in the bar, including the nav buttons.
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
     >
       <input
         ref={inputRef}
@@ -48,12 +56,7 @@ export function ThreadFindBar({
         spellCheck={false}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-            return;
-          }
+          // Enter steps matches here only; buttons get their own click handling.
           if (event.key === "Enter") {
             event.preventDefault();
             if (event.shiftKey) {

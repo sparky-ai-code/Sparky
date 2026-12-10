@@ -4,6 +4,7 @@ import {
   findThreadFindOccurrences,
   formatThreadFindCounter,
   stepThreadFindIndex,
+  toThreadFindSearchText,
 } from "./threadFind.logic";
 
 describe("findThreadFindOccurrences", () => {
@@ -18,6 +19,24 @@ describe("findThreadFindOccurrences", () => {
   it("returns nothing for an empty query or text", () => {
     expect(findThreadFindOccurrences("hello", "")).toEqual([]);
     expect(findThreadFindOccurrences("", "x")).toEqual([]);
+  });
+
+  it("maps offsets back to the source when lowercasing expands text", () => {
+    // "İ" lowercases to two code units ("i" + combining dot), shifting later offsets.
+    expect(findThreadFindOccurrences("İx", "x")).toEqual([{ start: 1, end: 2 }]);
+    expect(findThreadFindOccurrences("İx", "i")).toEqual([{ start: 0, end: 1 }]);
+    expect(findThreadFindOccurrences("İxİx", "x")).toEqual([
+      { start: 1, end: 2 },
+      { start: 3, end: 4 },
+    ]);
+  });
+});
+
+describe("toThreadFindSearchText", () => {
+  it("drops link and image destinations but keeps link text", () => {
+    expect(toThreadFindSearchText("see [build](#build) now")).toBe("see build now");
+    expect(toThreadFindSearchText("![logo](https://x.test/a.png) done")).toBe(" done");
+    expect(toThreadFindSearchText("<https://x.test>")).toBe("https://x.test");
   });
 });
 
@@ -39,6 +58,18 @@ describe("findThreadFindMatches", () => {
 
   it("returns nothing for a blank query", () => {
     expect(findThreadFindMatches(entries, "   ")).toEqual([]);
+  });
+
+  it("counts only text that renders for assistant markdown", () => {
+    const rendered = [
+      { kind: "message", message: { id: "a1", role: "assistant", text: "[build](#build)" } },
+      { kind: "message", message: { id: "u1", role: "user", text: "[build](#build)" } },
+    ];
+    expect(findThreadFindMatches(rendered, "build")).toEqual([
+      { messageId: "a1", occurrence: 0 },
+      { messageId: "u1", occurrence: 0 },
+      { messageId: "u1", occurrence: 1 },
+    ]);
   });
 });
 

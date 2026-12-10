@@ -16,29 +16,80 @@ export interface ThreadFindActive {
 
 interface ThreadFindEntryLike {
   readonly kind: string;
-  readonly message?: { readonly id: string; readonly text: string } | undefined;
+  readonly message?:
+    | { readonly id: string; readonly text: string; readonly role?: string | undefined }
+    | undefined;
+}
+
+interface FoldedThreadFindText {
+  /** Lowercased text, one code unit per entry in the offset maps below. */
+  readonly text: string;
+  /** Source UTF-16 offset where the source character producing each unit starts. */
+  readonly sourceStart: ReadonlyArray<number>;
+  /** Source UTF-16 offset where the source character producing each unit ends. */
+  readonly sourceEnd: ReadonlyArray<number>;
+}
+
+/**
+ * Lowercases per code point and records where each output code unit came from
+ * in the source. Lowercasing can change length (for example `İ` becomes two
+ * code units), so match offsets must be mapped back to the source text.
+ */
+function foldThreadFindText(source: string): FoldedThreadFindText {
+  let text = "";
+  const sourceStart: number[] = [];
+  const sourceEnd: number[] = [];
+  let offset = 0;
+  for (const char of source) {
+    const lower = char.toLowerCase();
+    const end = offset + char.length;
+    text += lower;
+    for (let unit = 0; unit < lower.length; unit += 1) {
+      sourceStart.push(offset);
+      sourceEnd.push(end);
+    }
+    offset = end;
+  }
+  return { text, sourceStart, sourceEnd };
 }
 
 /**
  * Case-insensitive, non-overlapping occurrences of `query` in `text`.
- * Returns an empty list for an empty query.
+ * Offsets index into `text`. Returns an empty list for an empty query.
  */
 export function findThreadFindOccurrences(
   text: string,
   query: string,
 ): ReadonlyArray<ThreadFindOccurrence> {
   if (query.length === 0 || text.length === 0) return [];
-  const haystack = text.toLowerCase();
-  const needle = query.toLowerCase();
+  const haystack = foldThreadFindText(text);
+  const needle = foldThreadFindText(query).text;
+  if (needle.length === 0) return [];
   const occurrences: ThreadFindOccurrence[] = [];
   let from = 0;
-  while (from <= haystack.length) {
-    const start = haystack.indexOf(needle, from);
-    if (start === -1) break;
-    occurrences.push({ start, end: start + needle.length });
-    from = start + needle.length;
+  while (from <= haystack.text.length) {
+    const hit = haystack.text.indexOf(needle, from);
+    if (hit === -1) break;
+    const last = hit + needle.length - 1;
+    occurrences.push({
+      start: haystack.sourceStart[hit] ?? 0,
+      end: haystack.sourceEnd[last] ?? text.length,
+    });
+    from = hit + needle.length;
   }
   return occurrences;
+}
+
+/**
+ * Removes assistant markdown syntax that never renders as text (link and
+ * image destinations, autolink brackets), so match counts line up with the
+ * text the highlighter paints in the DOM.
+ */
+export function toThreadFindSearchText(markdown: string): string {
+  return markdown
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<((?:https?|mailto):[^>\s]+)>/g, "$1");
 }
 
 /**
@@ -53,7 +104,11 @@ export function findThreadFindMatches(
   const matches: ThreadFindMatch[] = [];
   for (const entry of entries) {
     if (entry.kind !== "message" || !entry.message) continue;
-    const count = findThreadFindOccurrences(entry.message.text, query).length;
+    const searchable =
+      entry.message.role === "assistant"
+        ? toThreadFindSearchText(entry.message.text)
+        : entry.message.text;
+    const count = findThreadFindOccurrences(searchable, query).length;
     for (let occurrence = 0; occurrence < count; occurrence += 1) {
       matches.push({ messageId: entry.message.id, occurrence });
     }

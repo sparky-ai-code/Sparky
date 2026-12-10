@@ -1269,6 +1269,7 @@ function ChatViewContent(props: ChatViewProps) {
   const [threadFindQuery, setThreadFindQuery] = useState("");
   const [threadFindIndex, setThreadFindIndex] = useState(0);
   const [threadFindFocusToken, setThreadFindFocusToken] = useState(0);
+  const chatRootRef = useRef<HTMLDivElement | null>(null);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
   );
@@ -2450,7 +2451,9 @@ function ChatViewContent(props: ChatViewProps) {
     [timelineEntries, threadFindQuery],
   );
   const threadFindSafeIndex =
-    threadFindMatches.length === 0 ? -1 : Math.min(threadFindIndex, threadFindMatches.length - 1);
+    threadFindMatches.length === 0
+      ? -1
+      : Math.min(Math.max(threadFindIndex, 0), threadFindMatches.length - 1);
   const threadFindActive =
     threadFindSafeIndex >= 0 ? (threadFindMatches[threadFindSafeIndex] ?? null) : null;
   const threadFindCounterLabel = formatThreadFindCounter(
@@ -4193,6 +4196,13 @@ function ChatViewContent(props: ChatViewProps) {
       if (!command) return;
 
       if (command === "thread.find") {
+        // Split view mounts two ChatViews, and both listen on window. Only the
+        // pane that holds focus claims Ctrl+F; the other returns without acting.
+        const focusedPane = document.activeElement?.closest("[data-split-chat-pane]") ?? null;
+        const rootElement = chatRootRef.current;
+        if (focusedPane && rootElement && !focusedPane.contains(rootElement)) {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
         openThreadFind();
@@ -5649,7 +5659,10 @@ function ChatViewContent(props: ChatViewProps) {
   ) : null;
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+    <div
+      ref={chatRootRef}
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+    >
       {rightPanelOpen && !shouldUsePlanSidebarSheet ? panelLayoutControls : null}
       <div
         className={cn(

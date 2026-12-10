@@ -425,6 +425,32 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const findActiveMessageId = threadFindActive?.messageId ?? null;
   const findActiveOccurrence = threadFindActive?.occurrence ?? 0;
   const findScrollKeyRef = useRef<string | null>(null);
+  const findRevealKeyRef = useRef<string | null>(null);
+  const findExpandKeyRef = useRef<string | null>(null);
+
+  // A match inside a folded turn has no row to scroll to, so expand its turn
+  // once per navigation. Keyed on the hit so a later manual collapse sticks.
+  useEffect(() => {
+    if (findActiveMessageId === null || threadFindQuery.trim().length === 0) {
+      findExpandKeyRef.current = null;
+      return;
+    }
+    const hitKey = `${threadFindQuery}|${findActiveMessageId}|${findActiveOccurrence}`;
+    if (findExpandKeyRef.current === hitKey) return;
+    findExpandKeyRef.current = hitKey;
+    if (rows.some((row) => row.kind === "message" && row.message.id === findActiveMessageId)) {
+      return;
+    }
+    const entry = timelineEntries.find(
+      (candidate) => candidate.kind === "message" && candidate.message.id === findActiveMessageId,
+    );
+    const turnId = entry?.kind === "message" ? entry.message.turnId : null;
+    if (!turnId) return;
+    setExpandedTurnIds((existing) => {
+      if (existing.has(turnId)) return existing;
+      return new Set(existing).add(turnId);
+    });
+  }, [findActiveMessageId, findActiveOccurrence, threadFindQuery, rows, timelineEntries]);
 
   // Scroll the hit's message into the list. Keyed on query + hit so streaming
   // row updates do not yank the viewport back while the user is reading.
@@ -451,15 +477,21 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     onManualNavigation,
   ]);
 
-  // Paint highlights over the rendered rows. Runs after layout so rows that
-  // were just scrolled into view are present in the DOM.
+  // Paint highlights over whatever rows are mounted. LegendList mounts rows as
+  // the user scrolls and as streaming grows the list, so repaint on any DOM
+  // mutation inside the viewport, coalesced to one frame. Painting never
+  // scrolls; the active hit is revealed only when the query or hit changes, so
+  // streaming updates and manual scrolling are not overridden.
   useEffect(() => {
     if (!timelineViewportElement) return;
     if (threadFindQuery.trim().length === 0) {
+      findRevealKeyRef.current = null;
       applyThreadFindHighlights([], null);
       return;
     }
-    const frame = window.requestAnimationFrame(() => {
+    let frame: number | null = null;
+    const paint = () => {
+      frame = null;
       const allRanges: Range[] = [];
       let activeRange: Range | null = null;
       for (const element of timelineViewportElement.querySelectorAll<HTMLElement>(
@@ -472,16 +504,25 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         }
       }
       applyThreadFindHighlights(allRanges, activeRange);
-      activeRange?.startContainer.parentElement?.scrollIntoView({ block: "nearest" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [
-    timelineViewportElement,
-    threadFindQuery,
-    findActiveMessageId,
-    findActiveOccurrence,
-    rows,
-  ]);
+      if (activeRange) {
+        const revealKey = `${threadFindQuery}|${findActiveMessageId}|${findActiveOccurrence}`;
+        if (findRevealKeyRef.current !== revealKey) {
+          findRevealKeyRef.current = revealKey;
+          activeRange.startContainer.parentElement?.scrollIntoView({ block: "nearest" });
+        }
+      }
+    };
+    const schedulePaint = () => {
+      if (frame === null) frame = window.requestAnimationFrame(paint);
+    };
+    schedulePaint();
+    const observer = new MutationObserver(schedulePaint);
+    observer.observe(timelineViewportElement, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [timelineViewportElement, threadFindQuery, findActiveMessageId, findActiveOccurrence]);
 
   useEffect(() => () => applyThreadFindHighlights([], null), []);
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);

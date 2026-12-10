@@ -38,8 +38,8 @@ export const HeartbeatSetTool = Tool.make("heartbeat_set", {
 })
   .annotate(Tool.Title, "Schedule heartbeat")
   .annotate(Tool.Readonly, false)
-  .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false);
 
 export const HeartbeatClearTool = Tool.make("heartbeat_clear", {
   description:
@@ -50,7 +50,7 @@ export const HeartbeatClearTool = Tool.make("heartbeat_clear", {
 })
   .annotate(Tool.Title, "Clear heartbeat")
   .annotate(Tool.Readonly, false)
-  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true);
 
 export const HeartbeatListTool = Tool.make("heartbeat_list", {

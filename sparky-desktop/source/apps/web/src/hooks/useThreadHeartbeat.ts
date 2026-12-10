@@ -30,14 +30,16 @@ export function useThreadHeartbeat(environmentId: EnvironmentId | undefined, thr
 
   const clear = useCallback(async () => {
     if (environmentId === undefined) return;
+    // Captured before the await, so a switch to another thread refreshes this thread, not the new one.
+    const refresh = query.refresh;
     const result = await clearCommand({ environmentId, input: { threadId } });
     if (AsyncResult.isFailure(result)) {
       // The default reporter only logs, so the user would otherwise see nothing.
       toastManager.add({ type: "error", title: "Could not clear the heartbeat" });
       return;
     }
-    refreshRef.current();
-  }, [clearCommand, environmentId, threadId]);
+    refresh();
+  }, [clearCommand, environmentId, query.refresh, threadId]);
 
   return {
     heartbeat: query.data?.heartbeat ?? null,

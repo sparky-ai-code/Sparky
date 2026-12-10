@@ -6,6 +6,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -56,6 +57,7 @@ import {
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   EnvironmentAuthorizationError,
+  ThreadHeartbeatError,
   ThreadId,
   type TerminalAttachStreamEvent,
   type TerminalError,
@@ -85,6 +87,8 @@ import { abandonQueuedCheckpointRevert } from "./orchestration/checkpointRevertL
 import { threadDetailReplayLimit } from "./orchestration/threadResumeStrategy.ts";
 import * as OrchestrationEngine from "./orchestration/Services/OrchestrationEngine.ts";
 import * as ProjectionSnapshotQuery from "./orchestration/Services/ProjectionSnapshotQuery.ts";
+import { heartbeatNowIso } from "./heartbeat/threadHeartbeatSchedule.ts";
+import { clearThreadHeartbeat, getThreadHeartbeat } from "./heartbeat/threadHeartbeatStore.ts";
 import * as ProjectionThreadMessages from "./persistence/Services/ProjectionThreadMessages.ts";
 import {
   observeRpcEffect as instrumentRpcEffect,
@@ -465,6 +469,8 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.commanderMemoryRead, AuthOrchestrationReadScope],
   [WS_METHODS.commanderMemoryWrite, AuthOrchestrationOperateScope],
   [WS_METHODS.commanderActivityList, AuthOrchestrationReadScope],
+  [WS_METHODS.threadHeartbeatList, AuthOrchestrationReadScope],
+  [WS_METHODS.threadHeartbeatClear, AuthOrchestrationOperateScope],
   [WS_METHODS.cloudGetRelayClientStatus, AuthRelayWriteScope],
   [WS_METHODS.cloudInstallRelayClient, AuthRelayWriteScope],
   [WS_METHODS.sourceControlLookupRepository, AuthOrchestrationReadScope],
@@ -597,6 +603,7 @@ const makeWsRpcLayer = (
       const currentSessionId = currentSession.sessionId;
       const crypto = yield* Crypto.Crypto;
       const projectionSnapshotQuery = yield* ProjectionSnapshotQuery.ProjectionSnapshotQuery;
+      const heartbeatSql = yield* SqlClient.SqlClient;
       const orchestrationEngine = yield* OrchestrationEngine.OrchestrationEngineService;
       const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
       const keybindings = yield* Keybindings.Keybindings;
@@ -2124,6 +2131,26 @@ const makeWsRpcLayer = (
             ),
             { "rpc.aggregate": "commander" },
           ),
+        [WS_METHODS.threadHeartbeatList]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.threadHeartbeatList,
+            getThreadHeartbeat(input.threadId).pipe(
+              Effect.mapError(threadHeartbeatStorageError("list")),
+              Effect.map((heartbeat) => ({ heartbeat })),
+              Effect.provideService(SqlClient.SqlClient, heartbeatSql),
+            ),
+            { "rpc.aggregate": "thread-heartbeat" },
+          ),
+        [WS_METHODS.threadHeartbeatClear]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.threadHeartbeatClear,
+            clearThreadHeartbeat(input.threadId, heartbeatNowIso()).pipe(
+              Effect.mapError(threadHeartbeatStorageError("clear")),
+              Effect.map((cleared) => ({ cleared })),
+              Effect.provideService(SqlClient.SqlClient, heartbeatSql),
+            ),
+            { "rpc.aggregate": "thread-heartbeat" },
+          ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
@@ -2697,6 +2724,13 @@ const makeWsRpcLayer = (
       });
     }),
   );
+
+const threadHeartbeatStorageError = (operation: string) => (cause: unknown) =>
+  new ThreadHeartbeatError({
+    operation,
+    reason: "storage",
+    message: cause instanceof Error ? cause.message : String(cause),
+  });
 
 export const websocketRpcRouteLayer = Layer.unwrap(
   Effect.gen(function* () {

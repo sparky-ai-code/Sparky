@@ -4,6 +4,13 @@ import * as RpcGroup from "effect/unstable/rpc/RpcGroup";
 
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
+  ThreadHeartbeatClearInput,
+  ThreadHeartbeatClearResult,
+  ThreadHeartbeatError,
+  ThreadHeartbeatListInput,
+  ThreadHeartbeatListResult,
+} from "./threadHeartbeat.ts";
+import {
   AuthAccessStreamError,
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
@@ -313,6 +320,8 @@ export const WS_METHODS = {
   commanderMemoryRead: "commander.memory.read",
   commanderMemoryWrite: "commander.memory.write",
   commanderActivityList: "commander.activity.list",
+  threadHeartbeatList: "threadHeartbeats.list",
+  threadHeartbeatClear: "threadHeartbeats.clear",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -579,6 +588,20 @@ export const WsCommanderActivityListRpc = Rpc.make(WS_METHODS.commanderActivityL
   payload: CommanderActivityListInput,
   success: CommanderActivityListResult,
   error: CommanderRpcError,
+});
+
+const ThreadHeartbeatRpcError = Schema.Union([ThreadHeartbeatError, EnvironmentAuthorizationError]);
+
+export const WsThreadHeartbeatListRpc = Rpc.make(WS_METHODS.threadHeartbeatList, {
+  payload: ThreadHeartbeatListInput,
+  success: ThreadHeartbeatListResult,
+  error: ThreadHeartbeatRpcError,
+});
+
+export const WsThreadHeartbeatClearRpc = Rpc.make(WS_METHODS.threadHeartbeatClear, {
+  payload: ThreadHeartbeatClearInput,
+  success: ThreadHeartbeatClearResult,
+  error: ThreadHeartbeatRpcError,
 });
 
 export const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
@@ -1012,6 +1035,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsCommanderMemoryReadRpc,
   WsCommanderMemoryWriteRpc,
   WsCommanderActivityListRpc,
+  WsThreadHeartbeatListRpc,
+  WsThreadHeartbeatClearRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,

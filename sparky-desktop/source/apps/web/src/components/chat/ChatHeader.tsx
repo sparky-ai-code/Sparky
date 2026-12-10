@@ -1,6 +1,7 @@
 import {
   type EnvironmentId,
   type EditorId,
+  type OrchestrationThreadActivity,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type ThreadId,
@@ -15,6 +16,7 @@ import ProjectScriptsControl, {
   type ProjectScriptActionResult,
 } from "../ProjectScriptsControl";
 import { OpenInPicker } from "./OpenInPicker";
+import { ThreadUsageChip } from "./ThreadUsageChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
 
@@ -23,6 +25,8 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   draftId?: DraftId;
   activeThreadTitle: string;
+  activeThreadModel?: string | undefined;
+  activeThreadActivities?: ReadonlyArray<OrchestrationThreadActivity> | undefined;
   activeProjectName: string | undefined;
   openInCwd: string | null;
   activeProjectScripts: ReadonlyArray<ProjectScript> | undefined;
@@ -58,6 +62,8 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   draftId,
   activeThreadTitle,
+  activeThreadModel,
+  activeThreadActivities,
   activeProjectName,
   openInCwd,
   activeProjectScripts,
@@ -101,6 +107,7 @@ export const ChatHeader = memo(function ChatHeader({
           rightPanelOpen ? "pr-0" : "pr-16",
         )}
       >
+        <ThreadUsageChip activities={activeThreadActivities} model={activeThreadModel} />
         {activeProjectScripts && activeThreadEnvironmentId && (
           <ProjectScriptsControl
             scripts={activeProjectScripts}

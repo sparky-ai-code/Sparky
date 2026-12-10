@@ -212,6 +212,7 @@ import {
   buildOutgoingTitle,
   dataUrlToFile,
   formatOutgoingPrompt,
+  IMAGE_ONLY_BOOTSTRAP_PROMPT,
 } from "./chat/outgoingTurnPayload";
 import {
   type QueuedTurnDraft,

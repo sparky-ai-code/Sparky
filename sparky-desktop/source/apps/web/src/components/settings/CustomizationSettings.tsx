@@ -233,14 +233,24 @@ function ProjectRow(props: {
     });
   };
 
+  // Invalidate any pending upload when the row unmounts, so a late decode cannot write after remount.
+  useEffect(
+    () => () => {
+      iconSelectionRef.current += 1;
+    },
+    [],
+  );
+
   const selectIcon = (icon: ProjectIcon | undefined) => {
     iconSelectionRef.current += 1;
+    setIconError(null);
     props.onIconChange(icon);
   };
 
   const uploadImage = async (file: File | undefined) => {
     if (!file) return;
     const selection = ++iconSelectionRef.current;
+    setIconError(null);
     if (!ACCEPTED_PROJECT_IMAGE_TYPES.includes(file.type)) {
       setIconError("Choose a PNG, JPEG, or WebP image.");
       return;

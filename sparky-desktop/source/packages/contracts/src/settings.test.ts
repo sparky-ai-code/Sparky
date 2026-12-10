@@ -6,6 +6,7 @@ import {
   ClientSettingsSchema,
   ClientSettingsPatch,
   DEFAULT_SERVER_SETTINGS,
+  ProjectIcon,
   ServerSettings,
   ServerSettingsPatch,
 } from "./settings.ts";
@@ -15,6 +16,7 @@ const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
+const decodeProjectIcon = Schema.decodeUnknownSync(ProjectIcon);
 
 describe("ClientSettings interface language", () => {
   it("defaults existing settings to English and accepts only the supported languages", () => {
@@ -326,5 +328,20 @@ describe("ServerSettings computer use", () => {
         cursorThemeId: "custom.cursor",
       },
     });
+  });
+});
+
+describe("ProjectIcon letters", () => {
+  it("counts astral characters as one code point, as the icon editor does", () => {
+    // "𐐀A" is two code points but three UTF-16 units; the editor produces it.
+    expect(decodeProjectIcon({ kind: "letters", text: "𐐀A" })).toEqual({
+      kind: "letters",
+      text: "𐐀A",
+    });
+  });
+
+  it("rejects more than two code points", () => {
+    expect(() => decodeProjectIcon({ kind: "letters", text: "ABC" })).toThrow();
+    expect(() => decodeProjectIcon({ kind: "letters", text: "𐐀𐐀A" })).toThrow();
   });
 });

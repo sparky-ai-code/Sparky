@@ -83,11 +83,20 @@ const MODEL_API_PRICING: Readonly<Record<string, ModelApiPricing>> = {
   },
 };
 
-/** Returns a list-price API estimate only when exact pricing and token breakdown are known. */
-export function estimateModelApiCostUsd(model: string, usage: UsageTokens): number | undefined {
+function resolveModelApiPricing(model: string): ModelApiPricing | undefined {
   const normalizedModel = model.trim().toLowerCase();
   const modelId = normalizedModel.slice(normalizedModel.lastIndexOf("/") + 1);
-  const pricing = MODEL_API_PRICING[normalizedModel] ?? MODEL_API_PRICING[modelId];
+  return MODEL_API_PRICING[normalizedModel] ?? MODEL_API_PRICING[modelId];
+}
+
+/** True when a list-price API estimate exists for the model (provider prefixes are ignored). */
+export function hasModelApiPricing(model: string): boolean {
+  return resolveModelApiPricing(model) !== undefined;
+}
+
+/** Returns a list-price API estimate only when exact pricing and token breakdown are known. */
+export function estimateModelApiCostUsd(model: string, usage: UsageTokens): number | undefined {
+  const pricing = resolveModelApiPricing(model);
   const { inputTokens, cachedInputTokens = 0, outputTokens, reasoningOutputTokens = 0 } = usage;
   if (
     !pricing ||

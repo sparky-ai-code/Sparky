@@ -68,6 +68,7 @@ export function makeCommanderChat(ports: CommanderChatPorts) {
           summary: summaryFor(input),
           payload: { threadId: input.threadId, output },
           turnId: null,
+          createdAt: ports.now(),
         },
         createdAt: ports.now(),
       } as OrchestrationCommand);

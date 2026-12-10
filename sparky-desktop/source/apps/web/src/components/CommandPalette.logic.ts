@@ -1,4 +1,8 @@
-import { type KeybindingCommand, type FilesystemBrowseEntry } from "@sparky/contracts";
+import {
+  type KeybindingCommand,
+  type FilesystemBrowseEntry,
+  type ThreadSearchMessageHit,
+} from "@sparky/contracts";
 import type { SidebarThreadSortOrder } from "@sparky/contracts/settings";
 import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
@@ -8,6 +12,10 @@ import { formatRelativeTimeLabel } from "../timestampFormat";
 import { type Project, type SidebarThreadSummary, type Thread } from "../types";
 
 export const RECENT_THREAD_LIMIT = 12;
+export const MESSAGE_SEARCH_GROUP_VALUE = "messages-search";
+export const MESSAGE_SEARCH_MIN_QUERY_LENGTH = 3;
+export const MESSAGE_SEARCH_DEBOUNCE_MS = 200;
+export const MESSAGE_SEARCH_LIMIT = 20;
 export const ITEM_ICON_CLASS = "size-4 text-muted-foreground/80";
 export const ADDON_ICON_CLASS = "size-4";
 
@@ -218,6 +226,8 @@ export function filterCommandPaletteGroups(input: {
   isInSubmenu: boolean;
   projectSearchItems: ReadonlyArray<CommandPaletteActionItem>;
   threadSearchItems: ReadonlyArray<CommandPaletteActionItem>;
+  /** Server-matched message hits; already filtered by the search RPC, so shown unfiltered. */
+  messageSearchItems?: ReadonlyArray<CommandPaletteActionItem>;
 }): CommandPaletteGroup[] {
   const isActionsFilter = input.query.startsWith(">");
   const searchQuery = isActionsFilter ? input.query.slice(1) : input.query;
@@ -253,9 +263,19 @@ export function filterCommandPaletteGroups(input: {
         items: input.threadSearchItems,
       });
     }
+    if (input.messageSearchItems && input.messageSearchItems.length > 0) {
+      searchableGroups.push({
+        value: MESSAGE_SEARCH_GROUP_VALUE,
+        label: "Messages",
+        items: input.messageSearchItems,
+      });
+    }
   }
 
   return searchableGroups.flatMap((group) => {
+    if (group.value === MESSAGE_SEARCH_GROUP_VALUE) {
+      return group.items.length > 0 ? [group] : [];
+    }
     const items = Arr.filterMap(group.items, (item, index) => {
       const haystack = normalizeSearchText(item.searchTerms.join(" "));
       if (!haystack.includes(normalizedQuery)) {
@@ -277,6 +297,82 @@ export function filterCommandPaletteGroups(input: {
 
     return [{ value: group.value, label: group.label, items }];
   });
+}
+
+/**
+ * Returns the query to search messages for, or "" when the palette should not
+ * run a message search (too short, actions-only mode, or a non-root view).
+ */
+export function getMessageSearchQuery(input: { query: string; mode: CommandPaletteMode }): string {
+  if (input.mode !== "root" || input.query.startsWith(">")) {
+    return "";
+  }
+  const trimmed = input.query.trim();
+  return trimmed.length >= MESSAGE_SEARCH_MIN_QUERY_LENGTH ? trimmed : "";
+}
+
+export function buildMessageSearchActionItems<Hit extends ThreadSearchMessageHit>(input: {
+  hits: ReadonlyArray<Hit>;
+  query: string;
+  threadTitleById: ReadonlyMap<string, string>;
+  icon: ReactNode;
+  renderSnippet: (snippet: string, query: string) => ReactNode;
+  runMessage: (hit: Hit) => Promise<void>;
+}): CommandPaletteActionItem[] {
+  return input.hits.map((hit) => {
+    const threadTitle = input.threadTitleById.get(hit.threadId) ?? "Untitled thread";
+    return {
+      kind: "action",
+      value: `message:${hit.threadId}:${hit.messageId}`,
+      searchTerms: [hit.snippet, threadTitle],
+      title: input.renderSnippet(hit.snippet, input.query),
+      description: threadTitle,
+      timestamp: formatRelativeTimeLabel(hit.createdAt),
+      icon: input.icon,
+      run: async () => {
+        await input.runMessage(hit);
+      },
+    };
+  });
+}
+
+export interface SnippetSegment {
+  readonly text: string;
+  readonly highlighted: boolean;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Splits a snippet into plain and matched segments (case-insensitive, for highlighting).
+ *
+ * Matches come from a Unicode-aware RegExp over the original snippet, so each
+ * index and length refers to the text being sliced. Lowercasing first can
+ * change string length (for example "İ"), which would shift the highlight.
+ */
+export function splitSnippetByQuery(snippet: string, query: string): SnippetSegment[] {
+  const needle = query.trim();
+  if (needle.length === 0) {
+    return [{ text: snippet, highlighted: false }];
+  }
+
+  const pattern = new RegExp(escapeRegExp(needle), "giu");
+  const segments: SnippetSegment[] = [];
+  let cursor = 0;
+  for (const match of snippet.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    if (index > cursor) {
+      segments.push({ text: snippet.slice(cursor, index), highlighted: false });
+    }
+    segments.push({ text: match[0], highlighted: true });
+    cursor = index + match[0].length;
+  }
+  if (cursor < snippet.length) {
+    segments.push({ text: snippet.slice(cursor), highlighted: false });
+  }
+  return segments;
 }
 
 export function buildBrowseGroups(input: {
@@ -360,4 +456,31 @@ export function getCommandPaletteInputPlaceholder(mode: CommandPaletteMode): str
     case "submenu-browse":
       return "Enter path (e.g. ~/projects/my-app)";
   }
+}
+
+/** Palette actions for the active thread's Markdown export (copy and save-as). */
+export function buildThreadMarkdownActionItems(input: {
+  readonly copy: () => Promise<void>;
+  readonly save: () => Promise<void>;
+  readonly copyIcon: ReactNode;
+  readonly saveIcon: ReactNode;
+}): CommandPaletteActionItem[] {
+  return [
+    {
+      kind: "action",
+      value: "action:copy-thread-markdown",
+      searchTerms: ["copy thread as markdown", "copy", "markdown", "transcript", "export", "thread"],
+      title: "Copy thread as Markdown",
+      icon: input.copyIcon,
+      run: input.copy,
+    },
+    {
+      kind: "action",
+      value: "action:save-thread-markdown",
+      searchTerms: ["save thread as md", "save", "markdown", "md", "export", "download", "thread"],
+      title: "Save as .md…",
+      icon: input.saveIcon,
+      run: input.save,
+    },
+  ];
 }

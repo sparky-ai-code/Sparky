@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - The agent status watch takes its timers from this composition root.
 /**
  * Composition root for Commander automation: triggers, the inbox turn path,
  * the output judge, activity logging, and chat escalations, wired together.
@@ -28,10 +29,15 @@ import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import { makeAgentStatusReporter, makeCommanderWakeGate, INBOX_WAKE_TEXT } from "./agentStatusWatch.ts";
 import { makeBackgroundRunner } from "./backgroundRunner.ts";
+import {
+  INBOX_WAKE_TEXT,
+  agentOutcomeInboxText,
+  createAgentStatusWatch,
+  makeCommanderWakeGate,
+  type AgentSnapshot,
+} from "./agentStatusWatch.ts";
 import { makeCommanderChat } from "./commanderChat.ts";
-import { makeFinishedTagReporter } from "./finishedTag.ts";
 import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
 import { makeStartCommanderTurn, makeReportToInbox } from "./commanderTurnPort.ts";
 import type { CommanderLifecycleHooks } from "./commanderStore.ts";
@@ -83,12 +89,14 @@ export interface CommanderAutomationInput {
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
   }>;
-  /** The Commander's hidden inbox: writes an entry, and reads back the entries for finished tags. */
+  /** The Commander's hidden inbox. Writes one entry; the automation wakes the Commander after it. */
   readonly agentInbox: {
     readonly enqueue: (input: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => Promise<void>;
-    readonly takeQueuedMessage: (threadId: string, commanderId: string) => boolean;
-    readonly forgetQueuedMessages: (threadId: string) => void;
   };
+  /** Reads a background agent's session now. Null when the thread is gone. */
+  readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
+  /** Whether the Commander is still commanded. False once it is un-commanded or deleted. */
+  readonly isActiveCommander: (commanderId: string) => Promise<boolean>;
   readonly newId: () => string;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
@@ -128,23 +136,11 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       }),
   });
 
-  // A finished background turn, a failure, or a block writes one inbox entry, then wakes the Commander.
+  // An agent outcome goes to the Commander's hidden inbox, out of the user's chat, then wakes the Commander.
   const writeInbox = async (report: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => {
     await input.agentInbox.enqueue(report);
     wakeGate.requestWake(report.commanderId);
   };
-  const finishedTag = makeFinishedTagReporter({
-    ownerOf: (threadId) => input.triggers.backgroundOwner(threadId),
-    enqueue: writeInbox,
-    takeQueuedMessage: input.agentInbox.takeQueuedMessage,
-    forgetQueuedMessages: input.agentInbox.forgetQueuedMessages,
-    onError: () => undefined,
-  });
-  const statusReporter = makeAgentStatusReporter({
-    ownerOf: (threadId) => input.triggers.backgroundOwner(threadId),
-    enqueue: writeInbox,
-    onError: () => undefined,
-  });
 
   const background = makeBackgroundRunner({
     store: input.triggers,
@@ -200,18 +196,49 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
     now: input.now,
   });
 
+  // Watches each background agent a Commander starts or messages, and reports finished,
+  // blocked and failed agents to that Commander's chat without being asked.
+  const statusWatch = createAgentStatusWatch({
+    // Ownership is kept after un-command, so a trigger that was still judging can send a late
+    // follow-up. Only a currently commanded owner is watched, and re-commanding restores that.
+    ownerOf: async (threadId) => {
+      const owner = await input.triggers.backgroundOwner(threadId);
+      if (owner === null) return null;
+      return (await input.isActiveCommander(owner)) ? owner : null;
+    },
+    readAgent: input.readAgent,
+    report: (report) =>
+      writeInbox({
+        commanderId: report.commanderId,
+        threadId: report.threadId,
+        text: agentOutcomeInboxText({ threadId: report.threadId, outcome: report.outcome }),
+      }),
+    timers: {
+      set: (callback, delayMs) => setTimeout(callback, delayMs),
+      clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    },
+    onError: () => undefined,
+  });
+
   return {
     handleOrchestrationEvent: async (event) => {
       // Gate first, so it knows whether a Commander is running before anything else reacts.
       wakeGate.observeEvent(event);
-      // Inbox next, so a finished Commander turn releases the next queued message before triggers react.
+      // Inbox first, so a finished Commander turn releases the next queued message before triggers react.
       inbox.handleOrchestrationEvent(event);
-      await finishedTag.handleOrchestrationEvent(event);
-      await statusReporter.handleOrchestrationEvent(event);
       await engine.handleOrchestrationEvent(event);
+      // A failed status report must not stop the rest of the event's handling.
+      await statusWatch.handleOrchestrationEvent(event).catch(() => undefined);
     },
     wakeCommander: (commanderId) => wakeGate.requestWake(commanderId),
-    hooks: engine.hooks,
+    hooks: {
+      ...engine.hooks,
+      // Un-commanding ends the Commander's status watches and drops their pending reads and posts.
+      stopAutomation: async (commanderId) => {
+        statusWatch.cancelOwner(commanderId);
+        await engine.hooks.stopAutomation(commanderId);
+      },
+    },
   };
 }
 

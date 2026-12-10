@@ -17,21 +17,17 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
-import type { ModelSelection } from "@sparky/contracts";
+import type { ModelSelection, ThreadId } from "@sparky/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import {
-  enqueueAgentInboxMessage,
-  forgetQueuedMessages,
-  onAgentInboxEnqueued,
-  takeQueuedMessage,
-} from "../persistence/AgentInbox.ts";
+import { enqueueAgentInboxMessage, onAgentInboxEnqueued } from "../persistence/AgentInbox.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -158,10 +154,20 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       );
       return { projectId, runtimeMode, modelSelection };
     },
-    agentInbox: {
-      enqueue: enqueueInbox,
-      takeQueuedMessage,
-      forgetQueuedMessages,
+    agentInbox: { enqueue: enqueueInbox },
+    isActiveCommander: async (commanderId) => {
+      const record = await commanderStore.get(commanderId);
+      return record?.active ?? false;
+    },
+    readAgent: async (threadId) => {
+      // Background threads are hidden, and the snapshot's thread list leaves hidden threads out.
+      // Read the shell by id, which includes them.
+      const shell = await Effect.runPromise(snapshots.getThreadShellById(threadId as ThreadId));
+      if (Option.isNone(shell)) return null;
+      return {
+        sessionStatus: shell.value.session?.status ?? null,
+        lastError: shell.value.session?.lastError ?? null,
+      };
     },
     newId: () => NodeCrypto.randomUUID(),
     now: () => new Date().toISOString(),

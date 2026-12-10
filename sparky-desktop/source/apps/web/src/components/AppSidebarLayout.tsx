@@ -10,6 +10,7 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings"
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
+import { QueuedTurnDispatcher } from "./QueuedTurnDispatcher";
 import { ThreadNotificationCenter } from "./ThreadNotificationCenter";
 import ThreadSidebar from "./Sidebar";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -162,6 +163,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
   return (
     <SidebarProvider className="h-dvh! min-h-0!" defaultOpen style={sidebarProviderStyle}>
       {isElectron ? <ThreadNotificationCenter /> : null}
+      <QueuedTurnDispatcher />
       <Sidebar
         side="left"
         collapsible="offcanvas"

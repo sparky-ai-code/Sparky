@@ -1465,6 +1465,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     asarUnpack: [...DESKTOP_ASAR_UNPACK, "apps/server/dist/**", "**/node_modules/**"],
     extraResources: [
       { from: "apps/desktop/resources/sparky", to: "sparky" },
+      { from: "apps/desktop/resources/read-aloud", to: "read-aloud" },
       ...(platform === "win"
         ? [
             { from: "apps/desktop/resources/cua-driver", to: "cua-driver" },

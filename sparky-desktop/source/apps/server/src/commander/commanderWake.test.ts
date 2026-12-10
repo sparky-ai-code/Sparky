@@ -46,6 +46,12 @@ const session = (threadId: string, status: string, extra: Record<string, unknown
     },
   }) as unknown as OrchestrationEvent;
 
+const userMessage = (threadId: string) =>
+  ({
+    type: "thread.message-sent",
+    payload: { threadId, messageId: `${threadId}-start`, role: "user", text: "Go", streaming: false, turnId: null },
+  }) as unknown as OrchestrationEvent;
+
 const assistantDone = (threadId: string, messageId: string) =>
   ({
     type: "thread.message-sent",
@@ -79,9 +85,9 @@ function setup() {
       enqueue: async (input) => {
         inboxWrites.push(input);
       },
-      takeQueuedMessage: () => false,
-      forgetQueuedMessages: () => undefined,
     },
+    readAgent: async () => null,
+    isActiveCommander: async () => true,
     newId: () => `id-${++counter}`,
     now: () => "2026-12-10T10:00:00.000Z",
   });
@@ -90,13 +96,15 @@ function setup() {
 }
 
 describe("Commander wake-up", () => {
-  it("wakes an idle Commander when a background agent finishes", async () => {
+  it("wakes an idle Commander when a background agent finishes, with its reply in the inbox", async () => {
     const { automation, inboxWrites, starts } = setup();
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
     await automation.handleOrchestrationEvent(session("bg-1", "running"));
+    await automation.handleOrchestrationEvent(assistantDone("bg-1", "m1"));
     await automation.handleOrchestrationEvent(session("bg-1", "ready"));
     await flush();
 
-    expect(inboxWrites).toEqual([{ commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 finished" }]);
+    expect(inboxWrites).toEqual([{ commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 finished:\ndone" }]);
     expect(starts()).toHaveLength(1);
     const turn = starts()[0];
     expect(turn?.type === "thread.turn.start" && turn.message.text).toBe(INBOX_WAKE_TEXT);
@@ -105,37 +113,38 @@ describe("Commander wake-up", () => {
 
   it("wakes an idle Commander when a background agent fails", async () => {
     const { automation, inboxWrites, starts } = setup();
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
     await automation.handleOrchestrationEvent(session("bg-1", "running"));
-    await automation.handleOrchestrationEvent(
-      session("bg-1", "error", { lastError: "provider crashed" }),
-    );
+    await automation.handleOrchestrationEvent(session("bg-1", "error", { lastError: "provider crashed" }));
     await flush();
 
-    // The errored turn keeps its finished tag, and the failure adds its own entry.
-    expect(inboxWrites.map((write) => write.text)).toEqual([
-      "Thread bg-1 finished",
-      "Thread bg-1 failed: provider crashed",
+    expect(inboxWrites).toEqual([
+      { commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 failed: provider crashed" },
     ]);
     expect(starts()).toHaveLength(1);
   });
 
   it("wakes an idle Commander when a background agent is blocked on approval", async () => {
     const { automation, inboxWrites, starts } = setup();
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
     await automation.handleOrchestrationEvent(approvalRequested("bg-1"));
     await flush();
 
     expect(inboxWrites).toEqual([
-      { commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 is blocked and waiting for approval." },
+      { commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 is blocked: It is waiting for your approval." },
     ]);
     expect(starts()).toHaveLength(1);
   });
 
   it("does not start a turn while the Commander is running, and queues the wake for when it ends", async () => {
+    await store.registerBackgroundThread("bg-2", "cmd");
     const { automation, starts } = setup();
     await automation.handleOrchestrationEvent(session("cmd", "running"));
-    await automation.handleOrchestrationEvent(session("bg-1", "running"));
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
+    await automation.handleOrchestrationEvent(assistantDone("bg-1", "m1"));
     await automation.handleOrchestrationEvent(session("bg-1", "ready"));
-    await automation.handleOrchestrationEvent(approvalRequested("bg-1"));
+    await automation.handleOrchestrationEvent(userMessage("bg-2"));
+    await automation.handleOrchestrationEvent(approvalRequested("bg-2"));
     await flush();
     // Two wake reasons arrived during the Commander's turn. Neither starts one now.
     expect(starts()).toHaveLength(0);
@@ -148,6 +157,7 @@ describe("Commander wake-up", () => {
 
   it("does not double-start while a wake turn is in progress", async () => {
     const { automation, starts } = setup();
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
     await automation.handleOrchestrationEvent(approvalRequested("bg-1"));
     await flush();
     expect(starts()).toHaveLength(1);
@@ -179,6 +189,7 @@ describe("Commander wake-up", () => {
 
   it("starts every wake turn hidden, so inbox prompts never appear in the Commander's chat", async () => {
     const { automation, commands } = setup();
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
     await automation.handleOrchestrationEvent(approvalRequested("bg-1"));
     await automation.handleOrchestrationEvent(session("bg-1", "ready"));
     await flush();
@@ -189,6 +200,8 @@ describe("Commander wake-up", () => {
       expect(turn.type === "thread.turn.start" && turn.message.hidden).toBe(true);
     }
   });
+});
+
 });
 
 describe("Commander turn port", () => {

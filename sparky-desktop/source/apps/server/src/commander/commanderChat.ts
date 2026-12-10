@@ -79,6 +79,8 @@ export function makeCommanderChat(ports: CommanderChatPorts) {
       const output = input.outcome.kind === "finished" ? input.outcome.output : "";
       const truncated =
         output.length > MAX_CHAT_OUTPUT_CHARS ? `${output.slice(0, MAX_CHAT_OUTPUT_CHARS)}... (truncated)` : output;
+      // The activity row requires its own createdAt, so one timestamp serves both fields.
+      const createdAt = ports.now();
       await ports.dispatch({
         type: "thread.activity.append",
         commandId: ports.newCommandId() as CommandId,
@@ -90,8 +92,9 @@ export function makeCommanderChat(ports: CommanderChatPorts) {
           summary: agentOutcomeSummary(input),
           payload: { threadId: input.threadId, outcome: input.outcome.kind, output: truncated },
           turnId: null,
+          createdAt,
         },
-        createdAt: ports.now(),
+        createdAt,
       } as OrchestrationCommand);
     },
     showInChat: async (input: EscalationInput): Promise<void> => {
@@ -110,6 +113,7 @@ export function makeCommanderChat(ports: CommanderChatPorts) {
           summary: summaryFor(input),
           payload: { threadId: input.threadId, output },
           turnId: null,
+          createdAt: ports.now(),
         },
         createdAt: ports.now(),
       } as OrchestrationCommand);

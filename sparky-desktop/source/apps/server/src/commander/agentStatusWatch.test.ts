@@ -98,9 +98,17 @@ describe("watchSignalFromEvent", () => {
     expect(watchSignalFromEvent(userMessage())?.signal).toEqual({ kind: "start" });
   });
 
-  it("treats a completed assistant reply as a reply and ignores streaming ones", () => {
-    expect(watchSignalFromEvent(assistantMessage("done"))?.signal).toEqual({ kind: "reply", text: "done" });
-    expect(watchSignalFromEvent(assistantMessage("partial", true))).toBeNull();
+  it("treats a completed assistant reply as a reply and a streamed chunk as a delta", () => {
+    expect(watchSignalFromEvent(assistantMessage("done"))?.signal).toEqual({
+      kind: "reply",
+      messageId: "m2",
+      text: "done",
+    });
+    expect(watchSignalFromEvent(assistantMessage("partial", true))?.signal).toEqual({
+      kind: "delta",
+      messageId: "m2",
+      text: "partial",
+    });
   });
 
   it("treats an idle session with no active turn as idle", () => {
@@ -179,6 +187,47 @@ describe("createAgentStatusWatch", () => {
       { kind: "blocked", reason: "It is waiting for your approval." },
       { kind: "finished", output: "all done" },
     ]);
+    expect(watch.isWatching("bg-1")).toBe(false);
+  });
+
+  it("reports the streamed text when the completion marker is empty", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(assistantMessage("Hel", true));
+    await watch.handleOrchestrationEvent(assistantMessage("lo", true));
+    // The completion marker carries no text when the answer was streamed.
+    await watch.handleOrchestrationEvent(assistantMessage("", false));
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
+    expect(reports).toEqual([{ commanderId: "cmd-1", threadId: "bg-1", outcome: { kind: "finished", output: "Hello" } }]);
+  });
+
+  it("does not count read retries toward the status check budget", async () => {
+    let reads = 0;
+    const { watch, clock, reports } = harness(undefined, {
+      readAgent: async () => {
+        reads += 1;
+        // Every other read is rejected, so each completed read is preceded by one retry.
+        if (reads % 2 === 1) throw new Error("read failed");
+        return { sessionStatus: "running", lastError: null };
+      },
+      onError: () => undefined,
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    // Each round is one rejected read (retry scheduled) and one completed read.
+    for (let round = 0; round < MAX_STATUS_CHECKS - 1; round += 1) {
+      clock.fire();
+      await flush();
+      clock.fire();
+      await flush();
+    }
+    expect(reports).toEqual([]);
+    expect(watch.isWatching("bg-1")).toBe(true);
+
+    clock.fire();
+    await flush();
+    clock.fire();
+    await flush();
+    expect(reports.map((report) => report.outcome)).toMatchObject([{ kind: "failed" }]);
     expect(watch.isWatching("bg-1")).toBe(false);
   });
 

@@ -173,6 +173,10 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       );
       return { projectId, runtimeMode, modelSelection };
     },
+    isActiveCommander: async (commanderId) => {
+      const record = await commanderStore.get(commanderId);
+      return record?.active ?? false;
+    },
     readAgent: async (threadId) => {
       // Background threads are hidden, and the snapshot's thread list leaves hidden threads out.
       // Read the shell by id, which includes them.

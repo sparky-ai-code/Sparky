@@ -85,6 +85,8 @@ export interface CommanderAutomationInput {
   }>;
   /** Reads a background agent's session now. Null when the thread is gone. */
   readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
+  /** Whether the Commander is still commanded. False once it is un-commanded or deleted. */
+  readonly isActiveCommander: (commanderId: string) => Promise<boolean>;
   readonly newId: () => string;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
@@ -165,7 +167,13 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
   // Watches each background agent a Commander starts or messages, and reports finished,
   // blocked and failed agents to that Commander's chat without being asked.
   const statusWatch = createAgentStatusWatch({
-    ownerOf: (threadId) => input.triggers.backgroundOwner(threadId),
+    // Ownership is kept after un-command, so a trigger that was still judging can send a late
+    // follow-up. Only a currently commanded owner is watched, and re-commanding restores that.
+    ownerOf: async (threadId) => {
+      const owner = await input.triggers.backgroundOwner(threadId);
+      if (owner === null) return null;
+      return (await input.isActiveCommander(owner)) ? owner : null;
+    },
     readAgent: input.readAgent,
     report: (report) => chat.showAgentOutcome(report),
     timers: {

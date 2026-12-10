@@ -8,9 +8,10 @@ import type {
   OrchestrationCommand,
   OrchestrationEvent,
 } from "@sparky/contracts";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { makeCommanderAutomation, toCommanderActivityEntry } from "./commanderAutomation.ts";
+import { STATUS_CHECK_INTERVAL_MS } from "./agentStatusWatch.ts";
 import { createTriggerStore, type TriggerStore } from "./triggerStore.ts";
 import type { TriggerActivityEntry } from "./triggerRunner.ts";
 
@@ -103,6 +104,7 @@ describe("makeCommanderAutomation", () => {
       judgeFor: () => async () => ({ matchesGoal: verdicts.shift() === '{"matches": true}' }),
       commanderThread: async () => commanderThreadFake,
       readAgent: async () => null,
+      isActiveCommander: async () => true,
       newId: () => `id-${++counter}`,
       now: () => "2026-12-05T10:00:00.000Z",
     });
@@ -137,9 +139,50 @@ describe("makeCommanderAutomation", () => {
       judgeFor: () => async () => ({ matchesGoal: true }),
       commanderThread: async () => commanderThreadFake,
       readAgent: async () => null,
+      isActiveCommander: async () => true,
       newId: () => "x",
       now: () => "2026-12-05T10:00:00.000Z",
     });
     expect(automation.hooks.stopAutomation).toBeDefined();
+  });
+
+  it("watches a background thread only while its Commander is commanded", async () => {
+    vi.useFakeTimers();
+    try {
+      await store.registerBackgroundThread("bg-2", "cmd");
+      const reads: string[] = [];
+      let commanded = false;
+      const automation = makeCommanderAutomation({
+        triggers: store,
+        activityLog: { appendActivity: async () => undefined },
+        dispatch: async () => undefined,
+        judgeFor: () => async () => ({ matchesGoal: true }),
+        commanderThread: async () => commanderThreadFake,
+        readAgent: async (threadId) => {
+          reads.push(threadId);
+          return { sessionStatus: "running", lastError: null };
+        },
+        isActiveCommander: async () => commanded,
+        newId: () => "x",
+        now: () => "2026-12-05T10:00:00.000Z",
+      });
+      const userMessage = {
+        type: "thread.message-sent",
+        payload: { threadId: "bg-2", messageId: "u1", role: "user", text: "go", turnId: null, streaming: false },
+      } as unknown as OrchestrationEvent;
+
+      // Un-commanded: a late follow-up from a judge must not start a watch.
+      await automation.handleOrchestrationEvent(userMessage);
+      await vi.advanceTimersByTimeAsync(STATUS_CHECK_INTERVAL_MS);
+      expect(reads).toEqual([]);
+
+      // Re-commanded: the next message is watched again.
+      commanded = true;
+      await automation.handleOrchestrationEvent(userMessage);
+      await vi.advanceTimersByTimeAsync(STATUS_CHECK_INTERVAL_MS);
+      expect(reads).toEqual(["bg-2"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

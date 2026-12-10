@@ -219,6 +219,15 @@ export type MessagesTimelineRow =
       createdAt: string;
       proposedPlan: ProposedPlan;
     }
+  | {
+      /** A background agent's status (finished, blocked or failed), shown on its own row so it is never hidden in a tool group. */
+      kind: "agent-status";
+      id: string;
+      createdAt: string;
+      label: string;
+      detail: string | null;
+      tone: WorkLogEntry["tone"];
+    }
   | { kind: "working"; id: string; createdAt: string | null };
 
 export interface StableMessagesTimelineRowsState {
@@ -482,6 +491,11 @@ function deriveTurnFolds(input: {
   return foldsByAnchorEntryId;
 }
 
+/** Background agent status rows are not tool calls, so they keep their own row. */
+function isAgentStatusWorkEntry(entry: WorkLogEntry): boolean {
+  return entry.sourceActivityKind === "commander.agent.status";
+}
+
 function summarizeToolGroup(entries: ReadonlyArray<WorkLogEntry>): string | null {
   const counts = new Map<string, number>();
   const changedFiles = new Set<string>();
@@ -638,6 +652,18 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
+    if (timelineEntry.kind === "work" && isAgentStatusWorkEntry(timelineEntry.entry)) {
+      nextRows.push({
+        kind: "agent-status",
+        id: `agent-status:${timelineEntry.id}`,
+        createdAt: timelineEntry.createdAt,
+        label: timelineEntry.entry.label,
+        detail: timelineEntry.entry.detail ?? null,
+        tone: timelineEntry.entry.tone,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "work") {
       const groupedEntries = [timelineEntry.entry];
       let cursor = index + 1;
@@ -646,6 +672,7 @@ export function deriveMessagesTimelineRows(input: {
         if (
           !nextEntry ||
           nextEntry.kind !== "work" ||
+          isAgentStatusWorkEntry(nextEntry.entry) ||
           collapsedEntryIds.has(nextEntry.id) ||
           foldsByAnchorEntryId.has(nextEntry.id)
         ) {
@@ -784,6 +811,13 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "proposed-plan":
       return a.proposedPlan === (b as typeof a).proposedPlan;
+
+    case "agent-status": {
+      const bs = b as typeof a;
+      return (
+        a.createdAt === bs.createdAt && a.label === bs.label && a.detail === bs.detail && a.tone === bs.tone
+      );
+    }
 
     case "work-activity": {
       const bw = b as typeof a;

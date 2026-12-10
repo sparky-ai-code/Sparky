@@ -993,6 +993,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <AssistantTimelineRow row={row} />
       ) : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
+      {row.kind === "agent-status" ? <AgentStatusTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
     </div>
   );
@@ -1319,6 +1320,26 @@ function ProposedPlanTimelineRow({
         cwd={ctx.markdownCwd}
         workspaceRoot={ctx.workspaceRoot}
       />
+    </div>
+  );
+}
+
+function AgentStatusTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-status" }> }) {
+  const isError = row.tone === "error";
+  return (
+    <div className="min-w-0 px-1 py-0.5">
+      <div
+        role="status"
+        className={cn(
+          "rounded-md border px-2.5 py-1.5 text-xs",
+          isError ? "border-destructive/40 text-destructive" : "border-border/60 text-muted-foreground",
+        )}
+      >
+        <div className={isError ? undefined : "text-foreground/90"}>{row.label}</div>
+        {row.detail ? (
+          <div className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{row.detail}</div>
+        ) : null}
+      </div>
     </div>
   );
 }

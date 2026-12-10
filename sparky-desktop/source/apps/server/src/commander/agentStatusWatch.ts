@@ -81,8 +81,13 @@ export function outcomeFromSnapshot(snapshot: AgentSnapshot, checks: number): Ag
 
 export type WatchSignal =
   | { readonly kind: "start" }
-  /** A completed assistant message. It ends the turn only once the session goes idle. */
-  | { readonly kind: "reply"; readonly text: string }
+  /** One streamed chunk of an assistant message. Chunks are joined in order by message id. */
+  | { readonly kind: "delta"; readonly messageId: string; readonly text: string }
+  /**
+   * A completed assistant message. It ends the turn only once the session goes idle.
+   * The text is empty when the streamed chunks carry the answer, so they are used instead.
+   */
+  | { readonly kind: "reply"; readonly messageId: string; readonly text: string }
   /** The session settled with no active turn. */
   | { readonly kind: "idle" }
   /** An approval or answer was resolved, so a blocked agent runs again. */
@@ -106,8 +111,11 @@ export function watchSignalFromEvent(
       if (payload.role === "user") {
         return { threadId: payload.threadId, signal: { kind: "start" } };
       }
-      if (payload.role === "assistant" && !payload.streaming) {
-        return { threadId: payload.threadId, signal: { kind: "reply", text: payload.text } };
+      if (payload.role === "assistant") {
+        const signal: WatchSignal = payload.streaming
+          ? { kind: "delta", messageId: payload.messageId, text: payload.text }
+          : { kind: "reply", messageId: payload.messageId, text: payload.text };
+        return { threadId: payload.threadId, signal };
       }
       return null;
     }
@@ -172,10 +180,13 @@ interface Timed {
 
 interface Watch extends Timed {
   readonly commanderId: string;
+  /** Completed status reads. Retries after a rejected read are not counted. */
   checks: number;
   blocked: boolean;
   /** The agent's latest completed reply in the current turn, or null. */
   reply: string | null;
+  /** Streamed text of assistant messages still in progress, keyed by message id. */
+  streams: Map<string, string>;
   readFailures: number;
 }
 
@@ -185,8 +196,12 @@ interface Delivery extends Timed {
   attempts: number;
 }
 
-function newWatch(commanderId: string, reply: string | null = null): Watch {
-  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, readFailures: 0 };
+function newWatch(
+  commanderId: string,
+  reply: string | null = null,
+  streams: Map<string, string> = new Map(),
+): Watch {
+  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, streams, readFailures: 0 };
 }
 
 /** A reply followed by an idle session is the agent's finished turn. Null otherwise. */
@@ -274,7 +289,6 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
 
   const check = async (threadId: string, watch: Watch) => {
     if (watches.get(threadId) !== watch) return;
-    watch.checks += 1;
     const snapshot = await deps.readAgent(threadId);
     // The watch may have ended, restarted, or blocked while the read was in flight.
     if (watches.get(threadId) !== watch || watch.blocked) return;
@@ -283,6 +297,9 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
       return;
     }
     watch.readFailures = 0;
+    // Only completed reads count toward MAX_STATUS_CHECKS. Read retries are bounded
+    // separately by MAX_READ_RETRIES, so they cannot shorten the one-hour budget.
+    watch.checks += 1;
     const outcome = finishedFromSnapshot(snapshot, watch) ?? outcomeFromSnapshot(snapshot, watch.checks);
     if (outcome === null) {
       schedule(threadId, watch, STATUS_CHECK_INTERVAL_MS);
@@ -312,9 +329,18 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     install(threadId, newWatch(commanderId));
   };
 
-  const onReply = (threadId: string, text: string) => {
+  const onDelta = (threadId: string, messageId: string, text: string) => {
     const watch = watches.get(threadId);
-    if (watch) watch.reply = text;
+    if (!watch) return;
+    watch.streams.set(messageId, (watch.streams.get(messageId) ?? "") + text);
+  };
+
+  const onReply = (threadId: string, messageId: string, text: string) => {
+    const watch = watches.get(threadId);
+    if (!watch) return;
+    // The completion marker can be empty when the answer was streamed. Use the chunks then.
+    watch.reply = text.length > 0 ? text : (watch.streams.get(messageId) ?? "");
+    watch.streams.delete(messageId);
   };
 
   const onIdle = async (threadId: string) => {
@@ -333,7 +359,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     const watch = watches.get(threadId);
     if (!watch?.blocked) return;
     // Keeps the reply, which may belong to the turn that is still running.
-    install(threadId, newWatch(watch.commanderId, watch.reply), watch);
+    install(threadId, newWatch(watch.commanderId, watch.reply, watch.streams), watch);
   };
 
   const onOutcome = async (threadId: string, outcome: AgentOutcome) => {
@@ -371,8 +397,11 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
         case "start":
           await onStart(threadId);
           return;
+        case "delta":
+          onDelta(threadId, signal.messageId, signal.text);
+          return;
         case "reply":
-          onReply(threadId, signal.text);
+          onReply(threadId, signal.messageId, signal.text);
           return;
         case "idle":
           await onIdle(threadId);

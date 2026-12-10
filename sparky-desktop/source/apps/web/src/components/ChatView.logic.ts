@@ -275,6 +275,51 @@ export function cloneComposerImageForRetry(
   }
 }
 
+/**
+ * Rebuilds composer image attachments from a sent message's image attachments
+ * so they can be restored into the composer for edit-and-resend. Each image is
+ * re-read from its preview blob URL and given a fresh object URL that the
+ * composer owns. Images whose preview is no longer readable are skipped.
+ */
+export async function restoreComposerImagesFromAttachments(
+  attachments: ReadonlyArray<{
+    id: string;
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    previewUrl?: string | undefined;
+  }>,
+): Promise<ComposerImageAttachment[]> {
+  const restored: ComposerImageAttachment[] = [];
+  for (const attachment of attachments) {
+    if (!attachment.previewUrl) {
+      continue;
+    }
+    try {
+      const response = await fetch(attachment.previewUrl);
+      if (!response.ok) {
+        continue;
+      }
+      const blob = await response.blob();
+      const file = new File([blob], attachment.name, {
+        type: attachment.mimeType,
+        lastModified: Date.now(),
+      });
+      restored.push({
+        id: attachment.id,
+        name: attachment.name,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+        previewUrl: URL.createObjectURL(file),
+        file,
+      } as ComposerImageAttachment);
+    } catch {
+      // Preview no longer readable; skip this image rather than failing the edit.
+    }
+  }
+  return restored;
+}
+
 export function deriveComposerSendState(options: {
   prompt: string;
   imageCount: number;

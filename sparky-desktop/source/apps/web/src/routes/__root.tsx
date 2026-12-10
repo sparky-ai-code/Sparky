@@ -25,6 +25,7 @@ import {
   toastManager,
 } from "../components/ui/toast";
 import { resolveAndPersistPreferredEditor } from "../editorPreferences";
+import { preloadReadAloud } from "../lib/readAloud/readAloudClient";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -96,6 +97,15 @@ function RootRouteView() {
       window.cancelAnimationFrame(frame);
     };
   }, [pathname]);
+
+  useEffect(() => {
+    if (!primaryEnvironmentAuthenticated) {
+      return;
+    }
+    // Load the read-aloud speech model in the background so the first click is fast.
+    // Failures are ignored here; the button retries when clicked.
+    void preloadReadAloud().catch(() => undefined);
+  }, [primaryEnvironmentAuthenticated]);
 
   if (authGateState.status !== "authenticated" && authGateState.status !== "hosted-static") {
     return (

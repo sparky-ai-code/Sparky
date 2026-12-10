@@ -8,6 +8,9 @@ import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import ArrowUpDownGlyph from "@hugeicons/core-free-icons/ArrowUpDownIcon";
 import Cancel01Glyph from "@hugeicons/core-free-icons/Cancel01Icon";
+import Delete02Glyph from "@hugeicons/core-free-icons/Delete02Icon";
+import Image01Glyph from "@hugeicons/core-free-icons/Image01Icon";
+import UserMinus01Glyph from "@hugeicons/core-free-icons/UserMinus01Icon";
 import Clock01Glyph from "@hugeicons/core-free-icons/Clock01Icon";
 import CloudGlyph from "@hugeicons/core-free-icons/CloudIcon";
 import ComputerTerminal01Icon from "@hugeicons/core-free-icons/ComputerTerminal01Icon";
@@ -53,6 +56,8 @@ import MinimizeScreenGlyph from "@hugeicons/core-free-icons/MinimizeScreenIcon";
 import MouseLeftClickGlyph from "@hugeicons/core-free-icons/MouseLeftClick01Icon";
 import PaintBrushGlyph from "@hugeicons/core-free-icons/PaintBrush01Icon";
 import StarGlyph from "@hugeicons/core-free-icons/StarIcon";
+import StopGlyph from "@hugeicons/core-free-icons/StopIcon";
+import VolumeHighGlyph from "@hugeicons/core-free-icons/VolumeHighIcon";
 
 // SVG attributes allow `strokeWidth` as a string, so accept that too and
 // normalise it before handing it to HugeiconsIcon.
@@ -81,6 +86,9 @@ export const ChevronDownIcon = wrap(ArrowDown01Icon, "ChevronDownIcon");
 export const CloudIcon = wrap(CloudGlyph, "CloudIcon");
 export const Columns2Icon = wrap(Layout2ColumnGlyph, "Columns2Icon");
 export const ContainerIcon = wrap(AppWindowIcon, "ContainerIcon");
+export const ImageIcon = wrap(Image01Glyph, "ImageIcon");
+export const TrashIcon = wrap(Delete02Glyph, "TrashIcon");
+export const UserMinusIcon = wrap(UserMinus01Glyph, "UserMinusIcon");
 export const EllipsisIcon = wrap(MoreHorizontalIcon, "EllipsisIcon");
 export const FolderPlusIcon = wrap(FolderAddIcon, "FolderPlusIcon");
 export const FolderIcon = wrap(Folder01Glyph, "FolderIcon");
@@ -125,3 +133,5 @@ export const PanelBottomIcon = wrap(LayoutBottomGlyph, "PanelBottomIcon");
 export const PanelRightIcon = wrap(LayoutRightGlyph, "PanelRightIcon");
 export const StarIcon = wrap(StarGlyph, "StarIcon");
 export const ZapIcon = wrap(FlashGlyph, "ZapIcon");
+export const StopIcon = wrap(StopGlyph, "StopIcon");
+export const VolumeHighIcon = wrap(VolumeHighGlyph, "VolumeHighIcon");

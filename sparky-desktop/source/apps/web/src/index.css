@@ -320,10 +320,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     0 0 0 1px rgb(0 0 0 / 3%), 0 2px 4px rgb(0 0 0 / 4%), 0 16px 32px -8px rgb(0 0 0 / 12%),
     0 40px 80px -24px rgb(0 0 0 / 22%);
   --elevation-composer:
-    0 1px 2px rgb(0 0 0 / 4%), 0 8px 24px -12px rgb(0 0 0 / 14%), 0 24px 56px -28px rgb(0 0 0 / 18%);
+    0 1px 2px rgb(0 0 0 / 4%), 0 4px 12px -6px rgb(0 0 0 / 12%);
   --elevation-composer-focus:
-    0 1px 2px rgb(0 0 0 / 5%), 0 12px 32px -12px rgb(0 0 0 / 18%),
-    0 28px 64px -28px rgb(0 0 0 / 24%);
+    0 1px 2px rgb(0 0 0 / 5%), 0 6px 16px -8px rgb(0 0 0 / 16%);
   --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 70%);
   --focus-ring:
     0 0 0 2px var(--background), 0 0 0 4px color-mix(in srgb, var(--ring) 55%, transparent);
@@ -337,11 +336,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       0 0 0 1px rgb(255 255 255 / 5%), 0 2px 4px rgb(0 0 0 / 40%),
       0 20px 40px -10px rgb(0 0 0 / 60%), 0 48px 96px -24px rgb(0 0 0 / 80%);
     --elevation-composer:
-      0 1px 2px rgb(0 0 0 / 40%), 0 12px 32px -14px rgb(0 0 0 / 70%),
-      0 28px 64px -28px rgb(0 0 0 / 75%);
+      0 1px 2px rgb(0 0 0 / 40%), 0 4px 12px -6px rgb(0 0 0 / 55%);
     --elevation-composer-focus:
-      0 1px 2px rgb(0 0 0 / 45%), 0 16px 40px -14px rgb(0 0 0 / 80%),
-      0 32px 72px -28px rgb(0 0 0 / 85%);
+      0 1px 2px rgb(0 0 0 / 45%), 0 6px 16px -8px rgb(0 0 0 / 65%);
     --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 5%);
     --selection: color-mix(in srgb, var(--ring) 26%, transparent);
   }
@@ -1623,4 +1620,15 @@ label:has(> select#reasoning-effort) select {
   50% {
     transform: translateY(2px);
   }
+}
+
+/* Find in thread: matches first, active match last so it wins on overlap. */
+::highlight(thread-find) {
+  background-color: color-mix(in oklab, var(--color-amber-300, #fcd34d) 45%, transparent);
+  color: inherit;
+}
+
+::highlight(thread-find-active) {
+  background-color: var(--color-amber-400, #fbbf24);
+  color: #000;
 }

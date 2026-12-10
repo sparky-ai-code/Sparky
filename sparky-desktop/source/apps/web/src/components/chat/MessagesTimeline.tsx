@@ -14,6 +14,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -27,6 +28,7 @@ import { flushSync } from "react-dom";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { FileDiff } from "@pierre/diffs/react";
 import { deriveTimelineEntries } from "../../session-logic";
+import { scrollToMessageWhenRendered } from "../../lib/scrollToMessage";
 import { type TurnDiffSummary } from "../../types";
 import { summarizeTurnDiffStats } from "../../lib/turnDiffTree";
 import {
@@ -36,9 +38,18 @@ import {
 } from "../../lib/diffRendering";
 import ChatMarkdown from "../ChatMarkdown";
 import {
+  applyThreadFindHighlights,
+  clearThreadFindHighlights,
+  collectThreadFindRanges,
+  revealThreadFindRange,
+  type ThreadFindActive,
+} from "./threadFind.logic";
+import {
   ArchiveIcon,
   BookmarkIcon,
   BookmarkPlusIcon,
+  BotIcon,
+  BrainIcon,
   CircleDotIcon,
   CornerDownRightIcon,
   CalendarClockIcon,
@@ -75,6 +86,7 @@ import {
   SquarePenIcon,
   TerminalIcon,
   Trash2Icon,
+  PencilIcon,
   Undo2Icon,
   WrenchIcon,
   XIcon,
@@ -124,6 +136,7 @@ import { ChangedFilesTree } from "./ChangedFilesTree";
 import { HtmlRenderCard } from "./HtmlRenderCard";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessageReadAloudButton } from "./MessageReadAloudButton";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,
@@ -191,6 +204,12 @@ import {
 // components (WorkingTimer, LiveElapsed) handle it.
 // ---------------------------------------------------------------------------
 
+/** Expansion record for a user body the find bar revealed, keyed by message id. */
+interface FindUserBodyState {
+  hitKey: string;
+  expanded: boolean;
+}
+
 interface TimelineRowSharedState {
   timestampFormat: TimestampFormat;
   routeThreadKey: string;
@@ -203,10 +222,14 @@ interface TimelineRowSharedState {
   streamingTextAnimation: StreamingTextAnimation;
   activeThreadEnvironmentId: EnvironmentId | null;
   onRevertUserMessage: (messageId: MessageId) => void;
+  onEditUserMessage?: ((messageId: MessageId) => void) | undefined;
   onImageExpand: (preview: ExpandedImagePreview) => void;
   onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
   onToggleTurnFold: (turnId: TurnId) => void;
   onToggleWorkGroup: (groupId: string, anchorElement?: HTMLElement) => void;
+  findActiveMessageId: string | null;
+  findRevealKey: string | null;
+  findBodyStates: Map<string, FindUserBodyState>;
 }
 
 interface TimelineRowActivityState {
@@ -229,6 +252,13 @@ const EMPTY_TIMELINE_SKILLS: ReadonlyArray<Pick<ServerProviderSkill, "name" | "d
 // Props (public API)
 // ---------------------------------------------------------------------------
 
+/** A search hit the user selected: jump to `messageId` once it is rendered. */
+export interface MessageFocusRequest {
+  readonly messageId: string;
+  /** Unique per selection, so selecting the same hit again still jumps. */
+  readonly requestId: string;
+}
+
 interface MessagesTimelineProps {
   isWorking: boolean;
   activeTurnInProgress: boolean;
@@ -242,6 +272,7 @@ interface MessagesTimelineProps {
   onOpenTurnDiff: (turnId: TurnId, filePath?: string) => void;
   revertTurnCountByUserMessageId: Map<MessageId, number>;
   onRevertUserMessage: (messageId: MessageId) => void;
+  onEditUserMessage?: (messageId: MessageId) => void;
   isRevertingCheckpoint: boolean;
   onImageExpand: (preview: ExpandedImagePreview) => void;
   activeThreadEnvironmentId: EnvironmentId | null;
@@ -260,12 +291,18 @@ interface MessagesTimelineProps {
   onManualNavigation: () => void;
   autoScrollThreads?: boolean;
   hideEmptyPlaceholder?: boolean;
+  threadFindQuery?: string;
+  threadFindActive?: ThreadFindActive | null;
+  /** Bumped on each explicit find Next/Previous so a repeated hit is revealed again. */
+  threadFindRevealToken?: number;
   /** Called when the user scrolls near the top; loads the next page of older messages. */
   onStartReached?: () => void;
   /** Turn whose failed error row should offer Retry; null hides the action. */
   retryableTurnId?: TurnId | null;
   isRetryingTurn?: boolean;
   onRetryLastTurn?: (() => void) | undefined;
+  /** Search hit to jump to and highlight once its row is in `rows`. */
+  focusRequest?: MessageFocusRequest | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -285,6 +322,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onOpenTurnDiff,
   revertTurnCountByUserMessageId,
   onRevertUserMessage,
+  onEditUserMessage,
   isRevertingCheckpoint,
   onImageExpand,
   activeThreadEnvironmentId,
@@ -303,10 +341,14 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onManualNavigation,
   autoScrollThreads = true,
   hideEmptyPlaceholder = false,
+  threadFindQuery = "",
+  threadFindActive = null,
+  threadFindRevealToken = 0,
   onStartReached,
   retryableTurnId = null,
   isRetryingTurn = false,
   onRetryLastTurn,
+  focusRequest,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -418,10 +460,179 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [rawRows, workspaceContextEnabled],
   );
   const rows = useStableRows(rowsForDisplay);
+
+  // Jump to a search hit. LegendList only mounts rows near the viewport, so the
+  // list must scroll to the target row index before the DOM highlight can find it.
+  // Rerunning on `rows` covers messages that arrive after the thread opens. The
+  // ref is keyed by request id, so each palette selection jumps once, including
+  // a repeated selection of the same message.
+  const handledFocusRequestIdRef = useRef<string | null>(null);
+  const expandedForFocusRequestIdRef = useRef<string | null>(null);
+  const cancelFocusHighlightRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelFocusHighlightRef.current?.(), []);
+  useEffect(() => {
+    if (!focusRequest || handledFocusRequestIdRef.current === focusRequest.requestId) {
+      return;
+    }
+    const rowIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === focusRequest.messageId,
+    );
+    if (rowIndex < 0) {
+      // The hit may sit inside a folded turn. Expand that turn once per request
+      // so its row mounts; the rows change then reruns this effect.
+      let targetTurnId: TurnId | null | undefined;
+      for (const entry of timelineEntries) {
+        if (entry.kind === "message" && entry.message.id === focusRequest.messageId) {
+          targetTurnId = entry.message.turnId;
+          break;
+        }
+      }
+      if (targetTurnId && expandedForFocusRequestIdRef.current !== focusRequest.requestId) {
+        expandedForFocusRequestIdRef.current = focusRequest.requestId;
+        const turnId = targetTurnId;
+        setExpandedTurnIds((previous) =>
+          previous.has(turnId) ? previous : new Set([...previous, turnId]),
+        );
+      }
+      return;
+    }
+    handledFocusRequestIdRef.current = focusRequest.requestId;
+    // Selecting a hit is manual navigation: stop live-follow so the next stream
+    // update does not scroll the selected message away.
+    onManualNavigation();
+    void listRef.current?.scrollToIndex({ index: rowIndex, animated: false, viewOffset: 24 });
+    cancelFocusHighlightRef.current?.();
+    cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusRequest.messageId);
+  }, [focusRequest, listRef, onManualNavigation, rows, timelineEntries]);
+
   const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
+
+  const findHighlightOwner = useId();
+  const findActiveMessageId = threadFindActive?.messageId ?? null;
+  const findActiveOccurrence = threadFindActive?.occurrence ?? 0;
+  // Identifies one navigation to one hit. Streaming and repaints keep it stable;
+  // Next/Previous bump the reveal token so a repeated hit is revealed again.
+  const findRevealKey =
+    threadFindQuery.trim().length > 0 && findActiveMessageId !== null
+      ? `${threadFindQuery}|${findActiveMessageId}|${findActiveOccurrence}|${threadFindRevealToken}`
+      : null;
+  const findScrollKeyRef = useRef<string | null>(null);
+  const findRevealKeyRef = useRef<string | null>(null);
+  const findExpandKeyRef = useRef<string | null>(null);
+  // Per-message expansion record for user bodies the find bar revealed. Lives
+  // here (not in the row) so it survives LegendList unmounting the row.
+  const [findBodyStates] = useState(() => new Map<string, FindUserBodyState>());
+
+  // A match inside a folded turn has no row to scroll to, so expand its turn
+  // once per navigation. Keyed on the hit so a later manual collapse sticks.
+  useEffect(() => {
+    if (findRevealKey === null) {
+      findExpandKeyRef.current = null;
+      return;
+    }
+    if (findExpandKeyRef.current === findRevealKey) return;
+    findExpandKeyRef.current = findRevealKey;
+    if (rows.some((row) => row.kind === "message" && row.message.id === findActiveMessageId)) {
+      return;
+    }
+    const entry = timelineEntries.find(
+      (candidate) => candidate.kind === "message" && candidate.message.id === findActiveMessageId,
+    );
+    const turnId = entry?.kind === "message" ? entry.message.turnId : null;
+    if (!turnId) return;
+    setExpandedTurnIds((existing) => {
+      if (existing.has(turnId)) return existing;
+      return new Set(existing).add(turnId);
+    });
+  }, [findActiveMessageId, findRevealKey, rows, timelineEntries]);
+
+  // Scroll the hit's message into the list. Keyed on query + hit + navigation
+  // token so streaming row updates do not yank the viewport back while the
+  // user is reading, but an explicit Next/Previous always re-reveals the hit.
+  useEffect(() => {
+    if (findRevealKey === null) {
+      findScrollKeyRef.current = null;
+      return;
+    }
+    if (findScrollKeyRef.current === findRevealKey) return;
+    const index = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === findActiveMessageId,
+    );
+    if (index === -1) return;
+    findScrollKeyRef.current = findRevealKey;
+    onManualNavigation();
+    void listRef.current?.scrollToIndex({ index, animated: false, viewOffset: 24 });
+  }, [findActiveMessageId, findRevealKey, rows, listRef, onManualNavigation]);
+
+  // Paint highlights over whatever rows are mounted. LegendList mounts rows as
+  // the user scrolls and as streaming grows the list, so repaint on any DOM
+  // mutation inside the viewport, coalesced to one frame. Painting never
+  // scrolls; the active hit is revealed only when the query or hit changes, so
+  // streaming updates and manual scrolling are not overridden.
+  useEffect(() => {
+    if (!timelineViewportElement) return;
+    if (threadFindQuery.trim().length === 0) {
+      findRevealKeyRef.current = null;
+      findBodyStates.clear();
+      clearThreadFindHighlights(findHighlightOwner);
+      return;
+    }
+    let frame: number | null = null;
+    const paint = () => {
+      frame = null;
+      const allRanges: Range[] = [];
+      let activeRange: Range | null = null;
+      let activeInCollapsedBody = false;
+      for (const element of timelineViewportElement.querySelectorAll<HTMLElement>(
+        "[data-message-id]",
+      )) {
+        const ranges = collectThreadFindRanges(element, threadFindQuery);
+        allRanges.push(...ranges);
+        if (element.dataset.messageId === findActiveMessageId) {
+          activeRange = ranges[findActiveOccurrence] ?? null;
+          activeInCollapsedBody =
+            element.querySelector('[data-user-message-collapsed="true"]') !== null;
+        }
+      }
+      applyThreadFindHighlights(findHighlightOwner, allRanges, activeRange);
+      // A match inside a clipped user body has no visible position yet. Skip the
+      // reveal; the body's expansion flips its attribute, which repaints and reveals.
+      if (activeRange && !activeInCollapsedBody && findRevealKey !== null) {
+        if (findRevealKeyRef.current !== findRevealKey) {
+          findRevealKeyRef.current = findRevealKey;
+          revealThreadFindRange(activeRange);
+        }
+      }
+    };
+    const schedulePaint = () => {
+      if (frame === null) frame = window.requestAnimationFrame(paint);
+    };
+    schedulePaint();
+    const observer = new MutationObserver(schedulePaint);
+    observer.observe(timelineViewportElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-user-message-collapsed"],
+    });
+    return () => {
+      observer.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [
+    timelineViewportElement,
+    threadFindQuery,
+    findActiveMessageId,
+    findActiveOccurrence,
+    findRevealKey,
+    findHighlightOwner,
+    findBodyStates,
+  ]);
+
+  useEffect(() => () => clearThreadFindHighlights(findHighlightOwner), [findHighlightOwner]);
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);
   const [minimapHitStripWidth, setMinimapHitStripWidth] = useState(0);
   const handleAnchorReady = useCallback(
@@ -533,10 +744,14 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       streamingTextAnimation,
       activeThreadEnvironmentId: workspaceContextEnabled ? activeThreadEnvironmentId : null,
       onRevertUserMessage,
+      onEditUserMessage,
       onImageExpand,
       onOpenTurnDiff,
       onToggleTurnFold,
       onToggleWorkGroup,
+      findActiveMessageId,
+      findRevealKey,
+      findBodyStates,
     }),
     [
       timestampFormat,
@@ -549,10 +764,14 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       streamingTextAnimation,
       activeThreadEnvironmentId,
       onRevertUserMessage,
+      onEditUserMessage,
       onImageExpand,
       onOpenTurnDiff,
       onToggleTurnFold,
       onToggleWorkGroup,
+      findActiveMessageId,
+      findRevealKey,
+      findBodyStates,
     ],
   );
   const activityState = useMemo<TimelineRowActivityState>(
@@ -1015,6 +1234,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <AssistantTimelineRow row={row} />
       ) : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
+      {row.kind === "agent-status" ? <AgentStatusTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
     </div>
   );
@@ -1122,6 +1342,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           terminalContexts={terminalContexts}
           skills={ctx.skills}
           markdownCwd={ctx.markdownCwd}
+          findExpandKey={ctx.findActiveMessageId === row.message.id ? ctx.findRevealKey : null}
+          findExpandMessageId={row.message.id}
+          findBodyStates={ctx.findBodyStates}
         />
       </div>
       <div className="flex w-full max-w-[80%] items-center justify-end pe-1 text-xs tabular-nums opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100">
@@ -1136,6 +1359,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           </Tooltip>
           <div className="flex items-center gap-0.5">
             {canRevertAgentWork && <RevertUserMessageButton messageId={row.message.id} />}
+            {canRevertAgentWork && ctx.onEditUserMessage ? (
+              <EditUserMessageButton messageId={row.message.id} />
+            ) : null}
             {displayedUserMessage.copyText && (
               <MessageCopyButton text={displayedUserMessage.copyText} variant="ghost" />
             )}
@@ -1167,6 +1393,31 @@ function RevertUserMessageButton({ messageId }: { messageId: MessageId }) {
         <Undo2Icon className="size-3" />
       </TooltipTrigger>
       <TooltipPopup side="top">Revert to this message</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function EditUserMessageButton({ messageId }: { messageId: MessageId }) {
+  const ctx = use(TimelineRowCtx);
+  const activity = use(TimelineRowActivityCtx);
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={activity.isRevertingCheckpoint || activity.isWorking}
+            onClick={() => ctx.onEditUserMessage?.(messageId)}
+            aria-label="Edit and resend this message"
+          />
+        }
+      >
+        <PencilIcon className="size-3" />
+      </TooltipTrigger>
+      <TooltipPopup side="top">Edit and resend</TooltipPopup>
     </Tooltip>
   );
 }
@@ -1322,7 +1573,13 @@ function AssistantCopyButton({ row }: { row: Extract<TimelineRow, { kind: "messa
     return null;
   }
 
-  return <MessageCopyButton text={assistantCopyState.text ?? ""} variant="ghost" />;
+  const copyText = assistantCopyState.text ?? "";
+  return (
+    <>
+      <MessageCopyButton text={copyText} variant="ghost" />
+      <MessageReadAloudButton text={copyText} variant="ghost" />
+    </>
+  );
 }
 
 function ProposedPlanTimelineRow({
@@ -1341,6 +1598,26 @@ function ProposedPlanTimelineRow({
         cwd={ctx.markdownCwd}
         workspaceRoot={ctx.workspaceRoot}
       />
+    </div>
+  );
+}
+
+function AgentStatusTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "agent-status" }> }) {
+  const isError = row.tone === "error";
+  return (
+    <div className="min-w-0 px-1 py-0.5">
+      <div
+        role="status"
+        className={cn(
+          "rounded-md border px-2.5 py-1.5 text-xs",
+          isError ? "border-destructive/40 text-destructive" : "border-border/60 text-muted-foreground",
+        )}
+      >
+        <div className={isError ? undefined : "text-foreground/90"}>{row.label}</div>
+        {row.detail ? (
+          <div className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{row.detail}</div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -1651,8 +1928,35 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   skills: ReadonlyArray<Pick<ServerProviderSkill, "name" | "displayName">>;
   markdownCwd: string | undefined;
   footer?: ReactNode;
+  /** Set while a find hit lives in this body; expands it once per hit. */
+  findExpandKey?: string | null;
+  findExpandMessageId?: string;
+  /** Timeline-owned expansion record; survives this row unmounting. */
+  findBodyStates?: Map<string, FindUserBodyState>;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const { findExpandKey, findExpandMessageId, findBodyStates } = props;
+  // A remounted row restores its recorded state, so a manual collapse made on
+  // the current hit sticks. A new hit has a new key and expands once.
+  const [expanded, setExpandedState] = useState(() => {
+    if (!findExpandKey || findExpandMessageId === undefined || !findBodyStates) return false;
+    const recorded = findBodyStates.get(findExpandMessageId);
+    return recorded?.hitKey === findExpandKey ? recorded.expanded : false;
+  });
+  const setExpanded = useCallback(
+    (next: boolean) => {
+      setExpandedState(next);
+      if (findExpandMessageId === undefined || !findBodyStates) return;
+      const recorded = findBodyStates.get(findExpandMessageId);
+      if (recorded) findBodyStates.set(findExpandMessageId, { ...recorded, expanded: next });
+    },
+    [findBodyStates, findExpandMessageId],
+  );
+  useEffect(() => {
+    if (!findExpandKey || findExpandMessageId === undefined || !findBodyStates) return;
+    if (findBodyStates.get(findExpandMessageId)?.hitKey === findExpandKey) return;
+    findBodyStates.set(findExpandMessageId, { hitKey: findExpandKey, expanded: true });
+    setExpandedState(true);
+  }, [findExpandKey, findExpandMessageId, findBodyStates]);
   const hasVisibleBody = props.text.trim().length > 0 || props.terminalContexts.length > 0;
   const canCollapse = hasVisibleBody && shouldCollapseUserMessage(props.text);
   const isCollapsed = canCollapse && !expanded;
@@ -1698,7 +2002,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               variant="ghost"
               aria-expanded={expanded}
               data-scroll-anchor-ignore
-              onClick={() => setExpanded((value) => !value)}
+              onClick={() => setExpanded(!expanded)}
               className="-ml-1 h-6 rounded-md px-1.5 text-xs text-muted-foreground/72 hover:bg-muted/55 hover:text-foreground/85"
             >
               {expanded ? "Show less" : "Show full message"}

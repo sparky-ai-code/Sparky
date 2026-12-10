@@ -4,7 +4,7 @@ import type { ScopedThreadRef, TurnId } from "@sparky/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 
-import { useClientSettings, useClientSettingsHydrated } from "../hooks/useSettings";
+import { useClientSettings, useClientSettingsPreferencesKnown } from "../hooks/useSettings";
 import { renderNotificationBadgeDataUrl, isWindowsUserAgent } from "../notificationBadgeIcon";
 import {
   readThreadDetail,
@@ -121,8 +121,9 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
     (state) => state.awaitingReplyTurnIdsByThreadKey[threadKey] ?? NO_TURNS,
   );
   const notifyOnAgentAttention = useClientSettings((settings) => settings.notifyOnAgentAttention);
-  // Until saved settings load, the preference reads as its default, so it cannot be trusted.
-  const settingsHydrated = useClientSettingsHydrated();
+  // Until saved settings are read, the preference reads as its default, so it cannot be
+  // trusted. A failed read keeps this false, so attention stays deferred until a retry works.
+  const preferenceKnown = useClientSettingsPreferencesKnown();
   const shellLive = useEnvironmentShellLive(shell.environmentId);
 
   useEffect(() => {
@@ -177,7 +178,7 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
     if (attention !== null) deferredAttentionByThreadKey.set(threadKey, attention);
 
     const pending = deferredAttentionByThreadKey.get(threadKey);
-    if (pending === undefined || !settingsHydrated) return;
+    if (pending === undefined || !preferenceKnown) return;
     deferredAttentionByThreadKey.delete(threadKey);
     const stillBlocked =
       pending === "approval" ? shell.hasPendingApprovals : shell.hasPendingUserInput;
@@ -200,7 +201,7 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
       title: shell.title,
       body: buildAgentAttentionBody(pending, activities),
     });
-  }, [notifyOnAgentAttention, settingsHydrated, shell, shellLive, threadKey, threadRef]);
+  }, [notifyOnAgentAttention, preferenceKnown, shell, shellLive, threadKey, threadRef]);
 
   return (
     <>

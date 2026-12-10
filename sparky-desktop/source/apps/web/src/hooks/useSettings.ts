@@ -44,6 +44,11 @@ let clientSettingsSnapshot: ClientSettings = {
 let clientSettingsHydrated = false;
 let clientSettingsHydrationPromise: Promise<void> | null = null;
 let clientSettingsHydrationGeneration = 0;
+// Set when saved settings could not be read. Hydration still completes so the
+// UI renders, but the defaults are unconfirmed until a retry succeeds.
+let clientSettingsLoadFailed = false;
+let clientSettingsRetryTimer: ReturnType<typeof setTimeout> | null = null;
+const CLIENT_SETTINGS_RETRY_DELAYS_MS = [1_000, 5_000, 15_000];
 
 function emitClientSettingsChange() {
   for (const listener of clientSettingsListeners) {
@@ -86,6 +91,18 @@ function getClientSettingsHydratedSnapshot(): boolean {
   return clientSettingsHydrated;
 }
 
+function getClientSettingsKnownSnapshot(): boolean {
+  return clientSettingsHydrated && !clientSettingsLoadFailed;
+}
+
+function setClientSettingsLoadFailed(nextFailed: boolean): void {
+  if (clientSettingsLoadFailed === nextFailed) {
+    return;
+  }
+  clientSettingsLoadFailed = nextFailed;
+  emitClientSettingsHydrationChange();
+}
+
 function subscribeClientSettingsHydration(listener: () => void): () => void {
   clientSettingsHydrationListeners.add(listener);
   void hydrateClientSettings();
@@ -109,29 +126,15 @@ async function hydrateClientSettings(): Promise<void> {
       if (hydrationGeneration !== clientSettingsHydrationGeneration) {
         return;
       }
-      if (persistedSettings) {
-        const hydratedSettings = { ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings };
-        // 6 was the previous default; carry existing installs forward to the
-        // new default while preserving any other explicitly chosen count.
-        if (persistedSettings.sidebarThreadPreviewCount === 6) {
-          hydratedSettings.sidebarThreadPreviewCount =
-            DEFAULT_CLIENT_SETTINGS.sidebarThreadPreviewCount;
-          void ensureLocalApi()
-            .persistence.setClientSettings(hydratedSettings)
-            .catch((error) => {
-              console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} migrate failed`, {
-                operation: "migrate-preview-count",
-                ...safeErrorLogAttributes(error),
-              });
-            });
-        }
-        replaceClientSettingsSnapshot(hydratedSettings);
-      }
+      applyPersistedClientSettings(persistedSettings);
+      setClientSettingsLoadFailed(false);
     } catch (error) {
       console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} hydrate failed`, {
         operation: "hydrate",
         ...safeErrorLogAttributes(error),
       });
+      setClientSettingsLoadFailed(true);
+      scheduleClientSettingsRetry(0);
     } finally {
       if (hydrationGeneration === clientSettingsHydrationGeneration) {
         setClientSettingsHydrated(true);
@@ -147,6 +150,55 @@ async function hydrateClientSettings(): Promise<void> {
   clientSettingsHydrationPromise = hydrationPromise;
 
   return clientSettingsHydrationPromise;
+}
+
+function applyPersistedClientSettings(persistedSettings: ClientSettings | null | undefined): void {
+  if (!persistedSettings) {
+    return;
+  }
+  const hydratedSettings = { ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings };
+  // 6 was the previous default; carry existing installs forward to the
+  // new default while preserving any other explicitly chosen count.
+  if (persistedSettings.sidebarThreadPreviewCount === 6) {
+    hydratedSettings.sidebarThreadPreviewCount = DEFAULT_CLIENT_SETTINGS.sidebarThreadPreviewCount;
+    void ensureLocalApi()
+      .persistence.setClientSettings(hydratedSettings)
+      .catch((error) => {
+        console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} migrate failed`, {
+          operation: "migrate-preview-count",
+          ...safeErrorLogAttributes(error),
+        });
+      });
+  }
+  replaceClientSettingsSnapshot(hydratedSettings);
+}
+
+// Retries a failed read on a bounded backoff. Each attempt only runs if the
+// previous one failed, so a persistently broken file stops after the last delay.
+function scheduleClientSettingsRetry(attempt: number): void {
+  const delayMs = CLIENT_SETTINGS_RETRY_DELAYS_MS[attempt];
+  if (delayMs === undefined || clientSettingsRetryTimer !== null) {
+    return;
+  }
+  clientSettingsRetryTimer = setTimeout(() => {
+    clientSettingsRetryTimer = null;
+    void retryClientSettingsRead(attempt);
+  }, delayMs);
+}
+
+async function retryClientSettingsRead(attempt: number): Promise<void> {
+  try {
+    const persistedSettings = await ensureLocalApi().persistence.getClientSettings();
+    applyPersistedClientSettings(persistedSettings);
+    setClientSettingsLoadFailed(false);
+  } catch (error) {
+    console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} retry failed`, {
+      operation: "retry-hydrate",
+      attempt: attempt + 1,
+      ...safeErrorLogAttributes(error),
+    });
+    scheduleClientSettingsRetry(attempt + 1);
+  }
 }
 
 function persistClientSettings(settings: ClientSettings): void {
@@ -203,6 +255,19 @@ export function useClientSettingsHydrated(): boolean {
   return useSyncExternalStore(
     subscribeClientSettingsHydration,
     getClientSettingsHydratedSnapshot,
+    () => false,
+  );
+}
+
+/**
+ * True only when saved settings were actually read. Hydration can finish with
+ * the defaults after a failed read, and those defaults must not be trusted for
+ * preferences such as notification opt-outs.
+ */
+export function useClientSettingsPreferencesKnown(): boolean {
+  return useSyncExternalStore(
+    subscribeClientSettingsHydration,
+    getClientSettingsKnownSnapshot,
     () => false,
   );
 }

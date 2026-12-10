@@ -15,6 +15,7 @@ import * as DesktopClientSettings from "./DesktopClientSettings.ts";
 const clientSettings: ClientSettings = {
   language: "en",
   autoScrollThreads: true,
+  notifyOnAgentAttention: true,
   onboardingCompleted: true,
   onboardingUseCase: "Improve an existing codebase",
   cloudDataSharingEnabled: false,
@@ -44,6 +45,7 @@ const clientSettings: ClientSettings = {
   pullRequestReviewFocus: "all",
   pullRequestReviewEffort: "thorough",
   wordWrap: true,
+  projectIcons: {},
 };
 
 const decodeClientSettingsJson = Schema.decodeEffect(Schema.fromJsonString(ClientSettingsSchema));

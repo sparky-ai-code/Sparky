@@ -46,6 +46,21 @@ export const GetProjectionThreadMessageInput = Schema.Struct({
 });
 export type GetProjectionThreadMessageInput = typeof GetProjectionThreadMessageInput.Type;
 
+export const SearchProjectionThreadMessagesInput = Schema.Struct({
+  /** Raw search text; matched as a case-insensitive substring (LIKE %query%). */
+  query: Schema.String,
+  limit: Schema.Number,
+});
+export type SearchProjectionThreadMessagesInput = typeof SearchProjectionThreadMessagesInput.Type;
+
+export const ProjectionThreadMessageSearchHit = Schema.Struct({
+  threadId: ThreadId,
+  messageId: MessageId,
+  snippet: Schema.String,
+  createdAt: IsoDateTime,
+});
+export type ProjectionThreadMessageSearchHit = typeof ProjectionThreadMessageSearchHit.Type;
+
 export const DeleteProjectionThreadMessagesInput = Schema.Struct({
   threadId: ThreadId,
 });
@@ -84,6 +99,18 @@ export interface ProjectionThreadMessageRepositoryShape {
   readonly listByThreadId: (
     input: ListProjectionThreadMessagesInput,
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadMessage>, ProjectionRepositoryError>;
+
+  /**
+   * Search projected message text across active threads.
+   *
+   * Unicode-aware case-insensitive substring match, newest first. Messages in
+   * archived, deleted, or hidden threads are excluded before the limit applies.
+   * Each hit carries a short snippet centred on the first match. An empty query
+   * returns no rows.
+   */
+  readonly searchByText: (
+    input: SearchProjectionThreadMessagesInput,
+  ) => Effect.Effect<ReadonlyArray<ProjectionThreadMessageSearchHit>, ProjectionRepositoryError>;
 
   /**
    * Delete projected thread messages by thread.

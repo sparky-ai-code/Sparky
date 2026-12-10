@@ -351,6 +351,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:memory:list",
       tag: WS_METHODS.memoryList,
     }),
+    searchMessages: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:threads:search-messages",
+      tag: WS_METHODS.threadsSearchMessages,
+    }),
     memoryAdd: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:memory:add",
       tag: WS_METHODS.memoryAdd,
@@ -450,6 +454,14 @@ export function createServerEnvironmentAtoms<R, E>(
     commanderActivityList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:commander:activity-list",
       tag: WS_METHODS.commanderActivityList,
+    }),
+    threadHeartbeatList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:thread-heartbeat:list",
+      tag: WS_METHODS.threadHeartbeatList,
+    }),
+    threadHeartbeatClear: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:thread-heartbeat:clear",
+      tag: WS_METHODS.threadHeartbeatClear,
     }),
   };
 }

@@ -468,6 +468,16 @@ export const PickFolderOptionsSchema = Schema.Struct({
   targetEnvironmentId: Schema.optionalKey(Schema.String),
 });
 
+export interface SaveTextFileOptions {
+  readonly defaultFileName: string;
+  readonly contents: string;
+}
+
+export const SaveTextFileOptionsSchema = Schema.Struct({
+  defaultFileName: Schema.String,
+  contents: Schema.String,
+});
+
 export interface DesktopWslDistro {
   name: string;
   isDefault: boolean;
@@ -1020,6 +1030,7 @@ export interface DesktopBridge {
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
+  saveTextFile: (options: SaveTextFileOptions) => Promise<boolean>;
   confirm: (message: string) => Promise<boolean>;
   setTheme: (theme: DesktopTheme) => Promise<void>;
   showContextMenu: <T extends string>(
@@ -1125,6 +1136,8 @@ export interface DesktopPreviewBridge {
 export interface LocalApi {
   dialogs: {
     pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
+    /** Shows a native save dialog and writes `contents`. Resolves false when cancelled. */
+    saveTextFile: (options: SaveTextFileOptions) => Promise<boolean>;
     confirm: (message: string) => Promise<boolean>;
   };
   shell: {

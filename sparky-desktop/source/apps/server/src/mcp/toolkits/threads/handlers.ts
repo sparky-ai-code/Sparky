@@ -12,22 +12,19 @@ import {
   type VcsRef,
 } from "@sparky/contracts";
 import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { McpSchema, McpServer, Tool } from "effect/unstable/ai";
-import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { GitWorkflowService } from "../../../git/GitWorkflowService.ts";
 import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts";
-import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { notifyHiddenThreadCreated } from "../../../commander/hiddenThreadCreated.ts";
 import { drainAgentInbox, enqueueAgentInboxMessage } from "../../../persistence/AgentInbox.ts";
+import { registerToolkitTool, type ToolkitEffect, type ToolkitInvocation } from "../toolkitRegistration.ts";
 import {
   CheckInboxTool,
   CreateThreadTool,
@@ -39,10 +36,10 @@ import {
   SteerThreadTool,
 } from "./tools.ts";
 
-type Invocation = McpInvocationContext.McpInvocationScope;
+type Invocation = ToolkitInvocation;
 class ThreadCollaborationError extends Data.TaggedError("ThreadCollaborationError")<{ readonly message: string }> {}
 const invalid = (message: string) => new ThreadCollaborationError({ message });
-type ThreadToolEffect = Effect.Effect<unknown, Error, SqlClient.SqlClient>;
+type ThreadToolEffect = ToolkitEffect;
 
 const newCommandId = () => CommandId.make(randomUUID());
 const nowIso = () => new Date().toISOString();
@@ -136,21 +133,7 @@ export function withTitleFilter(value: unknown, matches: (title: string) => bool
   return value;
 }
 
-const failureMessage = (cause: Cause.Cause<unknown>): string => {
-  const error = Cause.squash(cause);
-  return error instanceof Error ? error.message : String(error);
-};
-
-const toolResponse = (result: unknown, isError: boolean): McpSchema.CallToolResult =>
-  new McpSchema.CallToolResult({
-    isError,
-    structuredContent: isError ? { error: String(result) } : { result },
-    content: [{ type: "text", text: isError ? String(result) : JSON.stringify(result) }],
-  });
-
 export const registerThreadTools = Effect.fn("McpThreadTools.register")(function* () {
-  const server = yield* McpServer.McpServer;
-  const sql = yield* SqlClient.SqlClient;
   const projection = yield* ProjectionSnapshotQuery;
   const engine = yield* OrchestrationEngineService;
   const git = yield* GitWorkflowService;
@@ -735,50 +718,12 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       };
     });
 
-  const register = (
-    tool: Tool.Any,
-    invoke: (payload: unknown, scope: Invocation) => ThreadToolEffect,
-  ) =>
-    server.addTool({
-      tool: new McpSchema.Tool({
-        name: tool.name,
-        description: Tool.getDescription(tool),
-        inputSchema: Tool.getJsonSchema(tool),
-        annotations: {
-          ...Context.getOption(tool.annotations, Tool.Title).pipe(
-            Option.map((title) => ({ title })),
-            Option.getOrUndefined,
-          ),
-          readOnlyHint: Context.get(tool.annotations, Tool.Readonly),
-          destructiveHint: Context.get(tool.annotations, Tool.Destructive),
-          idempotentHint: Context.get(tool.annotations, Tool.Idempotent),
-          openWorldHint: Context.get(tool.annotations, Tool.OpenWorld),
-        },
-      }),
-      annotations: tool.annotations,
-      handle: (payload) =>
-        Effect.withFiber((fiber) => {
-          const scope = Context.getUnsafe(
-            fiber.context,
-            McpInvocationContext.McpInvocationContext,
-          );
-          return invoke(payload, scope).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.matchCauseEffect({
-              onFailure: (cause) =>
-                Effect.succeed(toolResponse(failureMessage(cause), true)),
-              onSuccess: (result) => Effect.succeed(toolResponse(result, false)),
-            }),
-          );
-        }),
-    });
-
-  yield* register(ListThreadsTool, list);
-  yield* register(ProjectBranchesTool, branches);
-  yield* register(ThreadModelsTool, models);
-  yield* register(ReadThreadTool, read);
-  yield* register(CreateThreadTool, create);
-  yield* register(MessageThreadTool, message);
-  yield* register(SteerThreadTool, steer);
-  yield* register(CheckInboxTool, checkInbox);
+  yield* registerToolkitTool(ListThreadsTool, list);
+  yield* registerToolkitTool(ProjectBranchesTool, branches);
+  yield* registerToolkitTool(ThreadModelsTool, models);
+  yield* registerToolkitTool(ReadThreadTool, read);
+  yield* registerToolkitTool(CreateThreadTool, create);
+  yield* registerToolkitTool(MessageThreadTool, message);
+  yield* registerToolkitTool(SteerThreadTool, steer);
+  yield* registerToolkitTool(CheckInboxTool, checkInbox);
 });

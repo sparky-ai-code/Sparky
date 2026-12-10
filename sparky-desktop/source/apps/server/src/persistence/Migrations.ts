@@ -48,6 +48,8 @@ import Migration0032 from "./Migrations/032_AuthPairingProofKeyThumbprint.ts";
 import Migration0037 from "./Migrations/037_ProjectionThreadMessageHidden.ts";
 import Migration0038 from "./Migrations/038_ProjectionThreadHidden.ts";
 import Migration0039 from "./Migrations/039_ThreadAgentInbox.ts";
+import Migration0040 from "./Migrations/040_ProjectionThreadMessageSearchIndex.ts";
+import Migration0041 from "./Migrations/041_ThreadHeartbeats.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -95,6 +97,8 @@ export const migrationEntries = [
   [37, "ProjectionThreadMessageHidden", Migration0037],
   [38, "ProjectionThreadHidden", Migration0038],
   [39, "ThreadAgentInbox", Migration0039],
+  [40, "ProjectionThreadMessageSearchIndex", Migration0040],
+  [41, "ThreadHeartbeats", Migration0041],
 ] as const;
 
 export const makeMigrationLoader = (throughId?: number) =>

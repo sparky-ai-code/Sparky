@@ -12,7 +12,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef } from "react";
 
 import { getFallbackThreadIdAfterDelete } from "../components/Sidebar.logic";
-import { useComposerDraftStore } from "../composerDraftStore";
+import { hasUnsentDraftForWorktree, useComposerDraftStore } from "../composerDraftStore";
 import { terminalEnvironment } from "../state/terminal";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
@@ -190,7 +190,12 @@ export function useThreadActions() {
       const displayWorktreePath = orphanedWorktreePath
         ? formatWorktreePathForDisplay(orphanedWorktreePath)
         : null;
-      const canDeleteWorktree = orphanedWorktreePath !== null && threadProject !== null;
+      // An unsent draft (for example a "Continue in new thread" draft) still uses this
+      // worktree, so keep it instead of offering to delete it.
+      const canDeleteWorktree =
+        orphanedWorktreePath !== null &&
+        threadProject !== null &&
+        !hasUnsentDraftForWorktree(orphanedWorktreePath);
       const localApi = readLocalApi();
       let shouldDeleteWorktree = false;
       if (canDeleteWorktree && localApi) {
@@ -285,6 +290,21 @@ export function useThreadActions() {
       }
 
       if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
+        return deleteResult;
+      }
+      // The awaits above can take a while. A "Continue in new thread" draft can open on this
+      // worktree in that time, and it can be sent and become a server thread. Re-read both the
+      // unsent drafts and the current server threads right before removal.
+      const worktreeStillInUse =
+        hasUnsentDraftForWorktree(orphanedWorktreePath) ||
+        readEnvironmentThreadRefs(threadRef.environmentId).some((ref) => {
+          if (ref.threadId === threadRef.threadId || (deletedIds?.has(ref.threadId) ?? false)) {
+            return false;
+          }
+          const shell = readThreadShell(ref);
+          return shell !== null && shell.worktreePath?.trim() === orphanedWorktreePath;
+        });
+      if (worktreeStillInUse) {
         return deleteResult;
       }
 

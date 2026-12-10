@@ -10,13 +10,16 @@ import {
   EllipsisIcon,
   FolderPlusIcon,
   Globe2Icon,
+  ImageIcon,
   LoaderIcon,
   PlusIcon,
   PinIcon,
   SettingsIcon,
   SquarePenIcon,
   TerminalIcon,
+  TrashIcon,
   TriangleAlertIcon,
+  UserMinusIcon,
 } from "./Hugeicons";
 import {
   ChangeRequestStatusIcon,
@@ -27,6 +30,7 @@ import {
   ThreadWorktreeIndicator,
 } from "./ThreadStatusIndicators";
 import { ProjectFavicon } from "./ProjectFavicon";
+import { ProjectIconMark } from "./ProjectBadge";
 import { SparkyLogo } from "./SparkyLogo";
 import { useAtomValue } from "@effect/atom-react";
 import { autoAnimate } from "@formkit/auto-animate";
@@ -227,6 +231,7 @@ import {
 import { sortThreads } from "../lib/threadSort";
 import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { copyThreadMarkdown, saveThreadMarkdown } from "~/threadMarkdownActions";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
 import { useClientSettings, useUpdateClientSettings } from "~/hooks/useSettings";
@@ -555,6 +560,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const ModelProviderIcon = modelProvider?.Icon ?? null;
   const commanders = useCommanderActions();
   const commanderIcon = commanders.commanderIcons.get(thread.id) ?? null;
+  // A project's icon replaces the provider icon on each of its threads. Commander still wins.
+  const threadProjectIcon = useClientSettings(
+    (settings) => settings.projectIcons[thread.projectId],
+  );
   const pr = resolveThreadPr(thread.branch, gitStatus.data);
   const prStatus = prStatusIndicator(pr, gitStatus.data?.sourceControlProvider);
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds);
@@ -954,6 +963,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               >
                 <CommanderIcon icon={commanderIcon} />
               </span>
+            ) : threadProjectIcon ? (
+              <span
+                className="inline-flex size-6 items-center justify-center text-muted-foreground/75"
+                role="img"
+                aria-label={`Project ${threadProject?.title ?? ""}`.trim()}
+                data-testid={`thread-project-icon-${thread.id}`}
+              >
+                <ProjectIconMark icon={threadProjectIcon} className="size-3.5" />
+              </span>
             ) : ModelProviderIcon ? (
               <span
                 className="inline-flex size-6 items-center justify-center text-muted-foreground/75"
@@ -1016,6 +1034,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     }}
                   >
                     {item.id === "commander-promote" ? <BotIcon className="size-3.5" /> : null}
+                    {item.id === "commander-icon" ? <ImageIcon className="size-3.5" /> : null}
+                    {item.id === "commander-uncommand" ? (
+                      <UserMinusIcon className="size-3.5" />
+                    ) : null}
+                    {item.id === "commander-delete" ? <TrashIcon className="size-3.5" /> : null}
                     {item.label}
                   </MenuItem>
                 ))}
@@ -2339,6 +2362,8 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-path", label: "Copy Path" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          { id: "copy-markdown", label: "Copy thread as Markdown" },
+          { id: "save-markdown", label: "Save as .md…" },
           ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
@@ -2353,6 +2378,16 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
 
       if (clicked === "mark-unread") {
         markThreadUnread(threadKey, thread.latestTurn?.completedAt);
+        return;
+      }
+
+      if (clicked === "copy-markdown") {
+        void copyThreadMarkdown(threadRef);
+        return;
+      }
+
+      if (clicked === "save-markdown") {
+        void saveThreadMarkdown(threadRef);
         return;
       }
       if (clicked === "copy-path") {
@@ -3415,6 +3450,8 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
           { id: "rename", label: "Rename thread" },
           { id: "mark-unread", label: "Mark unread" },
           { id: "copy-thread-id", label: "Copy Thread ID" },
+          { id: "copy-markdown", label: "Copy thread as Markdown" },
+          { id: "save-markdown", label: "Save as .md…" },
           ...commanderMenuItems(commanders.commanderThreadIds.has(thread.id)),
           { id: "delete", label: "Delete", destructive: true, icon: "trash" },
         ],
@@ -3431,6 +3468,14 @@ const SidebarChatsSection = memo(function SidebarChatsSection(props: SidebarChat
       }
       if (clicked === "copy-thread-id") {
         copyThreadIdToClipboard(thread.id, { threadId: thread.id });
+        return;
+      }
+      if (clicked === "copy-markdown") {
+        void copyThreadMarkdown(threadRef);
+        return;
+      }
+      if (clicked === "save-markdown") {
+        void saveThreadMarkdown(threadRef);
         return;
       }
       if (clicked !== "delete") return;

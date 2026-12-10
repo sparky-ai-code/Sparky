@@ -439,9 +439,9 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
         text: [],
       };
       state.active = active;
+      // The model is recorded by sendTurn once OpenCode confirms it; see the switch there.
       state.session = {
         ...state.session,
-        model,
         status: "running",
         activeTurnId: id,
         updatedAt: new Date().toISOString(),
@@ -741,7 +741,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           }
           const plan = input.interactionMode === "plan";
           const wantedMode = acpModeId(state.modes, plan);
-          // Decide the switch before beginTurn overwrites state.session.model.
+          // The confirmed model is state.session.model; switch only when the request differs.
           const switchTarget =
             model && state.modelConfigId && model !== state.session.model ? model : undefined;
           const active = beginTurn(state, model ?? "");
@@ -757,6 +757,9 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
                 // options it reports.
                 if (switched?.configOptions) state.configOptions = switched.configOptions;
               }
+              // Record the model only once OpenCode has it, so a failed switch leaves the
+              // previously confirmed model in place.
+              if (model) state.session = { ...state.session, model };
               const selectionOptions = input.modelSelection?.options;
               const choices = [
                 acpConfigChoice(
@@ -789,6 +792,10 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
               Effect.sync(() => finishTurn(state, active, "failed", error.detail)),
             ),
           );
+          // Stop can end this turn while the options were being set. Don't send the prompt then.
+          if (state.active !== active) {
+            return { threadId, turnId: active.id, resumeCursor: state.session.resumeCursor };
+          }
           // The prompt runs in the background; the turn ends when its response arrives.
           proc
             .request<{ stopReason?: string }>("session/prompt", {

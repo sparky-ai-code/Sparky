@@ -677,6 +677,10 @@ const buildAppUnderTest = (options?: {
             registerTerminalProcesses: () => Effect.void,
             unregisterTerminal: () => Effect.void,
           }),
+          Layer.mock(ProjectionThreadMessages.ProjectionThreadMessageRepository)({
+            searchByText: () => Effect.succeed([]),
+            ...options?.layers?.projectionThreadMessageRepository,
+          }),
         ),
       ),
       Layer.provide(
@@ -687,12 +691,6 @@ const buildAppUnderTest = (options?: {
           streamDomainEvents: Stream.empty,
           latestSequence: Effect.succeed(0),
           ...options?.layers?.orchestrationEngine,
-        }),
-      ),
-      Layer.provide(
-        Layer.mock(ProjectionThreadMessages.ProjectionThreadMessageRepository)({
-          searchByText: () => Effect.succeed([]),
-          ...options?.layers?.projectionThreadMessageRepository,
         }),
       ),
       Layer.provide(

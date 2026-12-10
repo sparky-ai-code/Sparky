@@ -6319,11 +6319,13 @@ function ChatViewContent(props: ChatViewProps) {
             {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
+            activeProjectId={activeProject?.id}
             hasPendingUserMessage={hasPendingUserMessage}
             activeThreadModel={activeThread.modelSelection.model}
             activeThreadActivities={activeThread.activities}
             activeProjectName={activeProject?.title}
             openInCwd={gitCwd}
+            projectRootPath={activeProject?.workspaceRoot ?? null}
             activeProjectScripts={activeProject?.scripts}
             preferredScriptId={
               activeProject ? (lastInvokedScriptByProjectId[activeProject.id] ?? null) : null

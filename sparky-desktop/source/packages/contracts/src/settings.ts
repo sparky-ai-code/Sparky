@@ -65,6 +65,60 @@ export const PullRequestReviewEffort = Schema.Literals(["quick", "thorough", "de
 export type PullRequestReviewEffort = typeof PullRequestReviewEffort.Type;
 export const DEFAULT_PULL_REQUEST_REVIEW_EFFORT: PullRequestReviewEffort = "thorough";
 
+/** Neutral glyphs a project can use as its icon. Keep in sync with the web icon map. */
+export const PROJECT_ICON_GLYPH_NAMES = [
+  "folder",
+  "box",
+  "layers",
+  "hexagon",
+  "circle",
+  "square",
+  "triangle",
+  "book-open",
+  "code",
+  "globe",
+  "compass",
+  "star",
+] as const;
+export const ProjectIconGlyphName = Schema.Literals(PROJECT_ICON_GLYPH_NAMES);
+export type ProjectIconGlyphName = typeof ProjectIconGlyphName.Type;
+
+/** Uploaded project images are resized on the client to a small PNG data URL. */
+export const PROJECT_ICON_IMAGE_MAX_LENGTH = 512 * 1024;
+
+/** A letters icon holds at most this many code points, matching the icon editor. */
+export const PROJECT_ICON_LETTER_LIMIT = 2;
+
+/**
+ * Counts code points rather than UTF-16 units, so astral characters such as `𐐀` count
+ * once, as the editor does. `Schema.isMaxLength` counts UTF-16 units and would reject
+ * a letters icon the editor accepted.
+ */
+const ProjectIconLetters = TrimmedNonEmptyString.check(
+  Schema.makeFilter(
+    (text) =>
+      Array.from(text).length <= PROJECT_ICON_LETTER_LIMIT ||
+      `Letters icons hold at most ${PROJECT_ICON_LETTER_LIMIT} characters.`,
+  ),
+);
+
+/** A project's icon. Stored locally, keyed by project id, so it survives restarts. */
+export const ProjectIcon = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("letters"),
+    text: ProjectIconLetters,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("glyph"),
+    name: ProjectIconGlyphName,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("image"),
+    dataUrl: Schema.String.check(Schema.isMaxLength(PROJECT_ICON_IMAGE_MAX_LENGTH)),
+  }),
+]);
+export type ProjectIcon = typeof ProjectIcon.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   language: AppLanguage.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_APP_LANGUAGE))),
   onboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -150,6 +204,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PULL_REQUEST_REVIEW_EFFORT)),
   ),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  projectIcons: Schema.Record(TrimmedNonEmptyString, ProjectIcon).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -841,6 +898,7 @@ export const ClientSettingsPatch = Schema.Struct({
   pullRequestReviewFocus: Schema.optionalKey(PullRequestReviewFocus),
   pullRequestReviewEffort: Schema.optionalKey(PullRequestReviewEffort),
   wordWrap: Schema.optionalKey(Schema.Boolean),
+  projectIcons: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, ProjectIcon)),
   autoScrollThreads: Schema.optionalKey(Schema.Boolean),
   notifyOnAgentAttention: Schema.optionalKey(Schema.Boolean),
   persistentBrowserProfileEnabled: Schema.optionalKey(Schema.Boolean),

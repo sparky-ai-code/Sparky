@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { TurnId } from "@sparky/contracts";
 
 import { buildThreadMarkdown, threadMarkdownFileName } from "./threadMarkdownExport";
 
@@ -34,10 +35,10 @@ describe("buildThreadMarkdown", () => {
     const markdown = buildThreadMarkdown({
       ...base,
       messages: [
-        { role: "user", text: "Why does login fail?", turnId: "t1" },
-        { role: "assistant", text: "The token is expired.", turnId: "t1" },
-        { role: "user", text: "Fix it.", turnId: "t2" },
-        { role: "assistant", text: "Done.", turnId: "t2" },
+        { role: "user", text: "Why does login fail?", turnId: TurnId.make("t1") },
+        { role: "assistant", text: "The token is expired.", turnId: TurnId.make("t1") },
+        { role: "user", text: "Fix it.", turnId: TurnId.make("t2") },
+        { role: "assistant", text: "Done.", turnId: TurnId.make("t2") },
       ],
     });
     const you = markdown.indexOf("## You\n\nWhy does login fail?");
@@ -54,8 +55,8 @@ describe("buildThreadMarkdown", () => {
       ...base,
       messages: [
         { role: "system", text: "internal", turnId: null },
-        { role: "assistant", text: "   ", turnId: "t1" },
-        { role: "user", text: "Hello", turnId: "t1" },
+        { role: "assistant", text: "   ", turnId: TurnId.make("t1") },
+        { role: "user", text: "Hello", turnId: TurnId.make("t1") },
       ],
     });
     expect(markdown).not.toContain("internal");
@@ -67,13 +68,13 @@ describe("buildThreadMarkdown", () => {
     const markdown = buildThreadMarkdown({
       ...base,
       messages: [
-        { role: "user", text: "Run tests", turnId: "t1" },
-        { role: "assistant", text: "All green.", turnId: "t1" },
+        { role: "user", text: "Run tests", turnId: TurnId.make("t1") },
+        { role: "assistant", text: "All green.", turnId: TurnId.make("t1") },
       ],
       activities: [
-        { tone: "tool", summary: "Ran bun test", turnId: "t1" },
-        { tone: "info", summary: "ignored", turnId: "t1" },
-        { tone: "error", summary: "lint warning", turnId: "t1" },
+        { tone: "tool", summary: "Ran bun test", turnId: TurnId.make("t1") },
+        { tone: "info", summary: "ignored", turnId: TurnId.make("t1") },
+        { tone: "error", summary: "lint warning", turnId: TurnId.make("t1") },
       ],
     });
     expect(markdown).toContain("_Tools: Ran bun test · error: lint warning_");
@@ -85,10 +86,10 @@ describe("buildThreadMarkdown", () => {
     const markdown = buildThreadMarkdown({
       ...base,
       messages: [
-        { role: "user", text: "Plan it", turnId: "t1" },
-        { role: "assistant", text: "Here is my plan.", turnId: "t1" },
+        { role: "user", text: "Plan it", turnId: TurnId.make("t1") },
+        { role: "assistant", text: "Here is my plan.", turnId: TurnId.make("t1") },
       ],
-      proposedPlans: [{ planMarkdown: "1. Step one\n2. Step two", turnId: "t1" }],
+      proposedPlans: [{ planMarkdown: "1. Step one\n2. Step two", turnId: TurnId.make("t1") }],
     });
     expect(markdown).toContain("### Proposed plan\n\n1. Step one\n2. Step two");
     expect(markdown.indexOf("### Proposed plan")).toBeGreaterThan(
@@ -107,7 +108,7 @@ describe("buildThreadMarkdown", () => {
   it("keeps tool and error activity that has no turn after the transcript", () => {
     const markdown = buildThreadMarkdown({
       ...base,
-      messages: [{ role: "assistant", text: "Reverted.", turnId: "t1" }],
+      messages: [{ role: "assistant", text: "Reverted.", turnId: TurnId.make("t1") }],
       activities: [
         { tone: "error", summary: "Setup script failed", turnId: null },
         { tone: "tool", summary: "Reverted checkpoint", turnId: null },
@@ -126,7 +127,7 @@ describe("buildThreadMarkdown", () => {
         {
           role: "user",
           text: "What is wrong here?",
-          turnId: "t1",
+          turnId: TurnId.make("t1"),
           attachments: [
             { type: "image", id: "a1", name: "screenshot.png", mimeType: "image/png", sizeBytes: 1 },
             { type: "image", id: "a2", name: "trace.png", mimeType: "image/png", sizeBytes: 1 },
@@ -146,7 +147,7 @@ describe("buildThreadMarkdown", () => {
         {
           role: "user",
           text: "  ",
-          turnId: "t1",
+          turnId: TurnId.make("t1"),
           attachments: [
             { type: "image", id: "a1", name: "only.png", mimeType: "image/png", sizeBytes: 1 },
           ],

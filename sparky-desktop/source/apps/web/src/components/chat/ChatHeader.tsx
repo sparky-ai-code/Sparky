@@ -14,6 +14,8 @@ import GitActionsControl from "../GitActionsControl";
 import { type DraftId } from "~/composerDraftStore";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import ProjectScriptsControl, {
   type NewProjectScriptInput,
   type ProjectScriptActionResult,
@@ -88,6 +90,18 @@ export const ChatHeader = memo(function ChatHeader({
   const navigate = useNavigate();
   const projectIcons = useClientSettings(selectProjectIcons);
   const projectIcon = activeProjectId ? projectIcons[activeProjectId] : undefined;
+  const { copyToClipboard: copyProjectPath } = useCopyToClipboard<void>({
+    target: "project path",
+    onError: (error) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Failed to copy path",
+          description: error instanceof Error ? error.message : "An error occurred.",
+        }),
+      );
+    },
+  });
   const showOpenInPicker = shouldShowOpenInPicker({
     activeProjectName,
     activeThreadEnvironmentId,
@@ -175,7 +189,7 @@ export const ChatHeader = memo(function ChatHeader({
               <MenuItem
                 disabled={!projectRootPath}
                 onClick={() => {
-                  if (projectRootPath) void navigator.clipboard.writeText(projectRootPath);
+                  if (projectRootPath) copyProjectPath(projectRootPath, undefined);
                 }}
               >
                 Copy project path

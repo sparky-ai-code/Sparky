@@ -209,6 +209,8 @@ function ProjectRow(props: {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [iconError, setIconError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Bumped on every icon selection; a pending image upload applies only if it is still the latest.
+  const iconSelectionRef = useRef(0);
   const trimmedName = draftName.trim();
 
   // Show the project's current name when it changes elsewhere, such as in the sidebar.
@@ -226,16 +228,25 @@ function ProjectRow(props: {
     });
   };
 
+  const selectIcon = (icon: ProjectIcon | undefined) => {
+    iconSelectionRef.current += 1;
+    props.onIconChange(icon);
+  };
+
   const uploadImage = async (file: File | undefined) => {
     if (!file) return;
+    const selection = ++iconSelectionRef.current;
     if (!ACCEPTED_PROJECT_IMAGE_TYPES.includes(file.type)) {
       setIconError("Choose a PNG, JPEG, or WebP image.");
       return;
     }
     try {
-      props.onIconChange({ kind: "image", dataUrl: await resizeImageToIconDataUrl(file) });
+      const dataUrl = await resizeImageToIconDataUrl(file);
+      if (selection !== iconSelectionRef.current) return;
+      props.onIconChange({ kind: "image", dataUrl });
       setIconError(null);
     } catch (cause) {
+      if (selection !== iconSelectionRef.current) return;
       setIconError(cause instanceof Error ? cause.message : "That image could not be read.");
     }
   };
@@ -281,7 +292,7 @@ function ProjectRow(props: {
                   type="button"
                   aria-label={PROJECT_ICON_GLYPH_LABELS[name]}
                   aria-pressed={active}
-                  onClick={() => props.onIconChange({ kind: "glyph", name })}
+                  onClick={() => selectIcon({ kind: "glyph", name })}
                   className={projectIconTileClass(active)}
                 >
                   <Glyph className="size-4" aria-hidden="true" />
@@ -296,7 +307,7 @@ function ProjectRow(props: {
               value={icon?.kind === "letters" ? icon.text : ""}
               onChange={(event) => {
                 const text = normalizeProjectLetters(event.currentTarget.value);
-                props.onIconChange(text ? { kind: "letters", text } : undefined);
+                selectIcon(text ? { kind: "letters", text } : undefined);
               }}
               className={`${NAME_INPUT_CLASS} w-24 flex-none`}
             />
@@ -319,7 +330,7 @@ function ProjectRow(props: {
               variant="outline"
               size="sm"
               disabled={!icon}
-              onClick={() => props.onIconChange(undefined)}
+              onClick={() => selectIcon(undefined)}
             >
               Use initial
             </Button>

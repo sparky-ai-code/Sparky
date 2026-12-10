@@ -218,6 +218,12 @@ import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { MessagesTimeline } from "./chat/MessagesTimeline";
+import { ThreadFindBar } from "./chat/ThreadFindBar";
+import {
+  findThreadFindMatches,
+  formatThreadFindCounter,
+  stepThreadFindIndex,
+} from "./chat/threadFind.logic";
 import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import {
   buildAgentNotificationBody,
@@ -1255,6 +1261,10 @@ function ChatViewContent(props: ChatViewProps) {
   >({});
   const [isConnecting, _setIsConnecting] = useState(false);
   const [isRevertingCheckpoint, setIsRevertingCheckpoint] = useState(false);
+  const [threadFindOpen, setThreadFindOpen] = useState(false);
+  const [threadFindQuery, setThreadFindQuery] = useState("");
+  const [threadFindIndex, setThreadFindIndex] = useState(0);
+  const [threadFindFocusToken, setThreadFindFocusToken] = useState(0);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
   );
@@ -2444,6 +2454,46 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const availableEditors = useAtomValue(primaryServerAvailableEditorsAtom);
+
+  const threadFindMatches = useMemo(
+    () => findThreadFindMatches(timelineEntries, threadFindQuery),
+    [timelineEntries, threadFindQuery],
+  );
+  const threadFindSafeIndex =
+    threadFindMatches.length === 0 ? -1 : Math.min(threadFindIndex, threadFindMatches.length - 1);
+  const threadFindActive =
+    threadFindSafeIndex >= 0 ? (threadFindMatches[threadFindSafeIndex] ?? null) : null;
+  const threadFindCounterLabel = formatThreadFindCounter(
+    threadFindSafeIndex,
+    threadFindMatches.length,
+    threadFindQuery,
+  );
+
+  const openThreadFind = useCallback(() => {
+    setThreadFindOpen(true);
+    setThreadFindFocusToken((token) => token + 1);
+  }, []);
+  const closeThreadFind = useCallback(() => {
+    setThreadFindOpen(false);
+  }, []);
+  const onThreadFindQueryChange = useCallback((query: string) => {
+    setThreadFindQuery(query);
+    setThreadFindIndex(0);
+  }, []);
+  const onThreadFindNext = useCallback(() => {
+    setThreadFindIndex((index) => stepThreadFindIndex(index, threadFindMatches.length, "next"));
+  }, [threadFindMatches.length]);
+  const onThreadFindPrevious = useCallback(() => {
+    setThreadFindIndex((index) =>
+      stepThreadFindIndex(index, threadFindMatches.length, "previous"),
+    );
+  }, [threadFindMatches.length]);
+
+  useEffect(() => {
+    setThreadFindOpen(false);
+    setThreadFindQuery("");
+    setThreadFindIndex(0);
+  }, [activeThreadId]);
   // Prefer an instance-id match so a custom Codex instance (e.g.
   // `codex_personal`) surfaces its own status/message in the banner rather
   // than the default Codex's. Falls back to first-match-by-kind when no
@@ -4137,6 +4187,13 @@ function ChatViewContent(props: ChatViewProps) {
       });
       if (!command) return;
 
+      if (command === "thread.find") {
+        event.preventDefault();
+        event.stopPropagation();
+        openThreadFind();
+        return;
+      }
+
       if (command === "terminal.toggle") {
         event.preventDefault();
         event.stopPropagation();
@@ -4244,6 +4301,7 @@ function ChatViewContent(props: ChatViewProps) {
     splitTerminal,
     splitPanelTerminal,
     keybindings,
+    openThreadFind,
     onToggleDiff,
     toggleRightPanel,
     toggleTerminalVisibility,
@@ -5646,6 +5704,18 @@ function ChatViewContent(props: ChatViewProps) {
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* Chat column */}
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {threadFindOpen ? (
+              <ThreadFindBar
+                query={threadFindQuery}
+                counterLabel={threadFindCounterLabel}
+                hasMatches={threadFindMatches.length > 0}
+                focusToken={threadFindFocusToken}
+                onQueryChange={onThreadFindQueryChange}
+                onNext={onThreadFindNext}
+                onPrevious={onThreadFindPrevious}
+                onClose={closeThreadFind}
+              />
+            ) : null}
             {/* Messages Wrapper */}
             <div className="relative flex min-h-0 flex-1 flex-col">
               {/* Messages — LegendList handles virtualization and scrolling internally */}
@@ -5690,6 +5760,8 @@ function ChatViewContent(props: ChatViewProps) {
                 onIsAtEndChange={onIsAtEndChange}
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
                 hideEmptyPlaceholder={isDraftHeroState}
+                threadFindQuery={threadFindOpen ? threadFindQuery : ""}
+                threadFindActive={threadFindOpen ? threadFindActive : null}
               />
 
               {/* scroll to end pill — shown when user has scrolled away from the live edge */}

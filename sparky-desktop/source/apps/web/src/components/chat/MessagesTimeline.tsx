@@ -39,6 +39,11 @@ import {
 } from "../../lib/diffRendering";
 import ChatMarkdown from "../ChatMarkdown";
 import {
+  applyThreadFindHighlights,
+  collectThreadFindRanges,
+  type ThreadFindActive,
+} from "./threadFind.logic";
+import {
   BotIcon,
   BrainIcon,
   CalendarClockIcon,
@@ -245,6 +250,8 @@ interface MessagesTimelineProps {
   onIsAtEndChange: (isAtEnd: boolean) => void;
   onManualNavigation: () => void;
   hideEmptyPlaceholder?: boolean;
+  threadFindQuery?: string;
+  threadFindActive?: ThreadFindActive | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -281,6 +288,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   onIsAtEndChange,
   onManualNavigation,
   hideEmptyPlaceholder = false,
+  threadFindQuery = "",
+  threadFindActive = null,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -399,6 +408,69 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
+
+  const findActiveMessageId = threadFindActive?.messageId ?? null;
+  const findActiveOccurrence = threadFindActive?.occurrence ?? 0;
+  const findScrollKeyRef = useRef<string | null>(null);
+
+  // Scroll the hit's message into the list. Keyed on query + hit so streaming
+  // row updates do not yank the viewport back while the user is reading.
+  useEffect(() => {
+    if (findActiveMessageId === null || threadFindQuery.trim().length === 0) {
+      findScrollKeyRef.current = null;
+      return;
+    }
+    const scrollKey = `${threadFindQuery}|${findActiveMessageId}|${findActiveOccurrence}`;
+    if (findScrollKeyRef.current === scrollKey) return;
+    const index = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === findActiveMessageId,
+    );
+    if (index === -1) return;
+    findScrollKeyRef.current = scrollKey;
+    onManualNavigation();
+    void listRef.current?.scrollToIndex({ index, animated: false, viewOffset: 24 });
+  }, [
+    findActiveMessageId,
+    findActiveOccurrence,
+    threadFindQuery,
+    rows,
+    listRef,
+    onManualNavigation,
+  ]);
+
+  // Paint highlights over the rendered rows. Runs after layout so rows that
+  // were just scrolled into view are present in the DOM.
+  useEffect(() => {
+    if (!timelineViewportElement) return;
+    if (threadFindQuery.trim().length === 0) {
+      applyThreadFindHighlights([], null);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const allRanges: Range[] = [];
+      let activeRange: Range | null = null;
+      for (const element of timelineViewportElement.querySelectorAll<HTMLElement>(
+        "[data-message-id]",
+      )) {
+        const ranges = collectThreadFindRanges(element, threadFindQuery);
+        allRanges.push(...ranges);
+        if (element.dataset.messageId === findActiveMessageId) {
+          activeRange = ranges[findActiveOccurrence] ?? null;
+        }
+      }
+      applyThreadFindHighlights(allRanges, activeRange);
+      activeRange?.startContainer.parentElement?.scrollIntoView({ block: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    timelineViewportElement,
+    threadFindQuery,
+    findActiveMessageId,
+    findActiveOccurrence,
+    rows,
+  ]);
+
+  useEffect(() => () => applyThreadFindHighlights([], null), []);
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);
   const [minimapHitStripWidth, setMinimapHitStripWidth] = useState(0);
   const handleAnchorReady = useCallback(

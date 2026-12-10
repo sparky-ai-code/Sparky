@@ -1996,7 +1996,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               (attachment): attachment is Extract<ChatAttachment, { type: "image" }> =>
                 attachment.type === "image",
             ),
-            (attachment: ChatAttachment) =>
+            (attachment) =>
               Effect.gen(function* () {
                 const path = resolveAttachmentPath({
                   attachmentsDir: options.attachmentsDir,

@@ -1775,14 +1775,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const composerFileInputRef = useRef<HTMLInputElement>(null);
 
-  const addComposerFiles = (files: File[]) => {
-    if (!activeThreadId || files.length === 0) return;
-    if (pendingUserInputs.length > 0) {
-      toastManager.add({ type: "error", title: "Attach files after answering plan questions." });
-      return;
-    }
-    const nextAttachments: ComposerAttachment[] = [];
-    let nextAttachmentCount = composerImagesRef.current.length;
+  /** Turns picked or pasted files into drafts; oversize files are skipped with an error. */
+  const buildComposerFileAttachments = (files: File[]) => {
+    const drafts: ComposerAttachment[] = [];
     let error: string | null = null;
     for (const file of files) {
       const isImage = file.type.startsWith("image/");
@@ -1793,14 +1788,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         error = `'${file.name}' exceeds the ${IMAGE_SIZE_LIMIT_LABEL} attachment limit.`;
         continue;
       }
-      if (nextAttachmentCount >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-        error = `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`;
-        break;
-      }
       const id = randomUUID();
       const mimeType = file.type || "application/octet-stream";
       if (isImage) {
-        nextAttachments.push({
+        drafts.push({
           type: "image",
           id,
           name: file.name || "image",
@@ -1810,7 +1801,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           file,
         });
       } else {
-        nextAttachments.push({
+        drafts.push({
           type: "file",
           id,
           name: file.name || "file",
@@ -1819,39 +1810,60 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           file,
         });
       }
-      nextAttachmentCount += 1;
     }
-    if (nextAttachments.length === 1 && nextAttachments[0]) addComposerImage(nextAttachments[0]);
-    else if (nextAttachments.length > 1) addComposerImagesToDraft(nextAttachments);
-    setThreadError(activeThreadId, error);
+    return { drafts, error };
   };
 
-  const addComposerFolder = (folderPath: string) => {
+  const buildComposerFolderAttachment = (folderPath: string): ComposerAttachment | null => {
     const path = folderPath.trim();
-    if (!activeThreadId || path.length === 0) return;
-    if (pendingUserInputs.length > 0) {
-      toastManager.add({ type: "error", title: "Attach files after answering plan questions." });
-      return;
-    }
-    if (composerImagesRef.current.length >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
-      setThreadError(
-        activeThreadId,
-        `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`,
-      );
-      return;
-    }
-    addComposerImage({
+    if (path.length === 0) return null;
+    return {
       type: "folder",
       id: randomUUID(),
       name: basenameOfPath(path) || path,
       path,
-    });
+    };
+  };
+
+  /**
+   * Adds every draft from one user action (drop, paste, or picker) against the
+   * per-message attachment budget in a single pass, so one drop cannot exceed the
+   * limit even when it carries several items.
+   */
+  const commitComposerAttachments = (
+    drafts: ComposerAttachment[],
+    skippedError: string | null,
+  ) => {
+    if (!activeThreadId) return;
+    if (pendingUserInputs.length > 0) {
+      for (const draft of drafts) {
+        if (draft.type === "image") URL.revokeObjectURL(draft.previewUrl);
+      }
+      toastManager.add({ type: "error", title: "Attach files after answering plan questions." });
+      return;
+    }
+    let error = skippedError;
+    const accepted: ComposerAttachment[] = [];
+    let attachmentCount = composerImagesRef.current.length;
+    for (const draft of drafts) {
+      if (attachmentCount >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+        error = `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`;
+        if (draft.type === "image") URL.revokeObjectURL(draft.previewUrl);
+        continue;
+      }
+      accepted.push(draft);
+      attachmentCount += 1;
+    }
+    if (accepted.length === 1 && accepted[0]) addComposerImage(accepted[0]);
+    else if (accepted.length > 1) addComposerImagesToDraft(accepted);
+    setThreadError(activeThreadId, error);
   };
 
   const onComposerFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    addComposerFiles(files);
+    const { drafts, error } = buildComposerFileAttachments(files);
+    commitComposerAttachments(drafts, error);
     focusComposer();
   };
 
@@ -1862,8 +1874,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const openComposerFolderPicker = async () => {
     const bridge = window.desktopBridge as ComposerDesktopBridge | undefined;
     if (!bridge?.pickFileOrFolder) return;
-    const selectedPath = await bridge.pickFileOrFolder({ kind: "folder" });
-    if (selectedPath) addComposerFolder(selectedPath);
+    // Passing the environment lets the desktop convert WSL paths for WSL environments.
+    const selectedPath = await bridge.pickFileOrFolder({
+      kind: "folder",
+      targetEnvironmentId: environmentId ?? undefined,
+    });
+    const folder = selectedPath ? buildComposerFolderAttachment(selectedPath) : null;
+    if (folder) commitComposerAttachments([folder], null);
   };
 
   const removeComposerImage = (imageId: string) => removeComposerImageFromDraft(imageId);
@@ -1872,7 +1889,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;
     event.preventDefault();
-    addComposerFiles(files);
+    const { drafts, error } = buildComposerFileAttachments(files);
+    commitComposerAttachments(drafts, error);
   };
   const onComposerDragEnter = (event: React.DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes("Files")) return;
@@ -1904,6 +1922,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const bridge = window.desktopBridge as ComposerDesktopBridge | undefined;
     const fileItems = Array.from(event.dataTransfer.items).filter((item) => item.kind === "file");
     const files: File[] = [];
+    const folderPaths: string[] = [];
     for (const [index, file] of Array.from(event.dataTransfer.files).entries()) {
       const isDirectory = fileItems[index]?.webkitGetAsEntry()?.isDirectory === true;
       if (!isDirectory) {
@@ -1911,9 +1930,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         continue;
       }
       const folderPath = bridge?.getPathForFile?.(file) ?? "";
-      if (folderPath) addComposerFolder(folderPath);
+      if (folderPath) folderPaths.push(folderPath);
     }
-    addComposerFiles(files);
+    const { drafts, error } = buildComposerFileAttachments(files);
+    const folderDrafts = folderPaths.flatMap((folderPath) => {
+      const folder = buildComposerFolderAttachment(folderPath);
+      return folder ? [folder] : [];
+    });
+    commitComposerAttachments([...drafts, ...folderDrafts], error);
     focusComposer();
   };
 

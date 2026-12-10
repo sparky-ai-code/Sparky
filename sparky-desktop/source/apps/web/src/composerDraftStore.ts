@@ -453,7 +453,7 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     interactionMode: ProviderInteractionMode | null | undefined,
   ) => void;
-  addImage: (threadRef: ComposerThreadTarget, image: ComposerImageAttachment) => void;
+  addImage: (threadRef: ComposerThreadTarget, image: ComposerAttachment) => void;
   addImages: (threadRef: ComposerThreadTarget, images: ComposerAttachment[]) => void;
   removeImage: (threadRef: ComposerThreadTarget, imageId: string) => void;
   insertTerminalContext: (
@@ -631,6 +631,11 @@ export function createEmptyThreadDraft(): ComposerThreadDraftState {
 function composerImageDedupKey(image: ComposerAttachment): string {
   if (image.type === "folder") {
     return `folder\u0000${image.path}`;
+  }
+  if (image.type === "file") {
+    // Files are not deduplicated by metadata: two different files can share a MIME type and
+    // size. Ids are unique per pick, so each pick is kept.
+    return `file\u0000${image.id}`;
   }
   // Keep this independent from File.lastModified so dedupe is stable for hydrated
   // images reconstructed from localStorage (which get a fresh lastModified value).

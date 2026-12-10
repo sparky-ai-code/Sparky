@@ -24,7 +24,10 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { cn } from "~/lib/utils";
 
 interface ChatHeaderProps {
+  /** Workspace-scoped environment; undefined disables Git, editor and script actions. */
   activeThreadEnvironmentId: EnvironmentId | undefined;
+  /** The thread's own environment. Always set, so export works for project-free chats too. */
+  threadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   draftId?: DraftId;
   activeThreadTitle: string;
@@ -105,6 +108,7 @@ function ThreadExportMenuButton({ threadRef }: { threadRef: ScopedThreadRef }) {
 
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
+  threadEnvironmentId,
   activeThreadId,
   draftId,
   activeThreadTitle,
@@ -177,11 +181,7 @@ export const ChatHeader = memo(function ChatHeader({
             {...(draftId ? { draftId } : {})}
           />
         )}
-        {activeThreadEnvironmentId && (
-          <ThreadExportMenuButton
-            threadRef={scopeThreadRef(activeThreadEnvironmentId, activeThreadId)}
-          />
-        )}
+        <ThreadExportMenuButton threadRef={scopeThreadRef(threadEnvironmentId, activeThreadId)} />
       </div>
     </div>
   );

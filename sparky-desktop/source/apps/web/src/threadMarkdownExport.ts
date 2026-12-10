@@ -13,8 +13,10 @@ import type {
  *   - **Branch:** ...
  *
  *   ## You / ## Assistant turns, in conversation order.
+ *   Attachment names for a message listed in an `_Attachments: …_` line under its text.
  *   Tool activity for a turn folded into one `_Tools: …_` line before its assistant reply.
  *   Proposed plans for a turn appended after that turn's last message.
+ *   Tool activity and plans without a turn are appended after the transcript.
  */
 
 export interface ThreadMarkdownInput {
@@ -22,7 +24,7 @@ export interface ThreadMarkdownInput {
   readonly model: string | null;
   readonly branch: string | null;
   readonly messages: ReadonlyArray<
-    Pick<OrchestrationMessage, "role" | "text" | "turnId">
+    Pick<OrchestrationMessage, "role" | "text" | "turnId" | "attachments">
   >;
   readonly activities: ReadonlyArray<
     Pick<OrchestrationThreadActivity, "tone" | "summary" | "turnId">
@@ -35,6 +37,7 @@ export interface ThreadMarkdownInput {
 type ActivityLike = Pick<OrchestrationThreadActivity, "tone" | "summary">;
 
 const TOOL_SUMMARY_SEPARATOR = " · ";
+const ATTACHMENT_SEPARATOR = ", ";
 const MAX_FILE_STEM_LENGTH = 80;
 
 function pushToMap<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -59,6 +62,25 @@ function summarizeToolActivity(activities: ReadonlyArray<ActivityLike>): string 
   return `_Tools: ${parts.join(TOOL_SUMMARY_SEPARATOR)}_`;
 }
 
+/** One-line list of attachment names, or null when the message has none. */
+function summarizeAttachments(
+  attachments: ReadonlyArray<{ readonly name: string }> | undefined,
+): string | null {
+  const names = (attachments ?? []).map((attachment) => attachment.name.trim()).filter(Boolean);
+  if (names.length === 0) return null;
+  return `_Attachments: ${names.join(ATTACHMENT_SEPARATOR)}_`;
+}
+
+function messageBody(message: {
+  readonly text: string;
+  readonly attachments?: ReadonlyArray<{ readonly name: string }> | undefined;
+}): string {
+  return [message.text, summarizeAttachments(message.attachments) ?? ""]
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .join("\n\n");
+}
+
 function section(heading: string, body: string): string {
   return `## ${heading}\n\n${body.trim()}`;
 }
@@ -69,14 +91,21 @@ function planSection(planMarkdown: string): string {
 
 export function buildThreadMarkdown(input: ThreadMarkdownInput): string {
   // System messages and empty placeholders (e.g. streaming starts) are not transcript content.
+  // Attachment-only messages (no text) still count as transcript content.
   const messages = input.messages.filter(
-    (message) => message.role !== "system" && message.text.trim().length > 0,
+    (message) =>
+      message.role !== "system" &&
+      (message.text.trim().length > 0 || (message.attachments?.length ?? 0) > 0),
   );
 
   const toolsByTurn = new Map<string, ActivityLike[]>();
+  const unattachedActivities: ActivityLike[] = [];
   for (const activity of input.activities) {
-    if (activity.turnId === null) continue;
-    pushToMap(toolsByTurn, activity.turnId, activity);
+    if (activity.turnId === null) {
+      unattachedActivities.push(activity);
+    } else {
+      pushToMap(toolsByTurn, activity.turnId, activity);
+    }
   }
 
   const plansByTurn = new Map<string, string[]>();
@@ -116,10 +145,10 @@ export function buildThreadMarkdown(input: ThreadMarkdownInput): string {
 
   messages.forEach((message, index) => {
     if (message.role === "user") {
-      blocks.push(section("You", message.text));
+      blocks.push(section("You", messageBody(message)));
     } else {
       if (message.turnId !== null) flushTools(message.turnId);
-      blocks.push(section("Assistant", message.text));
+      blocks.push(section("Assistant", messageBody(message)));
     }
 
     if (message.turnId !== null && lastIndexByTurn.get(message.turnId) === index) {
@@ -133,6 +162,9 @@ export function buildThreadMarkdown(input: ThreadMarkdownInput): string {
     flushTools(turnId);
     flushPlans(turnId);
   }
+  // Errors such as failed setup scripts or checkpoint reverts carry no turn; keep them visible.
+  const unattachedSummary = summarizeToolActivity(unattachedActivities);
+  if (unattachedSummary !== null) blocks.push(unattachedSummary);
   for (const planMarkdown of unattachedPlans) {
     blocks.push(planSection(planMarkdown));
   }

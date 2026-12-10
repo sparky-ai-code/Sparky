@@ -103,6 +103,58 @@ describe("buildThreadMarkdown", () => {
     });
     expect(markdown).toContain("### Proposed plan\n\nOrphan plan");
   });
+
+  it("keeps tool and error activity that has no turn after the transcript", () => {
+    const markdown = buildThreadMarkdown({
+      ...base,
+      messages: [{ role: "assistant", text: "Reverted.", turnId: "t1" }],
+      activities: [
+        { tone: "error", summary: "Setup script failed", turnId: null },
+        { tone: "tool", summary: "Reverted checkpoint", turnId: null },
+      ],
+      proposedPlans: [{ planMarkdown: "Orphan plan", turnId: null }],
+    });
+    expect(markdown).toContain("_Tools: error: Setup script failed · Reverted checkpoint_");
+    expect(markdown.indexOf("_Tools:")).toBeGreaterThan(markdown.indexOf("Reverted."));
+    expect(markdown.indexOf("_Tools:")).toBeLessThan(markdown.indexOf("### Proposed plan"));
+  });
+
+  it("lists attachment names under the message text", () => {
+    const markdown = buildThreadMarkdown({
+      ...base,
+      messages: [
+        {
+          role: "user",
+          text: "What is wrong here?",
+          turnId: "t1",
+          attachments: [
+            { type: "image", id: "a1", name: "screenshot.png", mimeType: "image/png", sizeBytes: 1 },
+            { type: "image", id: "a2", name: "trace.png", mimeType: "image/png", sizeBytes: 1 },
+          ],
+        },
+      ],
+    });
+    expect(markdown).toContain(
+      "## You\n\nWhat is wrong here?\n\n_Attachments: screenshot.png, trace.png_",
+    );
+  });
+
+  it("keeps attachment-only messages", () => {
+    const markdown = buildThreadMarkdown({
+      ...base,
+      messages: [
+        {
+          role: "user",
+          text: "  ",
+          turnId: "t1",
+          attachments: [
+            { type: "image", id: "a1", name: "only.png", mimeType: "image/png", sizeBytes: 1 },
+          ],
+        },
+      ],
+    });
+    expect(markdown).toContain("## You\n\n_Attachments: only.png_");
+  });
 });
 
 describe("threadMarkdownFileName", () => {

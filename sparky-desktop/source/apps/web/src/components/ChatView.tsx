@@ -5616,6 +5616,7 @@ function ChatViewContent(props: ChatViewProps) {
             activeThreadEnvironmentId={
               workspaceContextEnabled ? activeThread.environmentId : undefined
             }
+            threadEnvironmentId={activeThread.environmentId}
             activeThreadId={activeThread.id}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}

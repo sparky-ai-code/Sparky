@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off globalDateInEffect:off
 import { ThreadId } from "@sparky/contracts";
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -13,6 +14,10 @@ import {
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { registerToolkitTool, type ToolkitInvocation } from "../toolkitRegistration.ts";
 import { HeartbeatClearTool, HeartbeatListTool, HeartbeatSetTool } from "./tools.ts";
+
+class HeartbeatThreadError extends Data.TaggedError("HeartbeatThreadError")<{
+  readonly message: string;
+}> {}
 
 /** The note the model reads after a heartbeat is set, so it knows when it will wake. */
 export function heartbeatSetNote(recurring: boolean): string {
@@ -32,7 +37,9 @@ export const registerHeartbeatTools = Effect.fn("McpHeartbeatTools.register")(fu
         yield* projection.getThreadShellById(ThreadId.make(String(scope.threadId))),
       );
       if (!thread || thread.archivedAt !== null) {
-        return yield* Effect.fail(new Error("The calling thread is no longer available."));
+        return yield* Effect.fail(
+          new HeartbeatThreadError({ message: "The calling thread is no longer available." }),
+        );
       }
       return String(scope.threadId);
     });

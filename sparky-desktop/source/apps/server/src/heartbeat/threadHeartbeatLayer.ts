@@ -8,7 +8,10 @@ import { randomUUID } from "node:crypto";
 
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { startThreadHeartbeatScheduler } from "./threadHeartbeatScheduler.ts";
+import {
+  startThreadHeartbeatScheduler,
+  toThreadHeartbeatPortError,
+} from "./threadHeartbeatScheduler.ts";
 
 /**
  * Runs the heartbeat tick loop against the live read model and orchestration
@@ -24,6 +27,7 @@ export const ThreadHeartbeatSchedulerLive = Layer.effectDiscard(
     yield* startThreadHeartbeatScheduler({
       readThread: (threadId) =>
         snapshots.getThreadShellById(ThreadId.make(threadId)).pipe(
+          Effect.mapError(toThreadHeartbeatPortError),
           Effect.map((shell) => {
             const thread = Option.getOrNull(shell);
             if (!thread || thread.archivedAt !== null) return null;
@@ -50,7 +54,7 @@ export const ThreadHeartbeatSchedulerLive = Layer.effectDiscard(
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
           createdAt: new Date().toISOString(),
-        }),
+        }).pipe(Effect.mapError(toThreadHeartbeatPortError)),
     }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   }),
 );

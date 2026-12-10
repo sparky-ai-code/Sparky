@@ -18,6 +18,11 @@ const HeartbeatDelaySeconds = Schema.Int.check(
   }),
 );
 
+// Must be a non-empty struct: an empty one serialises to a JSON schema with no
+// top-level `type: "object"`, which providers reject, hiding every Sparky tool.
+// The optional field is accepted for compatibility and has no effect.
+const NoParameters = Schema.Struct({ refresh: Schema.optional(Schema.Boolean) });
+
 // Heartbeats schedule only the calling thread's own next turn, so no parameter
 // names a thread. Each tool acts on the thread that invoked it.
 export const HeartbeatSetTool = Tool.make("heartbeat_set", {
@@ -39,7 +44,7 @@ export const HeartbeatSetTool = Tool.make("heartbeat_set", {
 export const HeartbeatClearTool = Tool.make("heartbeat_clear", {
   description:
     "Cancel this thread's active heartbeat, if it has one. Clearing when nothing is scheduled is a no-op.",
-  parameters: Schema.Struct({}),
+  parameters: NoParameters,
   success: Schema.Unknown,
   failure: Schema.Never,
 })
@@ -51,7 +56,7 @@ export const HeartbeatClearTool = Tool.make("heartbeat_clear", {
 export const HeartbeatListTool = Tool.make("heartbeat_list", {
   description:
     "Return this thread's active heartbeat with its next fire time, or null when none is scheduled.",
-  parameters: Schema.Struct({}),
+  parameters: NoParameters,
   success: Schema.Unknown,
   failure: Schema.Never,
 })

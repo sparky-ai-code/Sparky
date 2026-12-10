@@ -1,6 +1,7 @@
 // @effect-diagnostics globalDate:off globalDateInEffect:off
 import type { OrchestrationThreadShell } from "@sparky/contracts";
 import * as Cause from "effect/Cause";
+import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
@@ -20,16 +21,28 @@ export type HeartbeatThreadState = Pick<
   "runtimeMode" | "interactionMode" | "modelSelection"
 > & { readonly running: boolean };
 
+/** A port call failed. The message is the underlying error's message. */
+export class ThreadHeartbeatPortError extends Data.TaggedError("ThreadHeartbeatPortError")<{
+  readonly message: string;
+}> {}
+
+export const toThreadHeartbeatPortError = (cause: unknown): ThreadHeartbeatPortError =>
+  new ThreadHeartbeatPortError({
+    message: cause instanceof Error ? cause.message : String(cause),
+  });
+
 /** Ports keep the scheduler free of the orchestration engine, so tests can fake it. */
 export interface ThreadHeartbeatPorts {
   /** Null when the thread does not exist or is archived. */
-  readonly readThread: (threadId: string) => Effect.Effect<HeartbeatThreadState | null, unknown>;
+  readonly readThread: (
+    threadId: string,
+  ) => Effect.Effect<HeartbeatThreadState | null, ThreadHeartbeatPortError>;
   /** Sends the prompt as a new user turn on an idle thread. */
   readonly startTurn: (input: {
     readonly threadId: string;
     readonly prompt: string;
     readonly thread: HeartbeatThreadState;
-  }) => Effect.Effect<unknown, unknown>;
+  }) => Effect.Effect<unknown, ThreadHeartbeatPortError>;
 }
 
 export interface ThreadHeartbeatTickSummary {

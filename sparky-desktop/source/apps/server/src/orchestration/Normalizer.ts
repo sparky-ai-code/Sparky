@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import {
+  CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS,
   type ClientOrchestrationCommand,
   type IsoDateTime,
   type OrchestrationCommand,
@@ -145,6 +146,13 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
               message: isImage
                 ? `Invalid image attachment payload for '${attachment.name}'.`
                 : `Invalid file attachment payload for '${attachment.name}'.`,
+            });
+          }
+
+          // The persisted MIME type comes from the data URL header, so check it against the stored schema.
+          if (parsed.mimeType.length > CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: `Attachment '${attachment.name}' has a MIME type longer than ${CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS} characters.`,
             });
           }
 

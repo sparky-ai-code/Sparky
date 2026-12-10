@@ -2034,10 +2034,15 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                 return describeAttachmentReference(attachment, location) ?? "";
               }),
           );
-          const prompt = appendAttachmentReferences(
+          const promptWithReferences = appendAttachmentReferences(
             typedText,
             references.filter((reference) => reference.length > 0),
           );
+          // An image-only turn has no text, and the Sparky CLI rejects an empty prompt.
+          const prompt =
+            promptWithReferences.length > 0
+              ? promptWithReferences
+              : "Describe the attached images.";
           const model = input.modelSelection?.model ?? state.session.model ?? "GPT-5.6 Sol";
           const reasoningEffort = input.modelSelection
             ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")

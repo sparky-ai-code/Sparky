@@ -11,6 +11,7 @@ import {
 import { inferImageExtension, SAFE_IMAGE_FILE_EXTENSIONS } from "./imageMime.ts";
 
 const ATTACHMENT_FILENAME_EXTENSIONS = [...SAFE_IMAGE_FILE_EXTENSIONS, ".bin"];
+const ATTACHMENT_FILE_EXTENSION_SUFFIX_PATTERN = /^\.[a-z0-9]{1,16}$/i;
 const ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS = 80;
 const ATTACHMENT_ID_THREAD_SEGMENT_PATTERN = "[a-z0-9_]+(?:-[a-z0-9_]+)*";
 const ATTACHMENT_ID_UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -112,6 +113,24 @@ export function resolveAttachmentPathById(input: {
     const maybePath = resolveAttachmentRelativePath({
       attachmentsDir: input.attachmentsDir,
       relativePath: `${normalizedId}${extension}`,
+    });
+    if (maybePath && NodeFS.existsSync(maybePath)) {
+      return maybePath;
+    }
+  }
+  // Uploaded files keep their own extension (see fileAttachmentExtension), so scan for it.
+  let entries: ReadonlyArray<string>;
+  try {
+    entries = NodeFS.readdirSync(input.attachmentsDir);
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith(`${normalizedId}.`)) continue;
+    if (!ATTACHMENT_FILE_EXTENSION_SUFFIX_PATTERN.test(entry.slice(normalizedId.length))) continue;
+    const maybePath = resolveAttachmentRelativePath({
+      attachmentsDir: input.attachmentsDir,
+      relativePath: entry,
     });
     if (maybePath && NodeFS.existsSync(maybePath)) {
       return maybePath;

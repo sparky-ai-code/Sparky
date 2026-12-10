@@ -5012,6 +5012,20 @@ function ChatViewContent(props: ChatViewProps) {
       );
       return;
     }
+    // Retry re-uploads only images. Stop before sending text alone, which would drop the files.
+    const unsupportedAttachments = retryableTurn.attachments.filter(
+      (attachment) => attachment.type !== "image",
+    );
+    if (unsupportedAttachments.length > 0) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Cannot retry this message",
+          description: `Retry cannot re-send ${unsupportedAttachments.length === 1 ? "an attachment" : `${unsupportedAttachments.length} attachments`} yet: ${unsupportedAttachments.map((attachment) => attachment.name).join(", ")}. Send the message again with the files attached.`,
+        }),
+      );
+      return;
+    }
     const threadId = activeThread.id;
     const failedTurnKey = `${threadId}:${retryableTurn.turnId}`;
     // The composer handle is shared across split panes, so trust its model only

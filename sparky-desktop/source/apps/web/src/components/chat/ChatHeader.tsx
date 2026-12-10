@@ -12,8 +12,8 @@ import GitActionsControl from "../GitActionsControl";
 import { EllipsisIcon } from "../Hugeicons";
 import { type DraftId } from "~/composerDraftStore";
 import { copyThreadMarkdown, saveThreadMarkdown } from "~/threadMarkdownActions";
-import { readLocalApi } from "~/localApi";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import ProjectScriptsControl, {
   type NewProjectScriptInput,
@@ -31,6 +31,8 @@ interface ChatHeaderProps {
   activeThreadId: ThreadId;
   draftId?: DraftId;
   activeThreadTitle: string;
+  /** True while a sent message has not reached the server yet; blocks Markdown export. */
+  hasPendingUserMessage?: boolean;
   activeProjectName: string | undefined;
   openInCwd: string | null;
   activeProjectScripts: ReadonlyArray<ProjectScript> | undefined;
@@ -61,48 +63,57 @@ export function shouldShowOpenInPicker(input: {
   );
 }
 
-const THREAD_EXPORT_COPY_ID = "copy-markdown";
-const THREAD_EXPORT_SAVE_ID = "save-markdown";
 
-/** Ellipsis button that opens the thread's Markdown export actions. */
-function ThreadExportMenuButton({ threadRef }: { threadRef: ScopedThreadRef }) {
-  const handleClick = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    const api = readLocalApi();
-    if (!api) return;
-    const clicked = await api.contextMenu.show(
-      [
-        { id: THREAD_EXPORT_COPY_ID, label: "Copy thread as Markdown" },
-        { id: THREAD_EXPORT_SAVE_ID, label: "Save as .md…" },
-      ],
-      { x: event.clientX, y: event.clientY },
-    );
-    if (clicked === THREAD_EXPORT_COPY_ID) {
-      void copyThreadMarkdown(threadRef);
-    } else if (clicked === THREAD_EXPORT_SAVE_ID) {
-      void saveThreadMarkdown(threadRef);
-    }
-  };
-
+/**
+ * Ellipsis menu that opens the thread's Markdown export actions. Built on the shared menu so
+ * keyboard users can focus, navigate and activate the items.
+ */
+function ThreadExportMenuButton({
+  threadRef,
+  hasPendingUserMessage,
+}: {
+  threadRef: ScopedThreadRef;
+  hasPendingUserMessage: boolean;
+}) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            aria-label="Thread actions"
-            onClick={handleClick}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-            className="text-muted-foreground hover:text-foreground"
-          />
-        }
-      >
-        <EllipsisIcon className="size-4" />
-      </TooltipTrigger>
-      <TooltipPopup>
-        <p>Thread actions</p>
-      </TooltipPopup>
-    </Tooltip>
+    <Menu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label="Thread actions"
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
+                />
+              }
+            />
+          }
+        >
+          <EllipsisIcon className="size-4" />
+        </TooltipTrigger>
+        <TooltipPopup>
+          <p>Thread actions</p>
+        </TooltipPopup>
+      </Tooltip>
+      <MenuPopup align="end">
+        <MenuItem
+          disabled={hasPendingUserMessage}
+          onClick={() => void copyThreadMarkdown(threadRef)}
+        >
+          Copy thread as Markdown
+        </MenuItem>
+        <MenuItem
+          disabled={hasPendingUserMessage}
+          onClick={() => void saveThreadMarkdown(threadRef)}
+        >
+          Save as .md…
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -112,6 +123,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadId,
   draftId,
   activeThreadTitle,
+  hasPendingUserMessage = false,
   activeProjectName,
   openInCwd,
   activeProjectScripts,
@@ -181,7 +193,10 @@ export const ChatHeader = memo(function ChatHeader({
             {...(draftId ? { draftId } : {})}
           />
         )}
-        <ThreadExportMenuButton threadRef={scopeThreadRef(threadEnvironmentId, activeThreadId)} />
+        <ThreadExportMenuButton
+          threadRef={scopeThreadRef(threadEnvironmentId, activeThreadId)}
+          hasPendingUserMessage={hasPendingUserMessage}
+        />
       </div>
     </div>
   );

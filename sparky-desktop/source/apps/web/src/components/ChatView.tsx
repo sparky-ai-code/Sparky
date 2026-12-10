@@ -2344,6 +2344,17 @@ function ChatViewContent(props: ChatViewProps) {
     displayServerMessages,
     optimisticUserMessages,
   ]);
+  // Optimistic sends live only in this view's state, so the server-backed thread export cannot
+  // include them until the server acknowledges the message.
+  const hasPendingUserMessage = useMemo(() => {
+    if (optimisticUserMessages.length === 0) return false;
+    const serverIds = new Set(displayServerMessages.map((message) => message.id));
+    return optimisticUserMessages.some(
+      (message) =>
+        !serverIds.has(message.id) &&
+        optimisticUserMessageThreadIdsRef.current.get(message.id) === activeThread?.id,
+    );
+  }, [activeThread?.id, displayServerMessages, optimisticUserMessages]);
   const timelineEntries = useMemo(
     () =>
       deriveTimelineEntries(timelineMessages, activeThread?.proposedPlans ?? [], workLogEntries),
@@ -5625,6 +5636,7 @@ function ChatViewContent(props: ChatViewProps) {
             activeThreadId={activeThread.id}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
+            hasPendingUserMessage={hasPendingUserMessage}
             activeProjectName={activeProject?.title}
             openInCwd={gitCwd}
             activeProjectScripts={activeProject?.scripts}

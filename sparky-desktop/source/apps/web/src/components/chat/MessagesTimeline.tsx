@@ -159,6 +159,7 @@ import {
   type MessagesTimelineRow,
   TIMELINE_MINIMAP_MIN_ITEMS,
   type TimelineLatestTurn,
+  CONTINUED_WORKING_DIVIDER_TONE_CLASS,
 } from "./MessagesTimeline.logic";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -286,6 +287,8 @@ interface MessagesTimelineProps {
   onManualNavigation: () => void;
   autoScrollThreads?: boolean;
   hideEmptyPlaceholder?: boolean;
+  /** Commander thread name for the continued-working divider; null for other threads. */
+  commanderName?: string | null;
   threadFindQuery?: string;
   threadFindActive?: ThreadFindActive | null;
   /** Bumped on each explicit find Next/Previous so a repeated hit is revealed again. */
@@ -337,6 +340,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   threadFindRevealToken = 0,
   onStartReached,
   focusRequest,
+  commanderName = null,
 }: MessagesTimelineProps) {
   const [expandedTurnIds, setExpandedTurnIds] = useState<ReadonlySet<TurnId>>(new Set());
   const [expandedWorkGroupIds, setExpandedWorkGroupIds] = useState<ReadonlySet<string>>(new Set());
@@ -429,8 +433,10 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         activeTurnStartedAt,
         turnDiffSummaryByAssistantMessageId,
         revertTurnCountByUserMessageId,
+        commanderName,
       }),
     [
+      commanderName,
       timelineEntries,
       latestTurn,
       runningTurnId,
@@ -1213,6 +1219,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       ) : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "agent-status" ? <AgentStatusTimelineRow row={row} /> : null}
+      {row.kind === "continued-working" ? <ContinuedWorkingTimelineRow row={row} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
     </div>
   );
@@ -1596,6 +1603,41 @@ function AgentStatusTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "ag
           <div className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{row.detail}</div>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+// System handwriting faces only; the app loads no web fonts. Falls back to cursive.
+const CONTINUED_WORKING_HANDWRITING_FONT =
+  '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+
+/**
+ * Hand-drawn divider between a Commander's settled turn and the turn an agent
+ * notification restarted. The box has a fixed height, and only transform and
+ * opacity animate, so its appearance never reflows the streaming text above it.
+ * Colour comes from the theme token, so light, dark and accent settings apply.
+ */
+function ContinuedWorkingTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "continued-working" }>;
+}) {
+  const label = `${row.commanderName} continued working`;
+  const rule = "h-[1.5px] flex-1 rounded-full bg-current motion-safe:animate-continued-working-rule";
+  return (
+    <div
+      role="separator"
+      aria-label={label}
+      className={cn("flex h-9 items-center gap-3 px-1", CONTINUED_WORKING_DIVIDER_TONE_CLASS)}
+    >
+      <span className={cn(rule, "origin-right")} />
+      <span
+        className="shrink-0 whitespace-nowrap text-[15px] leading-none motion-safe:animate-continued-working-label"
+        style={{ fontFamily: CONTINUED_WORKING_HANDWRITING_FONT }}
+      >
+        {label}
+      </span>
+      <span className={cn(rule, "origin-left")} />
     </div>
   );
 }

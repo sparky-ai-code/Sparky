@@ -157,6 +157,7 @@ import { newDraftId, newMessageId, newThreadId } from "~/lib/utils";
 import { resolveSelectableProvider } from "../providerModels";
 import { serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
+import { useCommanderActions } from "../hooks/useCommanderActions";
 import {
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
@@ -1505,6 +1506,12 @@ function ChatViewContent(props: ChatViewProps) {
   }, [focusTargetMessageId, olderThreadMessages, visibleServerThread]);
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? visibleServerThread : localDraftThread;
+  const { commanderThreadIds } = useCommanderActions();
+  // Only Commander threads get the continued-working divider, labelled with the thread name.
+  const commanderName =
+    activeThread && commanderThreadIds.has(activeThread.id)
+      ? activeThread.title.trim() || "Commander"
+      : null;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
   const threadError = isServerThread
     ? (localServerError ?? serverThread?.session?.lastError ?? null)
@@ -6216,6 +6223,7 @@ function ChatViewContent(props: ChatViewProps) {
                 onManualNavigation={cancelTimelineLiveFollowForUserNavigation}
                 autoScrollThreads={autoScrollThreads}
                 hideEmptyPlaceholder={isDraftHeroState}
+                commanderName={commanderName}
                 threadFindQuery={threadFindOpen ? threadFindQuery : ""}
                 threadFindActive={threadFindOpen ? threadFindActive : null}
                 threadFindRevealToken={threadFindRevealToken}

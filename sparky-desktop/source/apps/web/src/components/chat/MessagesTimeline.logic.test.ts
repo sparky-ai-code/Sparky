@@ -9,7 +9,127 @@ import {
   parseAgentThreadAttribution,
   resolveAssistantMessageCopyState,
   resolveStreamingMarkdownFlushDelay,
+  CONTINUED_WORKING_DIVIDER_TONE_CLASS,
 } from "./MessagesTimeline.logic";
+
+describe("continued-working divider", () => {
+  const message = (
+    id: string,
+    role: "user" | "assistant",
+    turnId: string | null,
+    streaming = false,
+  ) => ({
+    id,
+    kind: "message" as const,
+    createdAt: "2026-01-01T00:00:00Z",
+    message: {
+      id: id as never,
+      role,
+      text: `${role} ${id}`,
+      turnId: turnId as never,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      streaming,
+    },
+  });
+  const agentStatus = (id: string) => ({
+    id,
+    kind: "work" as const,
+    createdAt: "2026-01-01T00:00:05Z",
+    entry: {
+      id: `${id}-activity`,
+      createdAt: "2026-01-01T00:00:05Z",
+      label: "Agent 1a2b3c4d finished.",
+      tone: "info" as const,
+      sourceActivityKind: "commander.agent.status",
+    },
+  });
+  const derive = (
+    timelineEntries: Parameters<typeof deriveMessagesTimelineRows>[0]["timelineEntries"],
+    extra: Partial<Parameters<typeof deriveMessagesTimelineRows>[0]> = {},
+  ) =>
+    deriveMessagesTimelineRows({
+      timelineEntries,
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+      ...extra,
+    });
+
+  it("divides a settled turn from a turn an agent notification restarted", () => {
+    const rows = derive(
+      [
+        message("user-1", "user", null),
+        message("assistant-1", "assistant", "turn-1"),
+        agentStatus("status-1"),
+        message("assistant-2", "assistant", "turn-2", true),
+      ],
+      { commanderName: "Atlas" },
+    );
+
+    const dividerIndex = rows.findIndex((row) => row.kind === "continued-working");
+    const statusIndex = rows.findIndex((row) => row.id === "agent-status:status-1");
+    const lastReplyIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === "assistant-1",
+    );
+    const nextReplyIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === "assistant-2",
+    );
+    // Between the settled reply and the restarted turn, never inside either.
+    expect(lastReplyIndex).toBeLessThan(dividerIndex);
+    expect(dividerIndex).toBeLessThan(statusIndex);
+    expect(statusIndex).toBeLessThan(nextReplyIndex);
+    expect(rows[dividerIndex]).toEqual({
+      kind: "continued-working",
+      id: "continued-working:status-1",
+      createdAt: "2026-01-01T00:00:05Z",
+      commanderName: "Atlas",
+    });
+  });
+
+  it("never shows the divider outside a Commander thread", () => {
+    const rows = derive([
+      message("user-1", "user", null),
+      message("assistant-1", "assistant", "turn-1"),
+      agentStatus("status-1"),
+      message("assistant-2", "assistant", "turn-2"),
+    ]);
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
+  it("does not split a turn that is still running when the notification lands", () => {
+    const rows = derive(
+      [
+        message("user-1", "user", null),
+        message("assistant-1", "assistant", "turn-1", true),
+        agentStatus("status-1"),
+        message("assistant-2", "assistant", "turn-1", true),
+      ],
+      { commanderName: "Atlas", runningTurnId: "turn-1" as never },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
+  it("does not divide a notification after which no new turn starts", () => {
+    const rows = derive(
+      [
+        message("user-1", "user", null),
+        message("assistant-1", "assistant", "turn-1"),
+        agentStatus("status-1"),
+      ],
+      { commanderName: "Atlas" },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
+  it("uses only theme tokens for the divider colour", () => {
+    // Theme tokens resolve per light, dark and accent setting; a literal colour would not.
+    expect(CONTINUED_WORKING_DIVIDER_TONE_CLASS).toMatch(
+      /^text-(muted-foreground|foreground)(\/\d+)?$/,
+    );
+  });
+});
 
 describe("parseAgentThreadAttribution", () => {
   it("extracts the sender address and hides the relay instructions from displayed text", () => {

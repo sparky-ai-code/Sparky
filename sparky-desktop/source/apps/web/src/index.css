@@ -142,6 +142,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      (~20% of the cycle) instead of every vsync. Keep flat holds dominant. */
   --animate-status-pulse: status-pulse 2s infinite;
   --animate-status-ping: status-ping 2s infinite;
+  /* Continued-working divider: the rules draw in and the label fades up. Both
+     animate transform or opacity only, so the divider never reflows text. */
+  --animate-continued-working-rule: continued-working-rule var(--app-motion-duration-medium)
+    var(--app-motion-ease-smooth-out) both;
+  --animate-continued-working-label: continued-working-label var(--app-motion-duration-fast)
+    var(--app-motion-ease-out) both;
   --font-sans:
     "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
     sans-serif;
@@ -196,6 +202,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       animation-timing-function: steps(6);
     }
     100% {
+      opacity: 1;
+    }
+  }
+  @keyframes continued-working-rule {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes continued-working-label {
+    from {
+      opacity: 0;
+    }
+    to {
       opacity: 1;
     }
   }

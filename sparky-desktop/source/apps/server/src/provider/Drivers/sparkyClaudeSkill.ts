@@ -3,6 +3,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { HEARTBEAT_INSTRUCTIONS } from "./heartbeatInstructions.ts";
+
 // The /Sparky skill for Claude Code. Claude Code loads it from ~/.claude/skills/Sparky and
 // activates it when the user's message starts with /Sparky.
 export const SPARKY_CLAUDE_SKILL = `---
@@ -24,6 +26,7 @@ You are running inside Sparky, a desktop app that hosts agent threads. Use the s
 - sparky_thread_read: read a thread's progress and messages. Do not poll it in a loop.
 - sparky_project_branches: list branches and worktrees before you use workspaceMode "existing".
 
+${HEARTBEAT_INSTRUCTIONS}
 ## Working with background agents
 - For feature work, split the job into independent parts. Start several threads in parallel, one per part, each in its own worktree.
 - Give every agent a complete brief: the goal, the files to start from, the rules, and what to reply with.

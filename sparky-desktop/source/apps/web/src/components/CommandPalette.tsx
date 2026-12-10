@@ -14,6 +14,7 @@ import {
   type ProjectId,
   ProviderInstanceId,
   type SourceControlDiscoveryResult,
+  type ThreadSearchMessageHit,
   type SourceControlProviderKind,
   type SourceControlRepositoryInfo,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -58,11 +59,17 @@ import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
+import { serverEnvironment } from "../state/server";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useEnvironments, usePrimaryEnvironment } from "../state/environments";
-import { useProjects, useThreadShells } from "../state/entities";
+import { useProjects, useThread, useThreadShells } from "../state/entities";
+import { canContinueThreadInNewDraft, continueThreadInNewDraft } from "../threadHandoff";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "../logicalProject";
 import {
   startNewThreadInProjectFromContext,
   startNewThreadFromContext,
@@ -107,8 +114,13 @@ import {
   filterCommandPaletteGroups,
   getCommandPaletteInputPlaceholder,
   getCommandPaletteMode,
+  getMessageSearchQuery,
+  buildMessageSearchActionItems,
   ITEM_ICON_CLASS,
+  MESSAGE_SEARCH_DEBOUNCE_MS,
+  MESSAGE_SEARCH_LIMIT,
   RECENT_THREAD_LIMIT,
+  splitSnippetByQuery,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteResults } from "./CommandPaletteResults";
@@ -431,6 +443,48 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   );
 }
 
+interface MessageSearchEnvironmentResult {
+  readonly environmentId: EnvironmentId;
+  readonly hits: ReadonlyArray<ThreadSearchMessageHit>;
+}
+
+/** Runs message search against one environment and reports its hits to the palette. */
+function MessageSearchEnvironmentQuery(props: {
+  readonly environmentId: EnvironmentId;
+  readonly query: string;
+  readonly onResult: (result: MessageSearchEnvironmentResult) => void;
+}) {
+  const { environmentId, query, onResult } = props;
+  const searchResult = useEnvironmentQuery(
+    query.length === 0
+      ? null
+      : serverEnvironment.searchMessages({
+          environmentId,
+          input: { query, limit: MESSAGE_SEARCH_LIMIT },
+        }),
+  );
+  const hits = searchResult.data?.hits;
+  useEffect(() => {
+    onResult({ environmentId, hits: hits ?? [] });
+  }, [environmentId, hits, onResult]);
+  return null;
+}
+
+function renderMessageSearchSnippet(snippet: string, query: string): ReactNode {
+  return splitSnippetByQuery(snippet, query).map((segment, index) =>
+    segment.highlighted ? (
+      <mark
+        key={index}
+        className="rounded-sm bg-primary/20 px-0.5 text-foreground dark:bg-primary/30"
+      >
+        {segment.text}
+      </mark>
+    ) : (
+      <span key={index}>{segment.text}</span>
+    ),
+  );
+}
+
 function CommandPaletteDialog(props: {
   readonly open: boolean;
   readonly openIntent: CommandPaletteOpenIntent | null;
@@ -463,6 +517,7 @@ function OpenCommandPaletteDialog(props: {
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const clientSettings = useClientSettings();
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const createProject = useAtomCommand(projectEnvironment.create, {
     reportFailure: false,
   });
@@ -475,8 +530,9 @@ function OpenCommandPaletteDialog(props: {
   const { environments } = useEnvironments();
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironment = usePrimaryEnvironment();
-  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
+  const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread, routeThreadRef } =
     useHandleNewThread();
+  const routeServerThread = useThread(routeThreadRef);
   const projects = useProjects();
   const threads = useThreadShells();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -720,6 +776,82 @@ function OpenCommandPaletteDialog(props: {
   );
   const recentThreadItems = allThreadItems.slice(0, RECENT_THREAD_LIMIT);
 
+  // Message search: debounce the typed query, then ask the server for matching messages.
+  const messageSearchCandidate = getMessageSearchQuery({ query, mode: paletteMode });
+  const [debouncedMessageSearchQuery, setDebouncedMessageSearchQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedMessageSearchQuery(messageSearchCandidate);
+    }, MESSAGE_SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [messageSearchCandidate]);
+  // The palette lists threads from every environment, so message search fans out
+  // to each one. Each runner reports its hits up; hits keep their environment id
+  // so selecting one navigates to the environment where it was found.
+  const messageSearchEnvironmentIds = useMemo(
+    () => environments.map((environment) => environment.environmentId),
+    [environments],
+  );
+  const [messageSearchResults, setMessageSearchResults] = useState<
+    ReadonlyArray<MessageSearchEnvironmentResult>
+  >([]);
+  const reportMessageSearchResult = useCallback((result: MessageSearchEnvironmentResult) => {
+    setMessageSearchResults((previous) => [
+      ...previous.filter((entry) => entry.environmentId !== result.environmentId),
+      result,
+    ]);
+  }, []);
+  const messageSearchHits = useMemo(() => {
+    // An ineligible query leaves both values empty and unmounts the runners, so
+    // stale hits from an earlier query must not be shown for it.
+    if (
+      messageSearchCandidate.length === 0 ||
+      debouncedMessageSearchQuery !== messageSearchCandidate
+    ) {
+      return [];
+    }
+    const knownEnvironmentIds = new Set<EnvironmentId>(messageSearchEnvironmentIds);
+    return messageSearchResults
+      .filter((result) => knownEnvironmentIds.has(result.environmentId))
+      .flatMap((result) =>
+        result.hits.map((hit) => ({ ...hit, environmentId: result.environmentId })),
+      )
+      .toSorted((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, MESSAGE_SEARCH_LIMIT);
+  }, [
+    debouncedMessageSearchQuery,
+    messageSearchCandidate,
+    messageSearchEnvironmentIds,
+    messageSearchResults,
+  ]);
+  const threadTitleById = useMemo(
+    () => new Map<string, string>(threads.map((thread) => [thread.id, thread.title])),
+    [threads],
+  );
+  const messageSearchItems = useMemo(
+    () =>
+      buildMessageSearchActionItems({
+        hits: messageSearchHits,
+        query: debouncedMessageSearchQuery,
+        threadTitleById,
+        icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+        renderSnippet: renderMessageSearchSnippet,
+        runMessage: async (hit) => {
+          await navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(scopeThreadRef(hit.environmentId, hit.threadId)),
+            // A fresh focusRequestId per selection re-triggers the jump even when
+            // the same hit is selected again.
+            search: {
+              messageId: hit.messageId,
+              focusRequestId: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            },
+          });
+        },
+      }),
+    [debouncedMessageSearchQuery, messageSearchHits, navigate, threadTitleById],
+  );
+
   function pushPaletteView(view: CommandPaletteView): void {
     setViewStack((previousViews) => [
       ...previousViews,
@@ -920,6 +1052,37 @@ function OpenCommandPaletteDialog(props: {
     );
   }
 
+  if (routeServerThread && canContinueThreadInNewDraft(routeServerThread)) {
+    actionItems.push({
+      kind: "action",
+      value: "action:continue-in-new-thread",
+      searchTerms: ["continue", "new thread", "handoff", "summary", "context", "draft"],
+      title: "Continue in new thread",
+      icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const continueProject = projects.find(
+          (candidate) =>
+            candidate.id === routeServerThread.projectId &&
+            candidate.environmentId === routeServerThread.environmentId,
+        );
+        const started = await continueThreadInNewDraft({
+          thread: routeServerThread,
+          handleNewThread,
+          logicalProjectKey: continueProject
+            ? deriveLogicalProjectKeyFromSettings(continueProject, projectGroupingSettings)
+            : undefined,
+        });
+        if (!started) {
+          toastManager.add({
+            type: "warning",
+            title: "Unsent draft in this project",
+            description: "Send or clear it before continuing in a new thread.",
+          });
+        }
+      },
+    });
+  }
+
   actionItems.push({
     kind: "action",
     value: "action:add-project",
@@ -994,6 +1157,7 @@ function OpenCommandPaletteDialog(props: {
     isInSubmenu: currentView !== null,
     projectSearchItems: projectSearchItems,
     threadSearchItems: allThreadItems,
+    messageSearchItems,
   });
 
   const handleAddProjectForEnvironment = useCallback(
@@ -1598,6 +1762,16 @@ function OpenCommandPaletteDialog(props: {
         onValueChange={handleQueryChange}
         value={query}
       >
+        {debouncedMessageSearchQuery.length > 0
+          ? messageSearchEnvironmentIds.map((environmentId) => (
+              <MessageSearchEnvironmentQuery
+                key={environmentId}
+                environmentId={environmentId}
+                query={debouncedMessageSearchQuery}
+                onResult={reportMessageSearchResult}
+              />
+            ))
+          : null}
         <div className="relative">
           <CommandInput
             className={

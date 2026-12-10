@@ -15,6 +15,7 @@ import * as DesktopClientSettings from "./DesktopClientSettings.ts";
 const clientSettings: ClientSettings = {
   language: "en",
   autoScrollThreads: true,
+  notifyOnAgentAttention: true,
   onboardingCompleted: true,
   onboardingUseCase: "Improve an existing codebase",
   cloudDataSharingEnabled: false,

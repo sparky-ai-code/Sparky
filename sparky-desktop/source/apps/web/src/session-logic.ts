@@ -706,8 +706,12 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
       ? payload.detail
       : null;
   const taskLabel = taskSummary || taskDetailAsLabel;
+  // A background agent's status row carries the agent's answer when it finished.
+  const agentStatusOutput =
+    activity.kind === "commander.agent.status" ? asTrimmedString(payload?.output) : null;
   const detail =
     runtimeErrorDetail ??
+    agentStatusOutput ??
     (isTaskActivity
       ? !taskDetailAsLabel &&
         payload &&

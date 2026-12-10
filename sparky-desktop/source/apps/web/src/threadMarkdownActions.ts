@@ -47,24 +47,51 @@ async function loadAllThreadMessages(
 }
 
 /**
- * Threads whose user message is still optimistic, i.e. sent from the composer but not yet
- * acknowledged by the server. The server transcript cannot include those messages, so every export
- * entry point (header, command palette, sidebar) refuses to run for them.
+ * User messages that were sent from the composer but are not yet acknowledged by the server, keyed
+ * by thread. The server transcript cannot include them, so every export entry point (header,
+ * command palette, sidebar) refuses to run while any remain. Entries are per message rather than
+ * per view, so a remounted chat view cannot clear a send that is still in flight.
  */
-const threadsWithPendingUserMessage = new Set<string>();
+const pendingUserMessageIdsByThread = new Map<string, Set<string>>();
 
-/** Records whether a thread has an unacknowledged user message. Called by the chat view. */
-export function setThreadPendingUserMessage(threadRef: ScopedThreadRef, pending: boolean): void {
+/** Records an unacknowledged user message for a thread. Called by the chat view. */
+export function markThreadPendingUserMessage(threadRef: ScopedThreadRef, messageId: string): void {
   const key = scopedThreadKey(threadRef);
-  if (pending) {
-    threadsWithPendingUserMessage.add(key);
-  } else {
-    threadsWithPendingUserMessage.delete(key);
-  }
+  const ids = pendingUserMessageIdsByThread.get(key) ?? new Set<string>();
+  ids.add(messageId);
+  pendingUserMessageIdsByThread.set(key, ids);
 }
 
+/** Forgets a pending user message, e.g. once its send has failed. Called by the chat view. */
+export function unmarkThreadPendingUserMessage(
+  threadRef: ScopedThreadRef,
+  messageId: string,
+): void {
+  const key = scopedThreadKey(threadRef);
+  const ids = pendingUserMessageIdsByThread.get(key);
+  if (!ids) return;
+  ids.delete(messageId);
+  if (ids.size === 0) pendingUserMessageIdsByThread.delete(key);
+}
+
+/**
+ * True while the thread has a sent message the server has not yet acknowledged. Messages the
+ * server now holds are pruned first, so an acknowledgement is recognized even when the view that
+ * sent it has since been unmounted.
+ */
 function hasPendingUserMessageForExport(threadRef: ScopedThreadRef): boolean {
-  return threadsWithPendingUserMessage.has(scopedThreadKey(threadRef));
+  const key = scopedThreadKey(threadRef);
+  const ids = pendingUserMessageIdsByThread.get(key);
+  if (!ids || ids.size === 0) return false;
+  const serverIds = new Set(readThreadDetail(threadRef)?.messages.map((message) => message.id));
+  for (const id of ids) {
+    if (serverIds.has(id)) ids.delete(id);
+  }
+  if (ids.size === 0) {
+    pendingUserMessageIdsByThread.delete(key);
+    return false;
+  }
+  return true;
 }
 
 /** Serializes a thread's full transcript. Returns null when the thread detail is not loaded. */

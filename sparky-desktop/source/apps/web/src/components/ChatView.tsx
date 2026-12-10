@@ -228,7 +228,10 @@ import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
-import { setThreadPendingUserMessage } from "~/threadMarkdownActions";
+import {
+  markThreadPendingUserMessage,
+  unmarkThreadPendingUserMessage,
+} from "~/threadMarkdownActions";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "./chat/PanelLayoutControls";
 import { type ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { NoActiveThreadState } from "./NoActiveThreadState";
@@ -2351,31 +2354,49 @@ function ChatViewContent(props: ChatViewProps) {
   ]);
   // Optimistic sends live only in this view's state, so the server-backed thread export cannot
   // include them until the server acknowledges the message.
-  const hasPendingUserMessage = useMemo(() => {
-    if (optimisticUserMessages.length === 0) return false;
+  const pendingUserMessageIds = useMemo(() => {
+    if (optimisticUserMessages.length === 0) return [];
     const serverIds = new Set(displayServerMessages.map((message) => message.id));
-    return optimisticUserMessages.some(
-      (message) =>
-        !serverIds.has(message.id) &&
-        !failedOptimisticMessageIds.has(message.id) &&
-        optimisticUserMessageThreadIdsRef.current.get(message.id) === activeThread?.id,
-    );
+    return optimisticUserMessages
+      .filter(
+        (message) =>
+          !serverIds.has(message.id) &&
+          !failedOptimisticMessageIds.has(message.id) &&
+          optimisticUserMessageThreadIdsRef.current.get(message.id) === activeThread?.id,
+      )
+      .map((message) => message.id);
   }, [
     activeThread?.id,
     displayServerMessages,
     failedOptimisticMessageIds,
     optimisticUserMessages,
   ]);
+  const hasPendingUserMessage = pendingUserMessageIds.length > 0;
   // Share the pending-send state with every export entry point (header, command palette, sidebar),
-  // so none of them copies a transcript that is still missing the message being sent.
+  // so none of them copies a transcript that is still missing the message being sent. Only this
+  // view's own transitions are published: an unmount does not clear a send that is still pending,
+  // and a remounted view with an empty message list does not clear another view's pending send.
   const exportEnvironmentId = activeThread?.environmentId;
   const exportThreadId = activeThread?.id;
+  const publishedPendingUserMessagesRef = useRef<{
+    readonly threadRef: ScopedThreadRef;
+    readonly messageIds: ReadonlyArray<string>;
+  } | null>(null);
   useEffect(() => {
+    const previous = publishedPendingUserMessagesRef.current;
+    if (previous) {
+      for (const messageId of previous.messageIds) {
+        unmarkThreadPendingUserMessage(previous.threadRef, messageId);
+      }
+    }
+    publishedPendingUserMessagesRef.current = null;
     if (exportEnvironmentId === undefined || exportThreadId === undefined) return;
     const threadRef = scopeThreadRef(exportEnvironmentId, exportThreadId);
-    setThreadPendingUserMessage(threadRef, hasPendingUserMessage);
-    return () => setThreadPendingUserMessage(threadRef, false);
-  }, [exportEnvironmentId, exportThreadId, hasPendingUserMessage]);
+    for (const messageId of pendingUserMessageIds) {
+      markThreadPendingUserMessage(threadRef, messageId);
+    }
+    publishedPendingUserMessagesRef.current = { threadRef, messageIds: pendingUserMessageIds };
+  }, [exportEnvironmentId, exportThreadId, pendingUserMessageIds]);
   const timelineEntries = useMemo(
     () =>
       deriveTimelineEntries(timelineMessages, activeThread?.proposedPlans ?? [], workLogEntries),

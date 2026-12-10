@@ -793,7 +793,8 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             ),
           );
           // Stop can end this turn while the options were being set. Don't send the prompt then.
-          if (state.active !== active) {
+          // Read the live session here: state.active was narrowed to undefined above.
+          if (sessions.get(threadId)?.active !== active) {
             return { threadId, turnId: active.id, resumeCursor: state.session.resumeCursor };
           }
           // The prompt runs in the background; the turn ends when its response arrives.

@@ -101,6 +101,8 @@ export interface CommanderAutomation {
    * reply. Rejects if the turn errors or does not finish in time.
    */
   readonly askCommander: (commanderId: string, text: string) => Promise<string>;
+  /** Hand a Commander's running agent watches and pending reports to another Commander (re-command). */
+  readonly moveWatches: (fromCommanderId: string, toCommanderId: string) => void;
   readonly hooks: CommanderLifecycleHooks;
 }
 
@@ -225,12 +227,8 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
         statusWatch.cancelOwner(commanderId);
         await engine.hooks.stopAutomation(commanderId);
       },
-      // Re-command hand-over: stop the status watches only. Triggers move to the new
-      // Commander with their enabled state intact.
-      stopForTransfer: (commanderId) => {
-        statusWatch.cancelOwner(commanderId);
-      },
     },
+    moveWatches: (fromCommanderId, toCommanderId) => statusWatch.moveOwner(fromCommanderId, toCommanderId),
     askCommander: async (commanderId, text) => {
       const messageId = input.newId();
       const reply = replies.expect(messageId);

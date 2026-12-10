@@ -179,7 +179,8 @@ interface Timed {
 }
 
 interface Watch extends Timed {
-  readonly commanderId: string;
+  /** Reassigned in place when a re-command hands the thread to a new Commander. */
+  commanderId: string;
   /** Completed status reads. Retries after a rejected read are not counted. */
   checks: number;
   blocked: boolean;
@@ -192,7 +193,8 @@ interface Watch extends Timed {
 
 /** One outcome waiting to be posted. Kept apart from polling, so a restart cannot drop it. */
 interface Delivery extends Timed {
-  readonly report: AgentReport;
+  /** The commanderId inside is reassigned when the thread is handed over. */
+  report: AgentReport;
   attempts: number;
 }
 
@@ -222,6 +224,11 @@ export interface AgentStatusWatch {
    * in flight are dropped when they return, so nothing reaches the Commander's chat.
    */
   readonly cancelOwner: (commanderId: string) => void;
+  /**
+   * Hands every watch and pending post of one Commander to another, in place. Used by
+   * re-command, so a running agent keeps reporting after the hand-over.
+   */
+  readonly moveOwner: (fromCommanderId: string, toCommanderId: string) => void;
 }
 
 export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusWatch {
@@ -388,7 +395,19 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     }
   };
 
+  const moveOwner = (fromCommanderId: string, toCommanderId: string) => {
+    for (const watch of watches.values()) {
+      if (watch.commanderId === fromCommanderId) watch.commanderId = toCommanderId;
+    }
+    for (const delivery of deliveries) {
+      if (delivery.report.commanderId === fromCommanderId) {
+        delivery.report = { ...delivery.report, commanderId: toCommanderId };
+      }
+    }
+  };
+
   return {
+    moveOwner,
     handleOrchestrationEvent: async (event) => {
       const matched = watchSignalFromEvent(event);
       if (matched === null) return;

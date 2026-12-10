@@ -57,11 +57,6 @@ type IndexFile = { version: 1; commanders: Record<string, IndexEntry> };
 export type CommanderLifecycleHooks = {
   /** Stop triggers and scheduled memory runs for this Commander. */
   readonly stopAutomation: (threadId: string) => Promise<void> | void;
-  /**
-   * Stop watches and scheduled runs for a Commander that is handed over by re-command.
-   * Triggers keep their enabled state, because they move to the new Commander.
-   */
-  readonly stopForTransfer?: (threadId: string) => Promise<void> | void;
   /** Delete one background thread. Return false if it could not be deleted. */
   readonly deleteBackgroundThread: (threadId: string) => Promise<boolean> | boolean;
 };
@@ -294,8 +289,8 @@ export function createCommanderStore(input: {
           message: `Thread '${input.toThreadId}' is already a Commander.`,
         });
       }
-      // A hand-over keeps the triggers enabled. Only watches and scheduled runs stop here.
-      await hooksNow().stopForTransfer?.(input.fromThreadId);
+      // A hand-over stops only the memory schedule here. Triggers and agent watches move to the
+      // new Commander after the hand-over (see moveCommander and moveWatches), so they stay enabled.
       await notifyAutomationListeners("stopAutomation", input.fromThreadId);
       const next: IndexEntry = {
         threadId: input.toThreadId,
@@ -329,7 +324,8 @@ export function createCommanderStore(input: {
       if (!from || !to || from.replacedBy !== input.toThreadId || to.replaces !== input.fromThreadId) {
         throw notFound("recommand", input.toThreadId);
       }
-      await hooksNow().stopAutomation(input.toThreadId);
+      // Only the memory schedule of the new thread stops here. Its triggers were never moved, so
+      // the trigger file is not written. A write there could fail and block this rollback.
       await notifyAutomationListeners("stopAutomation", input.toThreadId);
       delete index.commanders[input.toThreadId];
       delete from.replacedBy;

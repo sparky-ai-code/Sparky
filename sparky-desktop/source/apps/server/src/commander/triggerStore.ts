@@ -157,7 +157,8 @@ export function createTriggerStore(input: {
     await NodeFSP.mkdir(input.rootDir, { recursive: true });
     const tmp = `${filePath}.${NodeCrypto.randomUUID()}.tmp`;
     await NodeFSP.writeFile(tmp, JSON.stringify(file, null, 2), "utf8");
-    await NodeFSP.rm(filePath, { force: true });
+    // Rename over the existing file in one step. Removing it first would leave no file at all
+    // if the rename failed, and the next load would start from an empty store.
     await NodeFSP.rename(tmp, filePath);
   };
 

@@ -235,7 +235,11 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       },
       handOver: (fromThreadId, toThreadId) =>
         commanderStore.regenerate({ fromThreadId, toThreadId }),
-      moveTriggers: (fromThreadId, toThreadId) => triggers.moveCommander(fromThreadId, toThreadId),
+      moveTriggers: async (fromThreadId, toThreadId) => {
+        await triggers.moveCommander(fromThreadId, toThreadId);
+        // Agent watches follow the triggers. A running agent keeps reporting to the new Commander.
+        automation.moveWatches(fromThreadId, toThreadId);
+      },
       undoHandOver: (fromThreadId, toThreadId) =>
         commanderStore.undoRegenerate({ fromThreadId, toThreadId }),
       newId: () => NodeCrypto.randomUUID(),

@@ -44,6 +44,12 @@ type IndexEntry = {
   promotedAt: string;
   promotedBy: "user" | "commander";
   active: boolean;
+  /** Folder that holds the memory file and activity log, when this thread was regenerated. */
+  memoryThreadId?: string;
+  /** Commander thread this one replaced by re-command. */
+  replaces?: string;
+  /** Commander thread that replaced this one by re-command. The thread is kept, not deleted. */
+  replacedBy?: string;
 };
 
 type IndexFile = { version: 1; commanders: Record<string, IndexEntry> };
@@ -174,14 +180,27 @@ export function createCommanderStore(input: {
     promotedAt: entry.promotedAt,
     promotedBy: entry.promotedBy,
     active: entry.active,
+    ...(entry.replacedBy ? { replacedBy: entry.replacedBy } : {}),
+    ...(entry.replaces ? { replaces: entry.replaces } : {}),
   });
+
+  /**
+   * Folder for a thread's memory file, activity log and icon. A regenerated thread
+   * uses the folder of the thread it replaced, so its memory path does not change.
+   */
+  const dataFolderFor = async (threadId: string): Promise<string> => {
+    const index = await readIndex("memory");
+    return folderFor(index.commanders[threadId]?.memoryThreadId ?? threadId);
+  };
 
   const resolveIcon = async (entry: IndexEntry): Promise<CommanderIcon> => {
     if (entry.icon.kind === "lucide") {
       return { kind: "lucide", name: entry.icon.name as CommanderLucideIconName };
     }
     try {
-      const bytes = await NodeFS.readFile(NodePath.join(folderFor(entry.threadId), entry.icon.fileName));
+      const bytes = await NodeFS.readFile(
+        NodePath.join(folderFor(entry.memoryThreadId ?? entry.threadId), entry.icon.fileName),
+      );
       return { kind: "image", dataUrl: `data:${entry.icon.mimeType};base64,${bytes.toString("base64")}` };
     } catch {
       // A missing icon file must not break listing; fall back to the default icon.
@@ -242,10 +261,77 @@ export function createCommanderStore(input: {
       if (!entry || !entry.active) {
         throw notFound("setIcon", threadId);
       }
-      const folder = folderFor(threadId);
+      const folder = await dataFolderFor(threadId);
       entry.icon = await writeIcon(folder, iconInput);
       await writeIndex(index);
       return toRecord(entry);
+    });
+
+  /**
+   * Re-command hand-over. The new thread takes over the old thread's memory file
+   * and activity log, and its automation. The old thread stays, inactive and linked
+   * to the new one, so it is backed up and never deleted.
+   */
+  const regenerate = (input: {
+    readonly fromThreadId: string;
+    readonly toThreadId: string;
+  }): Promise<CommanderRecord> =>
+    serialize(async () => {
+      assertThreadId("recommand", input.fromThreadId);
+      assertThreadId("recommand", input.toThreadId);
+      const index = await readIndex("recommand");
+      const from = index.commanders[input.fromThreadId];
+      if (!from || !from.active) throw notFound("recommand", input.fromThreadId);
+      if (index.commanders[input.toThreadId]) {
+        throw new CommanderError({
+          operation: "recommand",
+          reason: "invalid-input",
+          message: `Thread '${input.toThreadId}' is already a Commander.`,
+        });
+      }
+      // A hand-over stops only the memory schedule here. Triggers and agent watches move to the
+      // new Commander after the hand-over (see moveCommander and moveWatches), so they stay enabled.
+      await notifyAutomationListeners("stopAutomation", input.fromThreadId);
+      const next: IndexEntry = {
+        threadId: input.toThreadId,
+        icon: from.icon,
+        promotedAt: now().toISOString(),
+        promotedBy: from.promotedBy,
+        active: true,
+        memoryThreadId: from.memoryThreadId ?? from.threadId,
+        replaces: from.threadId,
+      };
+      from.active = false;
+      from.replacedBy = input.toThreadId;
+      index.commanders[input.toThreadId] = next;
+      await writeIndex(index);
+      await notifyAutomationListeners("startAutomation", input.toThreadId);
+      return toRecord(next);
+    });
+
+  /**
+   * Undo a hand-over that did not finish (for example, the trigger move failed).
+   * The old thread becomes the active Commander again, and the new thread is dropped.
+   */
+  const undoRegenerate = (input: {
+    readonly fromThreadId: string;
+    readonly toThreadId: string;
+  }): Promise<void> =>
+    serialize(async () => {
+      const index = await readIndex("recommand");
+      const from = index.commanders[input.fromThreadId];
+      const to = index.commanders[input.toThreadId];
+      if (!from || !to || from.replacedBy !== input.toThreadId || to.replaces !== input.fromThreadId) {
+        throw notFound("recommand", input.toThreadId);
+      }
+      // Only the memory schedule of the new thread stops here. Its triggers were never moved, so
+      // the trigger file is not written. A write there could fail and block this rollback.
+      await notifyAutomationListeners("stopAutomation", input.toThreadId);
+      delete index.commanders[input.toThreadId];
+      delete from.replacedBy;
+      from.active = true;
+      await writeIndex(index);
+      await notifyAutomationListeners("startAutomation", input.fromThreadId);
     });
 
   /** Stop automation and keep the memory file and activity log readable. */
@@ -278,10 +364,20 @@ export function createCommanderStore(input: {
       await notifyAutomationListeners("stopAutomation", request.threadId);
       await notifyAutomationListeners("deleteAutomationState", request.threadId);
 
+      const dataFolder = await dataFolderFor(request.threadId);
+      // A backed-up predecessor shares its folder with the live Commander that replaced it.
+      // Its files and background threads then belong to that Commander, so nothing there is removed.
+      const folderKeyOf = (threadId: string, record: IndexEntry | undefined) =>
+        record?.memoryThreadId ?? threadId;
+      const ownKey = folderKeyOf(request.threadId, entry);
+      const sharedWithLiveCommander = Object.entries(index.commanders).some(
+        ([threadId, other]) =>
+          threadId !== request.threadId && other.active && folderKeyOf(threadId, other) === ownKey,
+      );
       const backgroundThreadsDeleted: string[] = [];
       const backgroundThreadsFailed: string[] = [];
-      if (request.deleteBackgroundThreads) {
-        const ids = await backgroundThreadIdsFromLog(folder);
+      if (request.deleteBackgroundThreads && !sharedWithLiveCommander) {
+        const ids = await backgroundThreadIdsFromLog(dataFolder);
         for (const id of ids) {
           let deleted = false;
           try {
@@ -295,15 +391,16 @@ export function createCommanderStore(input: {
 
       let memoryDeleted = false;
       let activityLogDeleted = false;
-      if (request.deleteMemory) {
-        memoryDeleted = await removeFileIfExists(NodePath.join(folder, COMMANDER_MEMORY_FILE_NAME));
+      if (request.deleteMemory && !sharedWithLiveCommander) {
+        memoryDeleted = await removeFileIfExists(NodePath.join(dataFolder, COMMANDER_MEMORY_FILE_NAME));
       }
-      if (request.deleteActivityLog) {
-        activityLogDeleted = await removeFileIfExists(NodePath.join(folder, COMMANDER_ACTIVITY_FILE_NAME));
+      if (request.deleteActivityLog && !sharedWithLiveCommander) {
+        activityLogDeleted = await removeFileIfExists(NodePath.join(dataFolder, COMMANDER_ACTIVITY_FILE_NAME));
       }
 
       // The icon always goes with the Commander. Memory and log go only if chosen.
-      await removeIconFiles(folder);
+      // A shared folder keeps its icon too, because the live Commander still shows it.
+      if (!sharedWithLiveCommander) await removeIconFiles(dataFolder);
       if (entry) {
         delete index.commanders[request.threadId];
         await writeIndex(index);
@@ -321,7 +418,7 @@ export function createCommanderStore(input: {
 
   const readMemory = async (threadId: string): Promise<CommanderMemoryReadResult> => {
     assertThreadId("memory.read", threadId);
-    const path = NodePath.join(folderFor(threadId), COMMANDER_MEMORY_FILE_NAME);
+    const path = NodePath.join(await dataFolderFor(threadId), COMMANDER_MEMORY_FILE_NAME);
     try {
       const stat = await NodeFS.stat(path);
       if (stat.size > MAX_MEMORY_BYTES) {
@@ -349,7 +446,7 @@ export function createCommanderStore(input: {
           message: `The memory file must be at most ${MAX_MEMORY_BYTES} bytes.`,
         });
       }
-      const folder = folderFor(threadId);
+      const folder = await dataFolderFor(threadId);
       await NodeFS.mkdir(folder, { recursive: true });
       const path = NodePath.join(folder, COMMANDER_MEMORY_FILE_NAME);
       if ((await readMemory(threadId)).status === "unreadable") await backupUnreadableMemory(path);
@@ -376,7 +473,7 @@ export function createCommanderStore(input: {
           message: `A preference must be 1-${MAX_PREFERENCE_CHARS} characters.`,
         });
       }
-      const folder = folderFor(input.threadId);
+      const folder = await dataFolderFor(input.threadId);
       await NodeFS.mkdir(folder, { recursive: true });
       const path = NodePath.join(folder, COMMANDER_MEMORY_FILE_NAME);
       const current = await readMemory(input.threadId);
@@ -399,7 +496,7 @@ export function createCommanderStore(input: {
       if (result?.status !== "ok") return "";
       const next = normalizeMemoryDocument(result.content);
       if (next === result.content) return result.content;
-      await writeFileAtomic(NodePath.join(folderFor(threadId), COMMANDER_MEMORY_FILE_NAME), next).catch(
+      await writeFileAtomic(NodePath.join(await dataFolderFor(threadId), COMMANDER_MEMORY_FILE_NAME), next).catch(
         () => undefined,
       );
       return next;
@@ -412,7 +509,7 @@ export function createCommanderStore(input: {
    */
   const reorganizeMemory = (threadId: string): Promise<{ changed: boolean }> =>
     serialize(async () => {
-      const folder = folderFor(threadId);
+      const folder = await dataFolderFor(threadId);
       const path = NodePath.join(folder, COMMANDER_MEMORY_FILE_NAME);
       const current = await readMemory(threadId);
       if (current.status === "missing") return { changed: false };
@@ -430,7 +527,7 @@ export function createCommanderStore(input: {
     threadId: string,
     entry: Omit<CommanderActivityEntry, "id" | "recordedAt">,
   ): Promise<CommanderActivityEntry> => {
-    const folder = folderFor(threadId);
+    const folder = await dataFolderFor(threadId);
     await NodeFS.mkdir(folder, { recursive: true });
     const full: CommanderActivityEntry = {
       ...entry,
@@ -446,7 +543,7 @@ export function createCommanderStore(input: {
   };
 
   const listActivity = async (threadId: string, limit = 100): Promise<CommanderActivityEntry[]> => {
-    const path = NodePath.join(folderFor(threadId), COMMANDER_ACTIVITY_FILE_NAME);
+    const path = NodePath.join(await dataFolderFor(threadId), COMMANDER_ACTIVITY_FILE_NAME);
     let text: string;
     try {
       text = await NodeFS.readFile(path, "utf8");
@@ -474,6 +571,8 @@ export function createCommanderStore(input: {
     setIcon,
     uncommand,
     remove,
+    regenerate,
+    undoRegenerate,
     readMemory,
     writeMemory,
     recordPreference,

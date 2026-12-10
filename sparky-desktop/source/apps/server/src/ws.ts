@@ -62,6 +62,7 @@ import {
   type TerminalAttachStreamEvent,
   type TerminalError,
   type TerminalEvent,
+  type CommanderRecommandEvent,
   type TerminalMetadataStreamEvent,
   THREAD_MESSAGE_SEARCH_DEFAULT_LIMIT,
   ThreadSearchMessagesError,
@@ -103,6 +104,7 @@ import * as DocsStore from "./docsStore.ts";
 import * as SpreadsheetStore from "./spreadsheet/spreadsheetStore.ts";
 import { toSpreadsheetSnapshot } from "./spreadsheet/formula.ts";
 import * as CommanderService from "./commander/commanderService.ts";
+import * as CommanderRecommand from "./commander/commanderRecommand.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -469,6 +471,8 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.commanderMemoryRead, AuthOrchestrationReadScope],
   [WS_METHODS.commanderMemoryWrite, AuthOrchestrationOperateScope],
   [WS_METHODS.commanderActivityList, AuthOrchestrationReadScope],
+  [WS_METHODS.commanderRecommand, AuthOrchestrationOperateScope],
+  [WS_METHODS.subscribeCommanderRecommand, AuthOrchestrationReadScope],
   [WS_METHODS.threadHeartbeatList, AuthOrchestrationReadScope],
   [WS_METHODS.threadHeartbeatClear, AuthOrchestrationOperateScope],
   [WS_METHODS.cloudGetRelayClientStatus, AuthRelayWriteScope],
@@ -2101,6 +2105,14 @@ const makeWsRpcLayer = (
             CommanderService.commanderCall("uncommand", () => commanders.uncommand(input.threadId)),
             { "rpc.aggregate": "commander" },
           ),
+        [WS_METHODS.commanderRecommand]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderRecommand,
+            CommanderService.commanderCall("recommand", () =>
+              CommanderRecommand.commanderRecommand(input.threadId),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
         [WS_METHODS.commanderDelete]: (input) =>
           observeRpcEffect(
             WS_METHODS.commanderDelete,
@@ -2539,6 +2551,21 @@ const makeWsRpcLayer = (
               ),
             ),
             { "rpc.aggregate": "terminal" },
+          ),
+        [WS_METHODS.subscribeCommanderRecommand]: (_input) =>
+          observeRpcStream(
+            WS_METHODS.subscribeCommanderRecommand,
+            Stream.callback<CommanderRecommandEvent>((queue) =>
+              Effect.acquireRelease(
+                Effect.sync(() =>
+                  CommanderRecommand.subscribeCommanderRecommand((event) => {
+                    Effect.runFork(Queue.offer(queue, event));
+                  }),
+                ),
+                (unsubscribe) => Effect.sync(unsubscribe),
+              ),
+            ),
+            { "rpc.aggregate": "commander" },
           ),
         [WS_METHODS.subscribeTerminalMetadata]: (_input) =>
           observeRpcStream(

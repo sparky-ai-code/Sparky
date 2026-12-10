@@ -472,6 +472,8 @@ export interface ChatComposerProps {
   phase: SessionPhase;
   isConnecting: boolean;
   isSendBusy: boolean;
+  /** True while an edit-and-resend is reverting and restoring the original message. */
+  isEditPending: boolean;
   isPreparingWorktree: boolean;
   environmentUnavailable: {
     readonly label: string;
@@ -563,6 +565,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     phase,
     isConnecting,
     isSendBusy,
+    isEditPending,
     isPreparingWorktree,
     environmentUnavailable,
     activePendingApproval,
@@ -1111,6 +1114,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     phase === "running" ||
     isSendBusy ||
     isConnecting ||
+    isEditPending ||
     projectSelectionRequired ||
     environmentUnavailable !== null ||
     !composerSendState.hasSendableContent;
@@ -2132,7 +2136,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       showPlanFollowUpPrompt={false}
                       promptHasText={false}
                       isSendBusy={isSendBusy}
-                      isConnecting={isConnecting}
+                      isConnecting={isConnecting || isEditPending}
                       isEnvironmentUnavailable={
                         environmentUnavailable !== null || projectSelectionRequired
                       }
@@ -2382,7 +2386,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? "Ask for follow-up changes or attach images"
                               : "Ask anything, @tag files/folders, $use skills, or / for commands"
                 }
-                disabled={isConnecting || isComposerApprovalState || projectSelectionRequired}
+                disabled={
+                  isConnecting || isEditPending || isComposerApprovalState || projectSelectionRequired
+                }
               />
               {showMobilePendingAnswerActions ? (
                 <div
@@ -2396,7 +2402,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     showPlanFollowUpPrompt={false}
                     promptHasText={false}
                     isSendBusy={isSendBusy}
-                    isConnecting={isConnecting}
+                    isConnecting={isConnecting || isEditPending}
                     isEnvironmentUnavailable={
                       environmentUnavailable !== null || projectSelectionRequired
                     }
@@ -2437,7 +2443,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   cwd={gitCwd}
                   workspaceContextEnabled={workspaceContextEnabled}
                   interactionMode={interactionMode}
-                  disabled={isConnecting || isComposerApprovalState || projectSelectionRequired}
+                  disabled={
+                    isConnecting || isEditPending || isComposerApprovalState || projectSelectionRequired
+                  }
                   onOpenPicker={openComposerPathPicker}
                   onPlanMode={() => {
                     if (interactionMode !== "plan") {
@@ -2528,7 +2536,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   showPlanFollowUpPrompt={pendingUserInputs.length === 0 && showPlanFollowUpPrompt}
                   promptHasText={prompt.trim().length > 0}
                   isSendBusy={isSendBusy}
-                  isConnecting={isConnecting}
+                  isConnecting={isConnecting || isEditPending}
                   isEnvironmentUnavailable={
                     environmentUnavailable !== null || projectSelectionRequired
                   }

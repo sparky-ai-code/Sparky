@@ -1257,6 +1257,9 @@ function ChatViewContent(props: ChatViewProps) {
   >({});
   const [isConnecting, _setIsConnecting] = useState(false);
   const [isRevertingCheckpoint, setIsRevertingCheckpoint] = useState(false);
+  // Holds the composer locked from the edit's confirm through its prefill, so
+  // text typed meanwhile cannot be overwritten by the restored message.
+  const [isEditingUserMessage, setIsEditingUserMessage] = useState(false);
   const [maximizedRightPanelThreadKey, setMaximizedRightPanelThreadKey] = useState<string | null>(
     null,
   );
@@ -5483,7 +5486,7 @@ function ChatViewContent(props: ChatViewProps) {
   // text and attachments back into the composer with the caret at the end.
   const onEditUserMessage = useCallback(
     async (messageId: MessageId) => {
-      if (isUnscopedChatThread || !composerDraftTarget) {
+      if (isUnscopedChatThread || !composerDraftTarget || !activeThread) {
         return;
       }
       // Use the timeline copy: it carries the preview URLs resolved for
@@ -5492,27 +5495,47 @@ function ChatViewContent(props: ChatViewProps) {
       if (!message) {
         return;
       }
-      // Read the attachment previews before reverting: the revert may drop the
-      // message and release its preview URLs.
-      const images = await restoreComposerImagesFromAttachments(message.attachments ?? []);
-      const reverted = await onRevertUserMessage(messageId);
-      if (!reverted) {
-        for (const image of images) {
-          revokeBlobPreviewUrl(image.previewUrl);
+      setIsEditingUserMessage(true);
+      try {
+        // Read the attachment previews before reverting: the revert may drop the
+        // message and release its preview URLs.
+        const attachments = message.attachments ?? [];
+        const images = await restoreComposerImagesFromAttachments(attachments);
+        // Never revert when an attachment could not be restored: the revert would
+        // remove the original message and its image with it.
+        if (images.length !== attachments.length) {
+          for (const image of images) {
+            revokeBlobPreviewUrl(image.previewUrl);
+          }
+          setThreadError(
+            activeThread.id,
+            "Some attachments are still loading or unavailable. Try editing again in a moment.",
+          );
+          return;
         }
-        return;
+        const reverted = await onRevertUserMessage(messageId);
+        if (!reverted) {
+          for (const image of images) {
+            revokeBlobPreviewUrl(image.previewUrl);
+          }
+          return;
+        }
+        setComposerDraftPrefill(composerDraftTarget, { prompt: message.text, images });
+        requestAnimationFrame(() => {
+          composerRef.current?.focusAtEnd();
+        });
+      } finally {
+        setIsEditingUserMessage(false);
       }
-      setComposerDraftPrefill(composerDraftTarget, { prompt: message.text, images });
-      requestAnimationFrame(() => {
-        composerRef.current?.focusAtEnd();
-      });
     },
     [
+      activeThread,
       composerDraftTarget,
       composerRef,
       isUnscopedChatThread,
       onRevertUserMessage,
       setComposerDraftPrefill,
+      setThreadError,
       timelineMessages,
     ],
   );
@@ -5837,6 +5860,7 @@ function ChatViewContent(props: ChatViewProps) {
                         phase={phase}
                         isConnecting={isConnecting}
                         isSendBusy={isSendBusy}
+                        isEditPending={isEditingUserMessage}
                         isPreparingWorktree={isPreparingWorktree}
                         environmentUnavailable={activeEnvironmentUnavailableState}
                         activePendingApproval={activePendingApproval}

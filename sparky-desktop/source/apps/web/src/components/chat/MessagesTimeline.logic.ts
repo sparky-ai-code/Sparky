@@ -567,8 +567,10 @@ function deriveContinuedWorkingEntryIds(
       }
       if (entry.message.role !== "assistant") continue;
       const turnId = entry.message.turnId;
-      if (candidate !== null && turnId !== null && turnId !== candidate.turnId) {
-        ids.add(candidate.entryId);
+      // A later message from another turn confirms the status. One from the same
+      // turn means the status arrived inside that turn, so it never gets a divider.
+      if (candidate !== null && turnId !== null) {
+        if (turnId !== candidate.turnId) ids.add(candidate.entryId);
         candidate = null;
       }
       settledTurnId =
@@ -592,8 +594,8 @@ function deriveContinuedWorkingEntryIds(
       // Work from the running turn: a status entry after this is inside that turn.
       settledTurnId = null;
     }
-    if (candidate !== null && turnId !== null && turnId !== candidate.turnId) {
-      ids.add(candidate.entryId);
+    if (candidate !== null && turnId !== null) {
+      if (turnId !== candidate.turnId) ids.add(candidate.entryId);
       candidate = null;
     }
   }

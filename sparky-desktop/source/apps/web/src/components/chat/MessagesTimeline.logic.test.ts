@@ -159,6 +159,24 @@ describe("continued-working divider", () => {
     expect(rows.some((row) => row.kind === "continued-working")).toBe(true);
   });
 
+  it("never divides a status that arrived inside a turn that kept going", () => {
+    // The status lands between two replies of turn-1. A later hidden turn must not
+    // place the divider inside turn-1.
+    const rows = derive(
+      [
+        message("user-1", "user", null),
+        message("assistant-0", "assistant", "turn-1"),
+        agentStatus("status-1"),
+        message("assistant-1", "assistant", "turn-1"),
+      ],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+      },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
   it("does not divide a notification after which no new turn starts", () => {
     const rows = derive(
       [

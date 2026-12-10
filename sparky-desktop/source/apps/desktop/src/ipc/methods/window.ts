@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - Electron main-process save dialog writes the user-chosen file path.
 import {
   ContextMenuItemSchema,
   DesktopAppBadgeInputSchema,

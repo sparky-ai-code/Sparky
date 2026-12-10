@@ -3,15 +3,24 @@
  *
  * Whenever a Commander starts or messages one of its background threads, the
  * thread is watched until it reaches an outcome, without the user asking:
- * - finished: the agent's assistant reply completed,
+ * - finished: the agent replied and its session went idle, so the turn is over,
  * - blocked: the agent asked for approval or for user input,
- * - failed: the session errored or stopped, or it was still running after
- *   MAX_STATUS_CHECKS scheduled checks.
+ * - failed: the session errored or stopped, the status could not be read after
+ *   retries, or it was still running after MAX_STATUS_CHECKS scheduled checks.
+ *
+ * An assistant reply alone does not finish a turn. An agent can stream a reply,
+ * then ask for approval, so the turn ends only when the session goes idle
+ * (`turn.completed` settles it). Approval and answer requests block the watch,
+ * and the matching resolution resumes it.
  *
  * Events report finished, blocked and failed right away. Between events, a
  * status check runs every STATUS_CHECK_INTERVAL_MS. It reads the session status
- * and either reports a failure or schedules the next check. A blocked agent is
+ * and either reports an outcome or schedules the next check. A blocked agent is
  * not polled, because it waits for the user.
+ *
+ * Reports are delivered separately from polling. A failed post is retried, and
+ * it survives a restart of the watch. Un-commanding a Commander cancels its
+ * watches and pending posts through `cancelOwner`.
  *
  * The outcome is posted to the Commander's chat by the caller. Timers, the
  * owner lookup and the thread read are injected, as in memorySchedule.ts.
@@ -26,6 +35,14 @@ import type { TimerPort } from "./memorySchedule.ts";
 export const STATUS_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 /** Checks before a still-running agent is reported as failed (12 x 5 min = 1 hour). */
 export const MAX_STATUS_CHECKS = 12;
+/** Retries after a status read rejects, before the watch gives up and reports failure. */
+export const MAX_READ_RETRIES = 3;
+/** Delay before retrying a status read that rejected. */
+export const READ_RETRY_DELAY_MS = 30 * 1000;
+/** Attempts to post one outcome to the Commander's chat before it is dropped. */
+export const MAX_DELIVERY_ATTEMPTS = 5;
+/** Delay before retrying a report that failed to post. */
+export const DELIVERY_RETRY_DELAY_MS = 30 * 1000;
 
 export type AgentOutcome =
   | { readonly kind: "finished"; readonly output: string }
@@ -41,6 +58,8 @@ export interface AgentSnapshot {
 
 /** Session states that mean the agent will not finish on its own. */
 const STOPPED_STATES: ReadonlySet<string> = new Set(["error", "stopped", "interrupted"]);
+/** Session states that mean the agent is waiting for its next prompt, with no turn running. */
+const IDLE_STATES: ReadonlySet<string> = new Set(["ready", "idle"]);
 
 /**
  * What one status check concludes. Null means keep watching.
@@ -62,6 +81,12 @@ export function outcomeFromSnapshot(snapshot: AgentSnapshot, checks: number): Ag
 
 export type WatchSignal =
   | { readonly kind: "start" }
+  /** A completed assistant message. It ends the turn only once the session goes idle. */
+  | { readonly kind: "reply"; readonly text: string }
+  /** The session settled with no active turn. */
+  | { readonly kind: "idle" }
+  /** An approval or answer was resolved, so a blocked agent runs again. */
+  | { readonly kind: "resume" }
   | { readonly kind: "outcome"; readonly outcome: AgentOutcome };
 
 /**
@@ -82,21 +107,23 @@ export function watchSignalFromEvent(
         return { threadId: payload.threadId, signal: { kind: "start" } };
       }
       if (payload.role === "assistant" && !payload.streaming) {
-        return {
-          threadId: payload.threadId,
-          signal: { kind: "outcome", outcome: { kind: "finished", output: payload.text } },
-        };
+        return { threadId: payload.threadId, signal: { kind: "reply", text: payload.text } };
       }
       return null;
     }
     case "thread.session-set": {
       const session = event.payload.session;
-      if (!STOPPED_STATES.has(session.status)) return null;
-      const reason = session.lastError ?? `The agent stopped before it finished (${session.status}).`;
-      return {
-        threadId: event.payload.threadId,
-        signal: { kind: "outcome", outcome: { kind: "failed", reason } },
-      };
+      if (STOPPED_STATES.has(session.status)) {
+        const reason = session.lastError ?? `The agent stopped before it finished (${session.status}).`;
+        return {
+          threadId: event.payload.threadId,
+          signal: { kind: "outcome", outcome: { kind: "failed", reason } },
+        };
+      }
+      if (IDLE_STATES.has(session.status) && session.activeTurnId === null) {
+        return { threadId: event.payload.threadId, signal: { kind: "idle" } };
+      }
+      return null;
     }
     case "thread.activity-appended": {
       const activity = event.payload.activity;
@@ -111,6 +138,9 @@ export function watchSignalFromEvent(
           threadId: event.payload.threadId,
           signal: { kind: "outcome", outcome: { kind: "blocked", reason: "It is waiting for your answer." } },
         };
+      }
+      if (activity.kind === "approval.resolved" || activity.kind === "user-input.resolved") {
+        return { threadId: event.payload.threadId, signal: { kind: "resume" } };
       }
       return null;
     }
@@ -134,11 +164,37 @@ export interface AgentStatusWatchDeps {
   readonly onError?: (cause: unknown) => void;
 }
 
-interface Watch {
+type AgentReport = Parameters<AgentStatusWatchDeps["report"]>[0];
+
+interface Timed {
+  timer: unknown;
+}
+
+interface Watch extends Timed {
   readonly commanderId: string;
   checks: number;
-  timer: unknown;
   blocked: boolean;
+  /** The agent's latest completed reply in the current turn, or null. */
+  reply: string | null;
+  readFailures: number;
+}
+
+/** One outcome waiting to be posted. Kept apart from polling, so a restart cannot drop it. */
+interface Delivery extends Timed {
+  readonly report: AgentReport;
+  attempts: number;
+}
+
+function newWatch(commanderId: string, reply: string | null = null): Watch {
+  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, readFailures: 0 };
+}
+
+/** A reply followed by an idle session is the agent's finished turn. Null otherwise. */
+function finishedFromSnapshot(snapshot: AgentSnapshot, watch: Watch): AgentOutcome | null {
+  if (watch.reply === null || snapshot.sessionStatus === null || !IDLE_STATES.has(snapshot.sessionStatus)) {
+    return null;
+  }
+  return { kind: "finished", output: watch.reply };
 }
 
 export interface AgentStatusWatch {
@@ -146,87 +202,190 @@ export interface AgentStatusWatch {
   readonly handleOrchestrationEvent: (event: OrchestrationEvent) => Promise<void>;
   /** Whether a thread is currently being watched. */
   readonly isWatching: (threadId: string) => boolean;
+  /**
+   * Stops every watch and pending post owned by a Commander. Reads and posts already
+   * in flight are dropped when they return, so nothing reaches the Commander's chat.
+   */
+  readonly cancelOwner: (commanderId: string) => void;
 }
 
 export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusWatch {
   const watches = new Map<string, Watch>();
+  const deliveries = new Set<Delivery>();
 
-  const cancelTimer = (watch: Watch) => {
-    if (watch.timer !== undefined) {
-      deps.timers.clear(watch.timer);
-      watch.timer = undefined;
+  const clearTimer = (state: Timed) => {
+    if (state.timer !== undefined) {
+      deps.timers.clear(state.timer);
+      state.timer = undefined;
     }
   };
 
-  const schedule = (threadId: string, watch: Watch) => {
-    cancelTimer(watch);
+  const schedule = (threadId: string, watch: Watch, delayMs: number) => {
+    clearTimer(watch);
     watch.timer = deps.timers.set(() => {
       watch.timer = undefined;
-      void check(threadId, watch).catch((cause: unknown) => deps.onError?.(cause));
-    }, STATUS_CHECK_INTERVAL_MS);
+      void check(threadId, watch).catch((cause: unknown) => onReadFailure(threadId, watch, cause));
+    }, delayMs);
+  };
+
+  const deliver = async (delivery: Delivery): Promise<void> => {
+    deliveries.add(delivery);
+    try {
+      await deps.report(delivery.report);
+    } catch (cause: unknown) {
+      // Cancelled while the post was in flight, so it must not be retried.
+      if (!deliveries.has(delivery)) return;
+      delivery.attempts += 1;
+      if (delivery.attempts >= MAX_DELIVERY_ATTEMPTS) {
+        deliveries.delete(delivery);
+        deps.onError?.(cause);
+        return;
+      }
+      delivery.timer = deps.timers.set(() => {
+        delivery.timer = undefined;
+        void deliver(delivery);
+      }, DELIVERY_RETRY_DELAY_MS);
+      return;
+    }
+    deliveries.delete(delivery);
+  };
+
+  const onReadFailure = (threadId: string, watch: Watch, cause: unknown) => {
+    deps.onError?.(cause);
+    // Only the current, unblocked watch retries. A replaced or blocked watch has nothing to resume.
+    if (watches.get(threadId) !== watch || watch.blocked) return;
+    watch.readFailures += 1;
+    if (watch.readFailures <= MAX_READ_RETRIES) {
+      schedule(threadId, watch, READ_RETRY_DELAY_MS);
+      return;
+    }
+    // Without this report the watch would stall silently.
+    watches.delete(threadId);
+    void deliver({
+      report: {
+        commanderId: watch.commanderId,
+        threadId,
+        outcome: { kind: "failed", reason: "Could not read the agent's status, so the watch stopped." },
+      },
+      attempts: 0,
+      timer: undefined,
+    });
   };
 
   const check = async (threadId: string, watch: Watch) => {
     if (watches.get(threadId) !== watch) return;
     watch.checks += 1;
     const snapshot = await deps.readAgent(threadId);
-    // The watch may have ended, or restarted, while the read was in flight.
-    if (watches.get(threadId) !== watch) return;
+    // The watch may have ended, restarted, or blocked while the read was in flight.
+    if (watches.get(threadId) !== watch || watch.blocked) return;
     if (snapshot === null) {
       watches.delete(threadId);
       return;
     }
-    const outcome = outcomeFromSnapshot(snapshot, watch.checks);
+    watch.readFailures = 0;
+    const outcome = finishedFromSnapshot(snapshot, watch) ?? outcomeFromSnapshot(snapshot, watch.checks);
     if (outcome === null) {
-      schedule(threadId, watch);
+      schedule(threadId, watch, STATUS_CHECK_INTERVAL_MS);
       return;
     }
     watches.delete(threadId);
-    await deps.report({ commanderId: watch.commanderId, threadId, outcome });
+    await deliver({ report: { commanderId: watch.commanderId, threadId, outcome }, attempts: 0, timer: undefined });
+  };
+
+  /** Installs a watch object. A new object makes reads started against the old one stale. */
+  const install = (threadId: string, watch: Watch, previous?: Watch) => {
+    if (previous) clearTimer(previous);
+    watches.set(threadId, watch);
+    schedule(threadId, watch, STATUS_CHECK_INTERVAL_MS);
   };
 
   const onStart = async (threadId: string) => {
     const existing = watches.get(threadId);
     if (existing) {
-      existing.checks = 0;
-      existing.blocked = false;
-      schedule(threadId, existing);
+      install(threadId, newWatch(existing.commanderId), existing);
       return;
     }
     const commanderId = await deps.ownerOf(threadId);
     if (commanderId === null) return;
     // Check again: the owner lookup is async, so another start may have arrived.
     if (watches.has(threadId)) return;
-    const watch: Watch = { commanderId, checks: 0, timer: undefined, blocked: false };
-    watches.set(threadId, watch);
-    schedule(threadId, watch);
+    install(threadId, newWatch(commanderId));
+  };
+
+  const onReply = (threadId: string, text: string) => {
+    const watch = watches.get(threadId);
+    if (watch) watch.reply = text;
+  };
+
+  const onIdle = async (threadId: string) => {
+    const watch = watches.get(threadId);
+    if (!watch || watch.blocked || watch.reply === null) return;
+    clearTimer(watch);
+    watches.delete(threadId);
+    await deliver({
+      report: { commanderId: watch.commanderId, threadId, outcome: { kind: "finished", output: watch.reply } },
+      attempts: 0,
+      timer: undefined,
+    });
+  };
+
+  const onResume = (threadId: string) => {
+    const watch = watches.get(threadId);
+    if (!watch?.blocked) return;
+    // Keeps the reply, which may belong to the turn that is still running.
+    install(threadId, newWatch(watch.commanderId, watch.reply), watch);
   };
 
   const onOutcome = async (threadId: string, outcome: AgentOutcome) => {
     const watch = watches.get(threadId);
     if (!watch) return;
+    clearTimer(watch);
     if (outcome.kind === "blocked") {
       // A blocked agent waits for the user, so it is not polled until it resumes.
-      cancelTimer(watch);
       watch.blocked = true;
-      await deps.report({ commanderId: watch.commanderId, threadId, outcome });
-      return;
+    } else {
+      watches.delete(threadId);
     }
-    cancelTimer(watch);
-    watches.delete(threadId);
-    await deps.report({ commanderId: watch.commanderId, threadId, outcome });
+    await deliver({ report: { commanderId: watch.commanderId, threadId, outcome }, attempts: 0, timer: undefined });
+  };
+
+  const cancelOwner = (commanderId: string) => {
+    for (const [threadId, watch] of watches) {
+      if (watch.commanderId !== commanderId) continue;
+      clearTimer(watch);
+      watches.delete(threadId);
+    }
+    for (const delivery of deliveries) {
+      if (delivery.report.commanderId !== commanderId) continue;
+      clearTimer(delivery);
+      deliveries.delete(delivery);
+    }
   };
 
   return {
     handleOrchestrationEvent: async (event) => {
       const matched = watchSignalFromEvent(event);
       if (matched === null) return;
-      if (matched.signal.kind === "start") {
-        await onStart(matched.threadId);
-      } else {
-        await onOutcome(matched.threadId, matched.signal.outcome);
+      const { threadId, signal } = matched;
+      switch (signal.kind) {
+        case "start":
+          await onStart(threadId);
+          return;
+        case "reply":
+          onReply(threadId, signal.text);
+          return;
+        case "idle":
+          await onIdle(threadId);
+          return;
+        case "resume":
+          onResume(threadId);
+          return;
+        case "outcome":
+          await onOutcome(threadId, signal.outcome);
+          return;
       }
     },
     isWatching: (threadId) => watches.has(threadId),
+    cancelOwner,
   };
 }

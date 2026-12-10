@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { OrchestrationEvent } from "@sparky/contracts";
 
 import {
+  MAX_READ_RETRIES,
   MAX_STATUS_CHECKS,
   STATUS_CHECK_INTERVAL_MS,
   createAgentStatusWatch,
@@ -9,6 +10,7 @@ import {
   watchSignalFromEvent,
   type AgentOutcome,
   type AgentSnapshot,
+  type AgentStatusWatchDeps,
 } from "./agentStatusWatch.ts";
 import type { TimerPort } from "./memorySchedule.ts";
 
@@ -66,16 +68,22 @@ function fakeTimers() {
   return { timers, pending, fire };
 }
 
-function harness(snapshot: AgentSnapshot | null = { sessionStatus: "running", lastError: null }) {
+function harness(
+  snapshot: AgentSnapshot | null = { sessionStatus: "running", lastError: null },
+  overrides: Partial<Pick<AgentStatusWatchDeps, "readAgent" | "report" | "onError">> = {},
+) {
   const clock = fakeTimers();
   const reports: Array<{ commanderId: string; threadId: string; outcome: AgentOutcome }> = [];
   const watch = createAgentStatusWatch({
     ownerOf: async (threadId) => (threadId === "bg-1" ? "cmd-1" : null),
-    readAgent: async () => snapshot,
-    report: async (input) => {
-      reports.push(input);
-    },
+    readAgent: overrides.readAgent ?? (async () => snapshot),
+    report:
+      overrides.report ??
+      (async (input) => {
+        reports.push(input);
+      }),
     timers: clock.timers,
+    ...(overrides.onError ? { onError: overrides.onError } : {}),
   });
   return { watch, clock, reports };
 }
@@ -90,12 +98,18 @@ describe("watchSignalFromEvent", () => {
     expect(watchSignalFromEvent(userMessage())?.signal).toEqual({ kind: "start" });
   });
 
-  it("treats a completed assistant reply as finished and ignores streaming ones", () => {
-    expect(watchSignalFromEvent(assistantMessage("done"))?.signal).toEqual({
-      kind: "outcome",
-      outcome: { kind: "finished", output: "done" },
-    });
+  it("treats a completed assistant reply as a reply and ignores streaming ones", () => {
+    expect(watchSignalFromEvent(assistantMessage("done"))?.signal).toEqual({ kind: "reply", text: "done" });
     expect(watchSignalFromEvent(assistantMessage("partial", true))).toBeNull();
+  });
+
+  it("treats an idle session with no active turn as idle", () => {
+    expect(watchSignalFromEvent(sessionSet("ready"))?.signal).toEqual({ kind: "idle" });
+  });
+
+  it("maps approval and answer resolutions to resume", () => {
+    expect(watchSignalFromEvent(activity("approval.resolved"))?.signal).toEqual({ kind: "resume" });
+    expect(watchSignalFromEvent(activity("user-input.resolved"))?.signal).toEqual({ kind: "resume" });
   });
 
   it("maps error and stopped sessions to failed", () => {
@@ -142,10 +156,163 @@ describe("createAgentStatusWatch", () => {
     expect(clock.pending.size).toBe(1);
     expect([...clock.pending.values()][0]?.ms).toBe(STATUS_CHECK_INTERVAL_MS);
 
+    // A reply alone does not end the turn; the session going idle does.
     await watch.handleOrchestrationEvent(assistantMessage("all done"));
+    expect(reports).toEqual([]);
+    expect(watch.isWatching("bg-1")).toBe(true);
+
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
     expect(reports).toEqual([{ commanderId: "cmd-1", threadId: "bg-1", outcome: { kind: "finished", output: "all done" } }]);
     expect(watch.isWatching("bg-1")).toBe(false);
     expect(clock.pending.size).toBe(0);
+  });
+
+  it("does not finish a turn on an intermediate reply followed by an approval request", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(assistantMessage("let me check"));
+    await watch.handleOrchestrationEvent(activity("approval.requested"));
+    await watch.handleOrchestrationEvent(activity("approval.resolved"));
+    await watch.handleOrchestrationEvent(assistantMessage("all done"));
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
+    expect(reports.map((report) => report.outcome)).toEqual([
+      { kind: "blocked", reason: "It is waiting for your approval." },
+      { kind: "finished", output: "all done" },
+    ]);
+    expect(watch.isWatching("bg-1")).toBe(false);
+  });
+
+  it("does not report a finish for an idle session that has not replied", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
+    expect(reports).toEqual([]);
+    expect(watch.isWatching("bg-1")).toBe(true);
+  });
+
+  it("resumes polling once a blocking approval is resolved", async () => {
+    const { watch, clock, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(activity("approval.requested"));
+    expect(clock.pending.size).toBe(0);
+    await watch.handleOrchestrationEvent(activity("approval.resolved"));
+    expect(clock.pending.size).toBe(1);
+    expect(watch.isWatching("bg-1")).toBe(true);
+    expect(reports.map((report) => report.outcome.kind)).toEqual(["blocked"]);
+  });
+
+  it("drops a status read that resolves after the agent blocks", async () => {
+    let release: (snapshot: AgentSnapshot) => void = () => undefined;
+    const { watch, clock, reports } = harness(undefined, {
+      readAgent: () =>
+        new Promise<AgentSnapshot>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    clock.fire();
+    await watch.handleOrchestrationEvent(activity("approval.requested"));
+    release({ sessionStatus: "running", lastError: null });
+    await flush();
+    expect(reports.map((report) => report.outcome.kind)).toEqual(["blocked"]);
+    expect(clock.pending.size).toBe(0);
+  });
+
+  it("drops a status read that resolves after the watch restarts", async () => {
+    let release: (snapshot: AgentSnapshot) => void = () => undefined;
+    const { watch, clock, reports } = harness(undefined, {
+      readAgent: () =>
+        new Promise<AgentSnapshot>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    clock.fire();
+    await watch.handleOrchestrationEvent(userMessage());
+    release({ sessionStatus: "error", lastError: "old failure" });
+    await flush();
+    expect(reports).toEqual([]);
+    expect(watch.isWatching("bg-1")).toBe(true);
+  });
+
+  it("retries a failed status read, then reports failure when the retries run out", async () => {
+    const errors: unknown[] = [];
+    let reads = 0;
+    const { watch, clock, reports } = harness(undefined, {
+      readAgent: async () => {
+        reads += 1;
+        throw new Error("read failed");
+      },
+      onError: (cause) => errors.push(cause),
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    for (let i = 0; i < MAX_READ_RETRIES + 1; i += 1) {
+      clock.fire();
+      await flush();
+    }
+    expect(reads).toBe(MAX_READ_RETRIES + 1);
+    expect(errors).toHaveLength(MAX_READ_RETRIES + 1);
+    expect(reports[0]?.outcome).toEqual({
+      kind: "failed",
+      reason: "Could not read the agent's status, so the watch stopped.",
+    });
+    expect(watch.isWatching("bg-1")).toBe(false);
+  });
+
+  it("retries a report that failed to post, then delivers it", async () => {
+    let attempts = 0;
+    const delivered: AgentOutcome[] = [];
+    const { watch, clock } = harness(undefined, {
+      report: async (input) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("chat unavailable");
+        delivered.push(input.outcome);
+      },
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(sessionSet("error", "crashed"));
+    expect(attempts).toBe(1);
+    expect(clock.pending.size).toBe(1);
+    clock.fire();
+    await flush();
+    expect(delivered).toEqual([{ kind: "failed", reason: "crashed" }]);
+    expect(clock.pending.size).toBe(0);
+  });
+
+  it("cancelOwner stops the Commander's watch and drops its pending read", async () => {
+    let release: (snapshot: AgentSnapshot) => void = () => undefined;
+    const { watch, clock, reports } = harness(undefined, {
+      readAgent: () =>
+        new Promise<AgentSnapshot>((resolve) => {
+          release = resolve;
+        }),
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    clock.fire();
+    watch.cancelOwner("cmd-1");
+    expect(watch.isWatching("bg-1")).toBe(false);
+    release({ sessionStatus: "error", lastError: "late" });
+    await flush();
+    expect(reports).toEqual([]);
+    expect(clock.pending.size).toBe(0);
+  });
+
+  it("cancelOwner drops a report that is waiting to be retried", async () => {
+    let attempts = 0;
+    const { watch, clock } = harness(undefined, {
+      report: async () => {
+        attempts += 1;
+        throw new Error("chat unavailable");
+      },
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(sessionSet("error", "crashed"));
+    expect(clock.pending.size).toBe(1);
+    watch.cancelOwner("cmd-1");
+    expect(clock.pending.size).toBe(0);
+    clock.fire();
+    await flush();
+    expect(attempts).toBe(1);
   });
 
   it("ignores threads that no Commander owns", async () => {

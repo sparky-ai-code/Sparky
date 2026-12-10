@@ -183,7 +183,14 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       // A failed status report must not stop the rest of the event's handling.
       await statusWatch.handleOrchestrationEvent(event).catch(() => undefined);
     },
-    hooks: engine.hooks,
+    hooks: {
+      ...engine.hooks,
+      // Un-commanding ends the Commander's status watches and drops their pending reads and posts.
+      stopAutomation: async (commanderId) => {
+        statusWatch.cancelOwner(commanderId);
+        await engine.hooks.stopAutomation(commanderId);
+      },
+    },
   };
 }
 

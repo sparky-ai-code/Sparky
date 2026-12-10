@@ -9,15 +9,35 @@ import type {
 /** Window event fired by the `thread.retry` keybinding and the "Retry last turn" palette action. */
 export const RETRY_LAST_TURN_EVENT = "sparky:retry-last-turn";
 
-export function dispatchRetryLastTurn(): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new Event(RETRY_LAST_TURN_EVENT));
+export interface RetryLastTurnDetail {
+  readonly threadId: string;
 }
 
-export function subscribeRetryLastTurn(listener: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener(RETRY_LAST_TURN_EVENT, listener);
-  return () => window.removeEventListener(RETRY_LAST_TURN_EVENT, listener);
+/**
+ * Asks the chat pane showing `threadId` to retry its last turn. Every mounted
+ * pane receives the event, so the target id keeps a split view from retrying
+ * both threads at once.
+ */
+export function dispatchRetryLastTurn(threadId: string): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<RetryLastTurnDetail>(RETRY_LAST_TURN_EVENT, { detail: { threadId } }),
+  );
+}
+
+/** Calls `listener` only for retry events that target `threadId`. */
+export function subscribeRetryLastTurn(
+  threadId: string | null,
+  listener: () => void,
+): () => void {
+  if (typeof window === "undefined" || threadId === null) return () => {};
+  const handleEvent = (event: Event) => {
+    const detail = (event as CustomEvent<RetryLastTurnDetail | undefined>).detail;
+    if (detail?.threadId !== threadId) return;
+    listener();
+  };
+  window.addEventListener(RETRY_LAST_TURN_EVENT, handleEvent);
+  return () => window.removeEventListener(RETRY_LAST_TURN_EVENT, handleEvent);
 }
 
 export interface RetryableTurn {

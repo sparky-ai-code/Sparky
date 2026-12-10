@@ -4847,6 +4847,10 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const threadId = activeThread.id;
     const failedTurnKey = `${threadId}:${retryableTurn.turnId}`;
+    // Read the composer's effective model the way a normal Send does.
+    const retrySendContext = composerRef.current?.getSendContext();
+    const retryModelSelection: ModelSelection =
+      retrySendContext?.selectedModelSelection ?? activeThread.modelSelection;
     sendInFlightRef.current = true;
     setRetryingThreadId(threadId);
     try {
@@ -4888,6 +4892,26 @@ function ChatViewContent(props: ChatViewProps) {
         );
         return;
       }
+      // Settings the user changed in the composer without sending still apply
+      // to the retry, as they do for a normal Send. The stored thread is the
+      // fallback when no composer override exists.
+      const settingsResult = await persistThreadSettingsForNextTurn({
+        threadId,
+        createdAt: new Date().toISOString(),
+        ...(retrySendContext?.selectedModel ? { modelSelection: retryModelSelection } : {}),
+        runtimeMode,
+        interactionMode,
+      });
+      if (settingsResult._tag === "Failure") {
+        if (!isAtomCommandInterrupted(settingsResult)) {
+          const error = squashAtomCommandFailure(settingsResult);
+          setThreadError(
+            threadId,
+            error instanceof Error ? error.message : "Failed to save thread settings for the retry.",
+          );
+        }
+        return;
+      }
       beginLocalDispatch({ preparingWorktree: false });
       const startResult = await startThreadTurn({
         environmentId,
@@ -4899,10 +4923,10 @@ function ChatViewContent(props: ChatViewProps) {
             text: retryableTurn.text,
             attachments: uploads,
           },
-          modelSelection: activeThread.modelSelection,
+          modelSelection: retryModelSelection,
           titleSeed: activeThread.title,
-          runtimeMode: activeThread.runtimeMode,
-          interactionMode: activeThread.interactionMode,
+          runtimeMode,
+          interactionMode,
           workspaceContext: workspaceContextEnabled ? "project" : "none",
           createdAt: new Date().toISOString(),
         },
@@ -4926,11 +4950,15 @@ function ChatViewContent(props: ChatViewProps) {
     }
   };
   // Keybinding and palette fire a window event; keep the subscription stable and
-  // read the latest handler through a ref.
+  // read the latest handler through a ref. Only the pane showing the targeted
+  // thread reacts to the event.
   const retryLastTurnRef = useRef(onRetryLastTurn);
   retryLastTurnRef.current = onRetryLastTurn;
   const triggerRetryLastTurn = useCallback(() => void retryLastTurnRef.current(), []);
-  useEffect(() => subscribeRetryLastTurn(triggerRetryLastTurn), [triggerRetryLastTurn]);
+  useEffect(
+    () => subscribeRetryLastTurn(activeThreadId, triggerRetryLastTurn),
+    [activeThreadId, triggerRetryLastTurn],
+  );
 
   const onInterrupt = async () => {
     if (!activeThread) return;

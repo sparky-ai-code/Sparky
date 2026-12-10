@@ -88,7 +88,7 @@ function ChatRouteGlobalShortcuts() {
       if (command === "thread.retry") {
         event.preventDefault();
         event.stopPropagation();
-        dispatchRetryLastTurn();
+        if (activeThread) dispatchRetryLastTurn(activeThread.id);
         return;
       }
 

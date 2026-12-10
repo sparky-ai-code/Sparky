@@ -10,20 +10,35 @@ import {
 const TURN_1 = TurnId.make("turn-1");
 const TURN_2 = TurnId.make("turn-2");
 
+// Messages before the turn was requested; the failed turn was requested at REQUESTED_AT.
+const BEFORE = "2026-01-01T00:00:00.000Z";
+const EARLIER = "2025-12-31T00:00:00.000Z";
+const REQUESTED_AT = "2026-01-01T00:00:10.000Z";
+const AFTER_REQUEST = "2026-01-01T00:00:20.000Z";
+
 function userMessage(input: {
-  id: string;
-  turnId: TurnId | null;
+  turnId?: TurnId | null;
   text: string;
+  createdAt?: string;
   attachments?: ReadonlyArray<ChatAttachment>;
   hidden?: boolean;
 }) {
   return {
     role: "user" as const,
-    turnId: input.turnId,
+    turnId: input.turnId ?? null,
     text: input.text,
+    createdAt: input.createdAt ?? BEFORE,
     ...(input.attachments ? { attachments: input.attachments } : {}),
     ...(input.hidden !== undefined ? { hidden: input.hidden } : {}),
   };
+}
+
+function assistantMessage(turnId: TurnId) {
+  return { role: "assistant" as const, turnId, text: "reply", createdAt: AFTER_REQUEST };
+}
+
+function failedTurn(turnId: TurnId) {
+  return { turnId, state: "error" as const, requestedAt: REQUESTED_AT };
 }
 
 function image(id: string, name = `${id}.png`): ChatAttachment {
@@ -37,8 +52,8 @@ describe("findRetryableTurn", () => {
     for (const state of ["running", "completed", "interrupted"] as const) {
       expect(
         findRetryableTurn({
-          latestTurn: { turnId: TURN_1, state },
-          messages: [userMessage({ id: "m1", turnId: TURN_1, text: "hi" })],
+          latestTurn: { turnId: TURN_1, state, requestedAt: REQUESTED_AT },
+          messages: [userMessage({ turnId: TURN_1, text: "hi" })],
         }),
       ).toBeNull();
     }
@@ -48,69 +63,80 @@ describe("findRetryableTurn", () => {
     expect(
       findRetryableTurn({
         latestTurn: null,
-        messages: [userMessage({ id: "m1", turnId: TURN_1, text: "hi" })],
+        messages: [userMessage({ turnId: TURN_1, text: "hi" })],
       }),
     ).toBeNull();
   });
 
-  it("prefers the user message tagged with the failed turn over untagged ones", () => {
+  it("retries the initiating user message even when the failed turn has an assistant reply", () => {
+    // Normal user messages carry no turn id, so the match must work without one.
     const result = findRetryableTurn({
-      latestTurn: { turnId: TURN_2, state: "error" },
+      latestTurn: failedTurn(TURN_1),
       messages: [
-        userMessage({ id: "m1", turnId: TURN_1, text: "first" }),
-        userMessage({ id: "m2", turnId: TURN_2, text: "second", attachments: [image("a")] }),
-        userMessage({ id: "m3", turnId: null, text: "untagged trailing" }),
+        userMessage({ text: "the prompt", createdAt: BEFORE, attachments: [image("a")] }),
+        assistantMessage(TURN_1),
       ],
     });
     expect(result).toEqual({
-      turnId: TURN_2,
-      text: "second",
+      turnId: TURN_1,
+      text: "the prompt",
       attachments: [image("a")],
     });
   });
 
-  it("falls back to the most recent visible user message when none is tagged", () => {
+  it("ignores user messages created after the turn was requested (steering)", () => {
     const result = findRetryableTurn({
-      latestTurn: { turnId: TURN_1, state: "error" },
+      latestTurn: failedTurn(TURN_1),
       messages: [
-        userMessage({ id: "m1", turnId: null, text: "older" }),
-        userMessage({ id: "m2", turnId: null, text: "newest" }),
+        userMessage({ text: "original", createdAt: BEFORE }),
+        userMessage({ text: "steer", createdAt: AFTER_REQUEST }),
       ],
     });
-    expect(result?.text).toBe("newest");
-    expect(result?.attachments).toEqual([]);
+    expect(result?.text).toBe("original");
   });
 
-  it("returns null when the failed turn was a hidden Commander turn", () => {
+  it("prefers a user message tagged with the failed turn", () => {
+    const result = findRetryableTurn({
+      latestTurn: failedTurn(TURN_2),
+      messages: [
+        userMessage({ turnId: TURN_1, text: "first", createdAt: EARLIER }),
+        userMessage({ turnId: TURN_2, text: "second", createdAt: REQUESTED_AT }),
+      ],
+    });
+    expect(result?.text).toBe("second");
+  });
+
+  it("returns null when the initiating message is a hidden Commander message", () => {
     // Retrying the visible prompt from an earlier turn would re-run the wrong request.
     expect(
       findRetryableTurn({
-        latestTurn: { turnId: TURN_2, state: "error" },
+        latestTurn: failedTurn(TURN_2),
         messages: [
-          userMessage({ id: "m1", turnId: TURN_1, text: "visible earlier" }),
-          userMessage({ id: "m2", turnId: TURN_2, text: "hidden inbox", hidden: true }),
-          { role: "assistant" as const, turnId: TURN_2, text: "failed" },
+          userMessage({ text: "visible earlier", createdAt: EARLIER }),
+          userMessage({ text: "hidden inbox", createdAt: BEFORE, hidden: true }),
         ],
       }),
     ).toBeNull();
   });
 
-  it("ignores hidden untagged user messages when falling back", () => {
-    const result = findRetryableTurn({
-      latestTurn: { turnId: TURN_1, state: "error" },
-      messages: [
-        userMessage({ id: "m1", turnId: null, text: "visible" }),
-        userMessage({ id: "m2", turnId: null, text: "hidden inbox", hidden: true }),
-      ],
-    });
-    expect(result?.text).toBe("visible");
-  });
-
-  it("returns null when the failed turn has no user message", () => {
+  it("returns null when a tagged user message for the failed turn is hidden", () => {
     expect(
       findRetryableTurn({
-        latestTurn: { turnId: TURN_1, state: "error" },
-        messages: [{ role: "assistant" as const, turnId: TURN_1, text: "x" }],
+        latestTurn: failedTurn(TURN_2),
+        messages: [
+          userMessage({ turnId: TURN_1, text: "visible earlier", createdAt: EARLIER }),
+          userMessage({ turnId: TURN_2, text: "hidden inbox", hidden: true }),
+          assistantMessage(TURN_2),
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("returns null when no user message precedes the failed turn", () => {
+    expect(
+      findRetryableTurn({
+        latestTurn: failedTurn(TURN_1),
+        messages: [assistantMessage(TURN_1)],
       }),
     ).toBeNull();
   });
@@ -145,7 +171,6 @@ describe("canRetryLastTurn", () => {
     expect(canRetryLastTurn({ ...idle, hasPendingApproval: true })).toBe(false);
     expect(canRetryLastTurn({ ...idle, hasPendingUserInput: true })).toBe(false);
   });
-
 });
 
 describe("rebuildRetryAttachments", () => {

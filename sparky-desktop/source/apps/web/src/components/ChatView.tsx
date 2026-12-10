@@ -2177,6 +2177,12 @@ function ChatViewContent(props: ChatViewProps) {
     () => findRetryableTurn({ latestTurn: activeLatestTurn, messages: retryCandidateMessages }),
     [activeLatestTurn, retryCandidateMessages],
   );
+  const latestTurnKey = activeThread ? `${activeThread.id}:${activeLatestTurn?.turnId ?? ""}` : "";
+  // Once the retry is accepted, the failed turn can still read as the latest
+  // error until the server projects the new turn. Keep Retry hidden until the
+  // latest turn moves on, so a second click cannot submit the prompt again.
+  const [acceptedRetryKey, setAcceptedRetryKey] = useState<string | null>(null);
+  const awaitingRetryAcceptance = acceptedRetryKey !== null && acceptedRetryKey === latestTurnKey;
   const retryIdle = canRetryLastTurn({
     retryableTurn,
     sessionStatus: activeThread?.session?.status ?? null,
@@ -2186,10 +2192,10 @@ function ChatViewContent(props: ChatViewProps) {
   });
   // Stay visible as a spinner while the retry is in flight; the thread turns
   // "working" during that window, so the idle check alone would hide it.
-  const showRetryAction = retryableTurn !== null && (retryIdle || isRetryingLastTurn);
+  const showRetryAction =
+    retryableTurn !== null && !awaitingRetryAcceptance && (retryIdle || isRetryingLastTurn);
   // Lets an in-flight retry confirm the failed turn is still the latest one
   // before it dispatches; read through a ref because the request is async.
-  const latestTurnKey = activeThread ? `${activeThread.id}:${activeLatestTurn?.turnId ?? ""}` : "";
   const latestTurnKeyRef = useRef(latestTurnKey);
   latestTurnKeyRef.current = latestTurnKey;
   const serverAttachmentIds = useMemo(() => {
@@ -4828,7 +4834,7 @@ function ChatViewContent(props: ChatViewProps) {
     // Share the send reservation: a Send made during the image fetch would
     // otherwise start a newer turn that this retry then re-sends over.
     if (!activeThread || retryableTurn === null || isRetryingLastTurn) return;
-    if (sendInFlightRef.current) return;
+    if (sendInFlightRef.current || awaitingRetryAcceptance) return;
     if (!retryIdle) {
       toastManager.add(
         stackedThreadToast({
@@ -4912,6 +4918,7 @@ function ChatViewContent(props: ChatViewProps) {
         }
         return;
       }
+      setAcceptedRetryKey(failedTurnKey);
       setThreadError(threadId, null);
     } finally {
       sendInFlightRef.current = false;

@@ -637,7 +637,8 @@ export function createEmptyThreadDraft(): ComposerThreadDraftState {
   };
 }
 
-function composerImageDedupKey(image: ComposerAttachment): string {
+/** Key that makes two composer attachments the same draft. Shared with the composer's budget check. */
+export function composerImageDedupKey(image: ComposerAttachment): string {
   if (image.type === "folder") {
     return `folder\u0000${image.path}`;
   }
@@ -2643,7 +2644,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const existingIds = new Set(existing.images.map((image) => image.id));
-            const acceptedPreviewUrls = new Set(existing.images.map((image) => image.previewUrl));
+            const acceptedPreviewUrls = new Set(
+              existing.images.flatMap((image) => composerAttachmentPreviewUrl(image) ?? []),
+            );
             const incoming: ComposerImageAttachment[] = [];
             for (const image of draft.images) {
               if (existingIds.has(image.id)) {

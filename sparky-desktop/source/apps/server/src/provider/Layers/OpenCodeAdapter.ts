@@ -681,7 +681,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             return yield* requestError("sendTurn", "OpenCode is still working on the previous message.");
           }
           if (input.attachments && input.attachments.length > 0) {
-            return yield* requestError("sendTurn", "OpenCode does not accept image attachments in Sparky yet.");
+            return yield* requestError("sendTurn", "OpenCode does not accept attachments in Sparky yet.");
           }
           const text = input.input?.trim() ?? "";
           if (!text) return yield* requestError("sendTurn", "Send a prompt.");

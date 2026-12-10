@@ -177,6 +177,7 @@ import {
 import { buildDraftThreadRouteParams } from "../threadRoutes";
 import {
   type ComposerAttachment,
+  type ComposerImageAttachment,
   type DraftThreadEnvMode,
   useComposerDraftStore,
   type DraftId,
@@ -5236,6 +5237,17 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const sendCtx = composerRef.current?.getSendContext();
     if (!sendCtx) return;
+    // A queued turn carries only images for now. Files and folders would be lost.
+    if (sendCtx.images.some((attachment) => attachment.type !== "image")) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: "Files and folders can't be queued yet.",
+          description: "Send the message now, or remove them from the composer.",
+        }),
+      );
+      return;
+    }
     const composerTerminalContexts = workspaceContextEnabled ? sendCtx.terminalContexts : [];
     const composerElementContexts = workspaceContextEnabled ? sendCtx.elementContexts : [];
     const composerPreviewAnnotations = workspaceContextEnabled ? sendCtx.previewAnnotations : [];
@@ -5252,7 +5264,7 @@ function ChatViewContent(props: ChatViewProps) {
       });
     if (!hasSendableContent) return;
 
-    const images = [...sendCtx.images];
+    const images = sendCtx.images.flatMap((image) => (image.type === "image" ? [image] : []));
     const terminalContexts = [...sendableTerminalContexts];
     const elementContexts = [...composerElementContexts];
     const previewAnnotations = [...composerPreviewAnnotations];
@@ -6183,7 +6195,16 @@ function ChatViewContent(props: ChatViewProps) {
       try {
         // Read the attachment previews before reverting: the revert may drop the
         // message and release its preview URLs.
-        const attachments = message.attachments ?? [];
+        const allAttachments = message.attachments ?? [];
+        // Files and folders are not put back into the composer yet. A revert would
+        // drop them for good, so refuse before reverting.
+        if (allAttachments.some((attachment) => attachment.type !== "image")) {
+          setThreadError(activeThread.id, "Messages with files or folders can't be edited yet.");
+          return;
+        }
+        const attachments = allAttachments.flatMap((attachment) =>
+          attachment.type === "image" ? [attachment] : [],
+        );
         const images = await restoreComposerImagesFromAttachments(attachments);
         // Never revert when an attachment could not be restored: the revert would
         // remove the original message and its image with it.

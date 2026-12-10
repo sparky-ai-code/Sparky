@@ -118,6 +118,8 @@ type ExtendedDesktopBridge = DesktopBridge & {
   pickFileOrFolder: (options: PickFileOrFolderOptions) => Promise<string | null>;
   /** Absolute local path for a File dropped into the renderer (Electron webUtils). */
   getPathForFile: (file: File) => string;
+  /** Converts a local path into the form the target environment uses (WSL paths for WSL threads). */
+  resolveEnvironmentPath: (input: { path: string; targetEnvironmentId?: string }) => Promise<string>;
   getGitHubCliStatus: () => Promise<GitHubCliStatus>;
   installGitHubCli: () => Promise<GitHubCliStatus>;
   startGitHubCliAuth: () => Promise<GitHubCliStatus>;
@@ -268,6 +270,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   pickFileOrFolder: (options) =>
     ipcRenderer.invoke(IpcChannels.PICK_FILE_OR_FOLDER_CHANNEL, options),
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  resolveEnvironmentPath: (input) =>
+    ipcRenderer.invoke(IpcChannels.RESOLVE_ENVIRONMENT_PATH_CHANNEL, input),
   saveTextFile: (options) => ipcRenderer.invoke(IpcChannels.SAVE_TEXT_FILE_CHANNEL, options),
   confirm: (message) => ipcRenderer.invoke(IpcChannels.CONFIRM_CHANNEL, message),
   setTheme: (theme) => ipcRenderer.invoke(IpcChannels.SET_THEME_CHANNEL, theme),

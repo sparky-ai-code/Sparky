@@ -283,14 +283,47 @@ export const pickFileOrFolder = DesktopIpc.makeIpcMethod({
     });
     if (Option.isNone(selectedPath)) return null;
     if (!useWsl) return selectedPath.value;
+    return yield* convertToTargetEnvironmentPath(selectedPath.value, wslDistro);
+  }),
+});
 
-    const linuxUncPath = wslUncPathToLinuxPath(selectedPath.value);
-    if (linuxUncPath !== null) return linuxUncPath;
-    const converted = yield* wslEnvironment.windowsToWslPath(
-      extractDistroFromUncPath(selectedPath.value) ?? wslDistro,
-      selectedPath.value,
+/**
+ * Converts a local path into the form a WSL thread uses: a Linux path, not a
+ * Windows path. Paths that are already Linux paths, or that cannot be
+ * converted, come back unchanged.
+ */
+const convertToTargetEnvironmentPath = Effect.fn(
+  "desktop.ipc.window.convertToTargetEnvironmentPath",
+)(function* (localPath: string, wslDistro: string | null) {
+  const linuxUncPath = wslUncPathToLinuxPath(localPath);
+  if (linuxUncPath !== null) return linuxUncPath;
+  const wslEnvironment = yield* DesktopWslEnvironment.DesktopWslEnvironment;
+  const converted = yield* wslEnvironment.windowsToWslPath(
+    extractDistroFromUncPath(localPath) ?? wslDistro,
+    localPath,
+  );
+  return Option.getOrElse(converted, () => localPath);
+});
+
+const ResolveEnvironmentPathOptionsSchema = Schema.Struct({
+  path: Schema.String,
+  targetEnvironmentId: Schema.optionalKey(Schema.String),
+});
+
+/** Converts a dropped folder's local path for the environment a thread targets. */
+export const resolveEnvironmentPath = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.RESOLVE_ENVIRONMENT_PATH_CHANNEL,
+  payload: ResolveEnvironmentPathOptionsSchema,
+  result: Schema.String,
+  handler: Effect.fn("desktop.ipc.window.resolveEnvironmentPath")(function* (input) {
+    const { wslDistroFromTarget, useWsl } = resolvePickerTarget(input);
+    if (!useWsl) return input.path;
+    const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
+    const settings = yield* appSettings.get;
+    return yield* convertToTargetEnvironmentPath(
+      input.path,
+      wslDistroFromTarget ?? settings.wslDistro,
     );
-    return Option.getOrElse(converted, () => selectedPath.value);
   }),
 });
 

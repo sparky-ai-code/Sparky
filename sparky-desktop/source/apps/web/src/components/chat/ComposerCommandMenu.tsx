@@ -80,6 +80,8 @@ export type ComposerDesktopBridge = NonNullable<typeof window.desktopBridge> & {
     targetEnvironmentId?: string;
   }) => Promise<string | null>;
   getPathForFile?: (file: File) => string;
+  /** Converts a local path into the form the target environment uses (WSL paths on WSL threads). */
+  resolveEnvironmentPath?: (input: { path: string; targetEnvironmentId: string }) => Promise<string>;
 };
 
 const PATH_PLAN_MODE_ITEM: Extract<ComposerCommandItem, { type: "slash-command" }> = {

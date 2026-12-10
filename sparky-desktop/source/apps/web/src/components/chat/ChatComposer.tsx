@@ -56,6 +56,7 @@ import {
 import {
   type ComposerAttachment,
   type ComposerImageAttachment,
+  composerImageDedupKey,
   type DraftId,
   type PersistedComposerImageAttachment,
   useComposerDraftStore,
@@ -155,6 +156,34 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 
 // Flash has no skills menu, so a "$" token never opens the composer menu there.
+/**
+ * Converts dropped folder paths into the form the thread's environment uses.
+ * Without a target environment, or without the desktop bridge, paths pass
+ * through unchanged. A path that fails to convert is counted, not attached.
+ */
+async function convertDroppedFolderPaths(
+  localPaths: ReadonlyArray<string>,
+  targetEnvironmentId: string | null,
+  bridge: ComposerDesktopBridge | undefined,
+): Promise<{ paths: string[]; failedCount: number }> {
+  const targetId = targetEnvironmentId;
+  const convert = bridge?.resolveEnvironmentPath?.bind(bridge);
+  if (!targetId || !convert) {
+    return { paths: [...localPaths], failedCount: 0 };
+  }
+  const results = await Promise.all(
+    localPaths.map(async (path) => {
+      try {
+        return await convert({ path, targetEnvironmentId: targetId });
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const paths = results.filter((path): path is string => typeof path === "string" && path !== "");
+  return { paths, failedCount: results.length - paths.length };
+}
+
 function detectComposerTrigger(text: string, cursor: number): ComposerTrigger | null {
   const trigger = detectComposerTriggerBase(text, cursor);
   if (isFlash && trigger?.kind === "skill") return null;
@@ -162,6 +191,8 @@ function detectComposerTrigger(text: string, cursor: number): ComposerTrigger | 
 }
 
 const IMAGE_SIZE_LIMIT_LABEL = `${Math.round(PROVIDER_SEND_TURN_MAX_IMAGE_BYTES / (1024 * 1024))}MB`;
+// Upper bound for an attachment's display name, matching the contract's name limit.
+const ATTACHMENT_NAME_MAX_CHARS = 255;
 
 const runtimeModeConfig: Record<RuntimeMode, { icon: ComponentType<IconProps> }> = {
   "approval-required": { icon: LockIcon },
@@ -1853,7 +1884,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return {
       type: "folder",
       id: randomUUID(),
-      name: basenameOfPath(path) || path,
+      // The name is the last path segment, capped to the attachment name limit.
+      name: (basenameOfPath(path) || path).slice(0, ATTACHMENT_NAME_MAX_CHARS),
       path,
     };
   };
@@ -1878,13 +1910,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     let error = skippedError;
     const accepted: ComposerAttachment[] = [];
     let attachmentCount = composerImagesRef.current.length;
+    // Keys already in the draft or accepted from this action. The store drops a
+    // duplicate, so it must not take a budget slot here.
+    const seenKeys = new Set(composerImagesRef.current.map(composerImageDedupKey));
     for (const draft of drafts) {
+      const dedupKey = composerImageDedupKey(draft);
+      if (seenKeys.has(dedupKey)) {
+        if (draft.type === "image") URL.revokeObjectURL(draft.previewUrl);
+        continue;
+      }
       if (attachmentCount >= PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
         error = `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} files per message.`;
         if (draft.type === "image") URL.revokeObjectURL(draft.previewUrl);
         continue;
       }
       accepted.push(draft);
+      seenKeys.add(dedupKey);
       attachmentCount += 1;
     }
     if (accepted.length === 1 && accepted[0]) addComposerImage(accepted[0]);
@@ -1910,7 +1951,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // Passing the environment lets the desktop convert WSL paths for WSL environments.
     const selectedPath = await bridge.pickFileOrFolder({
       kind: "folder",
-      targetEnvironmentId: environmentId ?? undefined,
+      ...(environmentId ? { targetEnvironmentId: environmentId } : {}),
     });
     const folder = selectedPath ? buildComposerFolderAttachment(selectedPath) : null;
     if (folder) commitComposerAttachments([folder], null);
@@ -1966,11 +2007,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (folderPath) folderPaths.push(folderPath);
     }
     const { drafts, error } = buildComposerFileAttachments(files);
-    const folderDrafts = folderPaths.flatMap((folderPath) => {
-      const folder = buildComposerFolderAttachment(folderPath);
-      return folder ? [folder] : [];
-    });
-    commitComposerAttachments([...drafts, ...folderDrafts], error);
+    const commitDroppedItems = (converted: { paths: string[]; failedCount: number }) => {
+      const folderDrafts = converted.paths.flatMap((folderPath) => {
+        const folder = buildComposerFolderAttachment(folderPath);
+        return folder ? [folder] : [];
+      });
+      const conversionError =
+        converted.failedCount > 0
+          ? `${converted.failedCount} dropped folder${converted.failedCount === 1 ? " was" : "s were"} skipped because its path could not be resolved for this environment.`
+          : null;
+      commitComposerAttachments([...drafts, ...folderDrafts], error ?? conversionError);
+    };
+    if (folderPaths.length === 0) {
+      commitDroppedItems({ paths: [], failedCount: 0 });
+    } else {
+      // A WSL thread needs folder paths in the distro's form, which only the desktop can compute.
+      void convertDroppedFolderPaths(folderPaths, environmentId, bridge).then(commitDroppedItems);
+    }
     focusComposer();
   };
 

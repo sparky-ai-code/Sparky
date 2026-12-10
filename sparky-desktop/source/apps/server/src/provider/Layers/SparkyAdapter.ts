@@ -35,7 +35,11 @@ import {
   normalizeCodexOAuthEffectiveContextWindowTokens,
 } from "../codexContextWindow.ts";
 
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
+import {
+  appendAttachmentReferences,
+  describeReferenceAttachments,
+  resolveAttachmentPath,
+} from "../../attachmentStore.ts";
 import {
   ProviderAdapterProcessError,
   ProviderAdapterRequestError,
@@ -1986,8 +1990,12 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               issue: "Sparky requires a text prompt.",
             });
           }
+          // Only images go to the model as inputs. Files and folders are referenced by path in the prompt.
           const images = yield* Effect.forEach(
-            input.attachments ?? [],
+            (input.attachments ?? []).filter(
+              (attachment): attachment is Extract<ChatAttachment, { type: "image" }> =>
+                attachment.type === "image",
+            ),
             (attachment: ChatAttachment) =>
               Effect.gen(function* () {
                 const path = resolveAttachmentPath({
@@ -2057,10 +2065,17 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               };
             }
           };
+          const promptWithReferences = appendAttachmentReferences(
+            prompt,
+            describeReferenceAttachments({
+              attachmentsDir: options.attachmentsDir,
+              attachments: input.attachments ?? [],
+            }),
+          );
           const turnBody = executeTurn(
             state,
             turnId,
-            prompt,
+            promptWithReferences,
             model,
             images,
             reasoningEffort,

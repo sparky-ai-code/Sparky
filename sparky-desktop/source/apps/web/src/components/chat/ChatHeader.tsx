@@ -5,27 +5,28 @@ import {
   type OrchestrationThreadActivity,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
   type ThreadId,
 } from "@sparky/contracts";
 import { scopeThreadRef } from "@sparky/client-runtime/environment";
-import { memo } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import GitActionsControl from "../GitActionsControl";
+import { Fragment, memo } from "react";
+import { useGitActionsControl } from "../GitActionsControl";
 import { EllipsisIcon } from "../Hugeicons";
 import { type DraftId } from "~/composerDraftStore";
 import { copyThreadMarkdown, saveThreadMarkdown } from "~/threadMarkdownActions";
 import { Button } from "../ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Group } from "../ui/group";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import ProjectScriptsControl, {
+import {
   type NewProjectScriptInput,
   type ProjectScriptActionResult,
+  useProjectScriptsControl,
 } from "../ProjectScriptsControl";
 import { ProjectBadge } from "../ProjectBadge";
-import { OpenInPicker } from "./OpenInPicker";
+import { useOpenInPicker } from "./OpenInPicker";
 import { ThreadHeartbeatChip } from "./ThreadHeartbeatChip";
 import { ThreadUsageChip } from "./ThreadUsageChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -80,59 +81,6 @@ export function shouldShowOpenInPicker(input: {
 
 const selectProjectIcons = (settings: ClientSettings) => settings.projectIcons;
 
-/**
- * Ellipsis menu that opens the thread's Markdown export actions. Built on the shared menu so
- * keyboard users can focus, navigate and activate the items.
- */
-function ThreadExportMenuButton({
-  threadRef,
-  hasPendingUserMessage,
-}: {
-  threadRef: ScopedThreadRef;
-  hasPendingUserMessage: boolean;
-}) {
-  return (
-    <Menu>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label="Thread actions"
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-foreground"
-                />
-              }
-            />
-          }
-        >
-          <EllipsisIcon className="size-4" />
-        </TooltipTrigger>
-        <TooltipPopup>
-          <p>Thread actions</p>
-        </TooltipPopup>
-      </Tooltip>
-      <MenuPopup align="end">
-        <MenuItem
-          disabled={hasPendingUserMessage}
-          onClick={() => void copyThreadMarkdown(threadRef)}
-        >
-          Copy thread as Markdown
-        </MenuItem>
-        <MenuItem
-          disabled={hasPendingUserMessage}
-          onClick={() => void saveThreadMarkdown(threadRef)}
-        >
-          Save as .md…
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
-  );
-}
-
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   threadEnvironmentId,
@@ -179,6 +127,70 @@ export const ChatHeader = memo(function ChatHeader({
     activeThreadEnvironmentId,
     primaryEnvironmentId,
   });
+  // Script, open-in and git controls need a workspace-scoped environment. Their hooks always
+  // run, so fall back to the thread's own environment and gate what is rendered instead.
+  const hasWorkspaceEnvironment = activeThreadEnvironmentId !== undefined;
+  const scriptsControl = useProjectScriptsControl({
+    scripts: hasWorkspaceEnvironment ? activeProjectScripts : undefined,
+    scopeKey: hasWorkspaceEnvironment ? (activeProjectId ?? null) : null,
+    keybindings,
+    preferredScriptId,
+    onRunScript: onRunProjectScript,
+    onAddScript: onAddProjectScript,
+    onUpdateScript: onUpdateProjectScript,
+    onDeleteScript: onDeleteProjectScript,
+  });
+  const openInControl = useOpenInPicker({
+    environmentId: activeThreadEnvironmentId ?? threadEnvironmentId,
+    keybindings,
+    availableEditors,
+    openInCwd,
+    enableShortcut: showOpenInPicker,
+  });
+  const gitControl = useGitActionsControl({
+    enabled: Boolean(activeProjectName) && hasWorkspaceEnvironment,
+    gitCwd,
+    activeThreadRef: scopeThreadRef(
+      activeThreadEnvironmentId ?? threadEnvironmentId,
+      activeThreadId,
+    ),
+    ...(draftId ? { draftId } : {}),
+  });
+
+  const threadRef = scopeThreadRef(threadEnvironmentId, activeThreadId);
+  // One "More actions" menu holds every item; groups are separated by dividers.
+  const menuGroups = [
+    scriptsControl.menuItems,
+    showOpenInPicker ? openInControl.menuItems : null,
+    gitControl.menuItems,
+    activeProjectName ? (
+      <>
+        <MenuItem onClick={() => void navigate({ to: "/settings/customization" })}>
+          Edit project name and icon
+        </MenuItem>
+        <MenuItem
+          disabled={!projectRootPath}
+          onClick={() => {
+            if (projectRootPath) copyProjectPath(projectRootPath, undefined);
+          }}
+        >
+          Copy project path
+        </MenuItem>
+      </>
+    ) : null,
+    <>
+      {onContinueInNewThread ? (
+        <MenuItem onClick={onContinueInNewThread}>Continue in new thread</MenuItem>
+      ) : null}
+      <MenuItem disabled={hasPendingUserMessage} onClick={() => void copyThreadMarkdown(threadRef)}>
+        Copy thread as Markdown
+      </MenuItem>
+      <MenuItem disabled={hasPendingUserMessage} onClick={() => void saveThreadMarkdown(threadRef)}>
+        Save as .md…
+      </MenuItem>
+    </>,
+  ].filter(Boolean);
+
   return (
     <div className="@container/header-actions flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:gap-2">
@@ -216,77 +228,49 @@ export const ChatHeader = memo(function ChatHeader({
       >
         <ThreadHeartbeatChip environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
         <ThreadUsageChip activities={activeThreadActivities} model={activeThreadModel} />
-        {activeProjectScripts && activeThreadEnvironmentId && (
-          <ProjectScriptsControl
-            scripts={activeProjectScripts}
-            keybindings={keybindings}
-            preferredScriptId={preferredScriptId}
-            onRunScript={onRunProjectScript}
-            onAddScript={onAddProjectScript}
-            onUpdateScript={onUpdateProjectScript}
-            onDeleteScript={onDeleteProjectScript}
-          />
-        )}
-        {showOpenInPicker && activeThreadEnvironmentId && (
-          <OpenInPicker
-            environmentId={activeThreadEnvironmentId}
-            keybindings={keybindings}
-            availableEditors={availableEditors}
-            openInCwd={openInCwd}
-          />
-        )}
-        {onContinueInNewThread && (
-          <Menu>
-            <MenuTrigger
-              render={<Button aria-label="Thread actions" size="icon-xs" variant="outline" />}
-            >
-              <EllipsisIcon aria-hidden="true" className="size-4" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={onContinueInNewThread}>Continue in new thread</MenuItem>
-            </MenuPopup>
-          </Menu>
-        )}
-        {activeProjectName && activeThreadEnvironmentId && (
-          <GitActionsControl
-            gitCwd={gitCwd}
-            activeThreadRef={scopeThreadRef(activeThreadEnvironmentId, activeThreadId)}
-            {...(draftId ? { draftId } : {})}
-          />
-        )}
-        {activeProjectName ? (
-          <Menu>
-            <MenuTrigger
+        {scriptsControl.primary}
+        {showOpenInPicker && openInControl.primary ? (
+          <Group aria-label="Open in editor">{openInControl.primary}</Group>
+        ) : null}
+        {gitControl.primary}
+        <Menu
+          onOpenChange={(open) => {
+            if (open) {
+              gitControl.onMenuOpen();
+            }
+          }}
+        >
+          <Tooltip>
+            <TooltipTrigger
               render={
-                <button
-                  type="button"
-                  aria-label="Thread and project actions"
-                  data-testid="chat-header-more"
-                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label="More actions"
+                      data-testid="chat-header-more"
+                      size="icon-xs"
+                      type="button"
+                      variant="outline"
+                    />
+                  }
                 />
               }
             >
-              <EllipsisIcon className="size-4" aria-hidden="true" />
-            </MenuTrigger>
-            <MenuPopup align="end" side="bottom">
-              <MenuItem onClick={() => void navigate({ to: "/settings/customization" })}>
-                Edit project name and icon
-              </MenuItem>
-              <MenuItem
-                disabled={!projectRootPath}
-                onClick={() => {
-                  if (projectRootPath) copyProjectPath(projectRootPath, undefined);
-                }}
-              >
-                Copy project path
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        ) : null}
-        <ThreadExportMenuButton
-          threadRef={scopeThreadRef(threadEnvironmentId, activeThreadId)}
-          hasPendingUserMessage={hasPendingUserMessage}
-        />
+              <EllipsisIcon aria-hidden="true" className="size-4" />
+            </TooltipTrigger>
+            <TooltipPopup>
+              <p>More actions</p>
+            </TooltipPopup>
+          </Tooltip>
+          <MenuPopup align="end" className="min-w-56" side="bottom">
+            {menuGroups.map((group, index) => (
+              <Fragment key={index}>
+                {index > 0 ? <MenuSeparator /> : null}
+                {group}
+              </Fragment>
+            ))}
+          </MenuPopup>
+        </Menu>
       </div>
     </div>
   );

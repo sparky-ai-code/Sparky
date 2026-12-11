@@ -79,7 +79,7 @@ export function ProjectBadge(props: {
       data-testid="project-badge"
       aria-hidden="true"
       className={cn(
-        "inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-[5px] border border-border bg-muted text-foreground",
+        "inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-[5px] border border-foreground bg-foreground text-background shadow-[0_0_8px_0_color-mix(in_srgb,var(--foreground)_45%,transparent)]",
         props.className,
       )}
     >

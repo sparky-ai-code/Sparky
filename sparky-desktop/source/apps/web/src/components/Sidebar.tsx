@@ -845,7 +845,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {isPinned ? (
               <span
-                className="inline-flex size-3 shrink-0 items-center justify-center text-primary/80"
+                className="inline-flex size-3 shrink-0 items-center justify-center text-electric-blue"
                 role="img"
                 aria-label="Pinned thread"
                 title="Pinned thread"
@@ -1012,7 +1012,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   data-testid={`thread-pin-${thread.id}`}
                   onClick={() => toggleThreadPinned(threadKey)}
                 >
-                  <PinIcon className="size-3.5" fill={isPinned ? "currentColor" : "none"} />
+                  <PinIcon
+                    className="size-3.5 text-electric-blue"
+                    fill={isPinned ? "currentColor" : "none"}
+                  />
                   {isPinned ? "Unpin thread" : "Pin thread"}
                 </MenuItem>
                 <MenuItem

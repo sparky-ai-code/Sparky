@@ -316,7 +316,9 @@ function deriveToastBodyDescriptor(toast: {
 }
 
 interface ToastBodyContentProps extends ToastBodyDescriptor {
-  readonly actionProps: { readonly children?: ReactNode } | undefined;
+  readonly actionProps:
+    | { readonly children?: ReactNode; readonly className?: string | undefined }
+    | undefined;
   readonly toastData: ThreadToastData | undefined;
   readonly toastDescription: unknown;
   readonly toastType: unknown;
@@ -403,7 +405,11 @@ function ToastBodyContent({
           ) : null}
           {actionProps ? (
             <Toast.Action
-              className={cn(buttonVariants({ size: "xs", variant: actionVariant }), "shrink-0")}
+              className={cn(
+                buttonVariants({ size: "xs", variant: actionVariant }),
+                "shrink-0",
+                actionProps.className,
+              )}
               data-slot="toast-action"
             >
               {actionProps.children}

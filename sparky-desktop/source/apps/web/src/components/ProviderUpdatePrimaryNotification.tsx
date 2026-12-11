@@ -290,6 +290,7 @@ export function ProviderUpdatePrimaryNotification() {
             ? {
                 children: "Update",
                 onClick: runUpdates,
+                className: "bg-electric-blue text-white hover:bg-electric-blue/90",
               }
             : {
                 children: "Settings",

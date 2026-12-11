@@ -1425,7 +1425,7 @@ describe("local thread run timing", () => {
         hasPendingUserInput: false,
         interactionMode: "default",
         latestTurn: null,
-        session: { ...idleSession, status: "error" },
+        session: { status: "error", activeTurnId: null, updatedAt: SENT_AT } as never,
         localRun: { startedAt: SENT_AT, baselineTurnId: null },
       },
     });

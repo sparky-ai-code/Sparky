@@ -361,10 +361,18 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     // A hand-over that committed during the lookup moved the owner after it was read. Follow it.
     // The owner is checked only after that, because a hand-over deactivates the old Commander
     // before its watches move, so the read owner may already be inactive.
-    let commanderId = followMoves(ownerRead, movesBefore);
-    if (deps.isWatchable && !(await deps.isWatchable(commanderId))) return;
-    // The checks are async, so a hand-over may have committed since. Follow it again.
-    commanderId = followMoves(ownerRead, movesBefore);
+    // A move that commits while the admission check is awaited changes the owner under it. The check
+    // then runs again for the new owner, so a transient inactive read during a hand-over is not final.
+    let commanderId: string;
+    for (;;) {
+      commanderId = followMoves(ownerRead, movesBefore);
+      const movesAtCheck = moves.length;
+      const admitted = deps.isWatchable ? await deps.isWatchable(commanderId) : true;
+      if (moves.length === movesAtCheck) {
+        if (!admitted) return;
+        break;
+      }
+    }
     // Check again: another start may have arrived during the lookups.
     if (watches.has(threadId)) return;
     install(threadId, newWatch(commanderId));

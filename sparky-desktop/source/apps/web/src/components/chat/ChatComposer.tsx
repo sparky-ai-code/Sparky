@@ -100,6 +100,7 @@ import {
   renderProviderTraitsMenuContent,
   renderProviderTraitsPicker,
 } from "./composerProviderState";
+import { getPrimaryTraitLabel } from "./TraitsPicker";
 import { ContextWindowMeter } from "./ContextWindowMeter";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 import { basenameOfPath } from "../../pierre-icons";
@@ -826,6 +827,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     [selectedInstanceId, selectedModel, selectedModelOptionsForDispatch],
   );
   const selectedModelForPicker = selectedModel;
+  // The chip label and the open menu both read the composer's effective
+  // selection (the same one sent on submit), so they always show the same effort.
+  const composerPrimaryTraitLabel = useMemo(
+    () =>
+      getPrimaryTraitLabel({
+        provider: selectedProvider,
+        models: selectedProviderModels,
+        model: selectedModel,
+        prompt,
+        modelOptions: composerModelOptions?.[selectedInstanceId],
+      }),
+    [
+      composerModelOptions,
+      prompt,
+      selectedInstanceId,
+      selectedModel,
+      selectedProvider,
+      selectedProviderModels,
+    ],
+  );
   const modelOptionsByInstance = useMemo<
     ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>
   >(() => {
@@ -2542,6 +2563,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   keybindings={keybindings}
                   modelOptionsByInstance={modelOptionsByInstance}
                   traitsMenuContent={providerTraitsMenuContent}
+                  primaryTraitLabel={composerPrimaryTraitLabel}
                   terminalOpen={terminalOpen}
                   open={isComposerModelPickerOpen}
                   {...(composerProviderState.modelPickerIconClassName

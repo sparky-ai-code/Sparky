@@ -1028,16 +1028,43 @@ export function deriveEffectiveComposerModelState(input: {
     activeSelectionModelMatches || !input.draft?.modelSelectionByProvider
       ? input.draft?.modelSelectionByProvider
       : { ...input.draft.modelSelectionByProvider, [activeSelectionInstanceId]: undefined };
-  const modelOptions =
-    modelSelectionByProviderToOptions(effectiveDraftSelections) ??
-    providerSelectionsFromModelSelection(input.threadModelSelection) ??
-    providerSelectionsFromModelSelection(input.projectModelSelection) ??
-    null;
+  const modelOptions = selectComposerModelOptions({
+    draftSelections: effectiveDraftSelections,
+    threadModelSelection: input.threadModelSelection,
+    projectModelSelection: input.projectModelSelection,
+    isSelectedModel: (model) =>
+      model === selectedModel ||
+      (selectedModelSlug !== null &&
+        normalizeModelSlug(model, input.selectedProvider) === selectedModelSlug),
+  });
 
   return {
     selectedModel,
     modelOptions,
   };
+}
+
+/**
+ * Picks the option selection the composer uses for the selected model, and the
+ * one the send path dispatches. Draft selections are used as saved. Thread and
+ * project selections only apply when they were saved for the selected model:
+ * options saved for a previous model must not carry over after a model switch,
+ * or the composer would show and send the old model's effort.
+ */
+export function selectComposerModelOptions(input: {
+  draftSelections: Partial<Record<string, ModelSelection>> | null | undefined;
+  threadModelSelection: ModelSelection | null | undefined;
+  projectModelSelection: ModelSelection | null | undefined;
+  isSelectedModel: (model: string) => boolean;
+}): ProviderOptionSelectionsByProvider | null {
+  const forSelectedModel = (selection: ModelSelection | null | undefined) =>
+    selection && input.isSelectedModel(selection.model) ? selection : null;
+  return (
+    modelSelectionByProviderToOptions(input.draftSelections) ??
+    providerSelectionsFromModelSelection(forSelectedModel(input.threadModelSelection)) ??
+    providerSelectionsFromModelSelection(forSelectedModel(input.projectModelSelection)) ??
+    null
+  );
 }
 
 function revokeObjectPreviewUrl(previewUrl: string): void {

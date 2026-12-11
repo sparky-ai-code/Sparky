@@ -298,12 +298,13 @@ function MiniTrend({
   );
 }
 
+const CODEX_LIMITS_SECTION_CLASS = "flex min-h-48 flex-col gap-3 border-t pt-4";
+
 function CodexRateLimits({ refreshKey }: { refreshKey: number }) {
   const [limits, setLimits] = useState<CodexRateLimitData | false | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLimits(null);
     void (async () => {
       try {
         const authResponse = await fetchPrimaryEnvironment(
@@ -331,12 +332,30 @@ function CodexRateLimits({ refreshKey }: { refreshKey: number }) {
     };
   }, [refreshKey]);
 
-  if (!limits) return null;
+  // The section keeps the same height while loading and after data arrives, so the page does not
+  // jump. It is hidden only when the account has no plan usage to show (limits === false).
+  if (limits === false) return null;
+  if (limits === null) {
+    return (
+      <section
+        aria-label="ChatGPT subscription rate limits"
+        aria-busy="true"
+        className={CODEX_LIMITS_SECTION_CLASS}
+      >
+        <h2 className="text-sm font-medium text-foreground">ChatGPT plan limits</h2>
+        <div aria-hidden="true" className="flex flex-col gap-3">
+          {[0, 1].map((index) => (
+            <div key={index} className="flex flex-col gap-1.5">
+              <div className="h-3 w-1/3 rounded bg-muted" />
+              <div className="h-1.5 rounded-full bg-muted" />
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
   return (
-    <section
-      aria-label="ChatGPT subscription rate limits"
-      className="flex flex-col gap-3 border-t pt-4"
-    >
+    <section aria-label="ChatGPT subscription rate limits" className={CODEX_LIMITS_SECTION_CLASS}>
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium text-foreground">ChatGPT plan limits</h2>
         {limits.planType ? (
@@ -522,9 +541,6 @@ export function UserAnalyticsSettingsPanel() {
         </div>
       </header>
 
-      <ClaudeUsageLimitsSection snapshot={claudeUsage} now={claudeNow} />
-      <CodexRateLimits refreshKey={refreshToken} />
-
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading usage…</p>
       ) : (
@@ -547,6 +563,45 @@ export function UserAnalyticsSettingsPanel() {
                     : `${formatCount(totals.turns)} turns`}
                 </span>
               </div>
+              {modelRows.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No model usage recorded yet.</p>
+              ) : (
+                modelRows.map((row) => {
+                  const value = metric === "tokens" ? row.tokens : row.costUsd;
+                  const share = metric === "tokens" ? totals.tokens : totals.cost;
+                  const modelPresentation = getModelProviderPresentation({ slug: row.model });
+                  const ModelIcon = modelPresentation?.Icon;
+                  return (
+                    <div key={`${row.provider}:${row.model}`} className="flex flex-col gap-1">
+                      <div className="flex items-baseline justify-between gap-4">
+                        <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+                          {ModelIcon ? <ModelIcon className="size-4 shrink-0" aria-hidden /> : null}
+                          <span className="truncate">
+                            {getDisplayModelName({ slug: row.model, name: row.model })}
+                          </span>
+                          <span className="shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums">
+                            {formatCount(row.turns)} turns
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
+                          {metric === "tokens"
+                            ? formatCount(value)
+                            : row.costEvents > 0
+                              ? formatUsd(value)
+                              : "—"}
+                        </span>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {metric === "cost" && row.costEvents === 0
+                          ? "No published price available"
+                          : `${formatPercent(share > 0 ? value / share : 0)} of ${
+                              metric === "cost" ? "estimated cost" : "tokens"
+                            }`}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
             </div>
 
             <div className="flex min-w-0 flex-col gap-3">
@@ -752,6 +807,9 @@ export function UserAnalyticsSettingsPanel() {
           </section>
         </div>
       )}
+
+      <ClaudeUsageLimitsSection snapshot={claudeUsage} now={claudeNow} />
+      <CodexRateLimits refreshKey={refreshToken} />
     </SettingsPageContainer>
   );
 }

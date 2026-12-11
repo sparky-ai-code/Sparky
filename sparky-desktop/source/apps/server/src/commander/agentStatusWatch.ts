@@ -86,6 +86,8 @@ export function outcomeFromSnapshot(snapshot: AgentSnapshot, checks: number): Ag
 
 export type WatchSignal =
   | { readonly kind: "start" }
+  /** The session began a turn. A turn with no assistant text still ends with an idle session. */
+  | { readonly kind: "turn-started" }
   /** One streamed chunk of an assistant message. Chunks are joined in order by message id. */
   | { readonly kind: "delta"; readonly messageId: string; readonly text: string }
   /**
@@ -135,6 +137,9 @@ export function watchSignalFromEvent(
       }
       if (IDLE_STATES.has(session.status) && session.activeTurnId === null) {
         return { threadId: event.payload.threadId, signal: { kind: "idle" } };
+      }
+      if ((session.status === "running" || session.status === "starting") && session.activeTurnId !== null) {
+        return { threadId: event.payload.threadId, signal: { kind: "turn-started" } };
       }
       return null;
     }
@@ -193,6 +198,8 @@ interface Watch extends Timed {
   /** Streamed text of assistant messages still in progress, keyed by message id. */
   streams: Map<string, string>;
   readFailures: number;
+  /** True once the agent's session reported a turn running. Lets an idle session with no reply finish. */
+  turnStarted: boolean;
 }
 
 /** One outcome waiting to be posted. Kept apart from polling, so a restart cannot drop it. */
@@ -205,16 +212,19 @@ function newWatch(
   commanderId: string,
   reply: string | null = null,
   streams: Map<string, string> = new Map(),
+  turnStarted = false,
 ): Watch {
-  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, streams, readFailures: 0 };
+  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, streams, readFailures: 0, turnStarted };
 }
 
-/** A reply followed by an idle session is the agent's finished turn. Null otherwise. */
+/**
+ * An idle session is the agent's finished turn once it has replied, or once a turn has run
+ * with no assistant text. An idle session before any turn ran (session setup) is not a finish. Null otherwise.
+ */
 function finishedFromSnapshot(snapshot: AgentSnapshot, watch: Watch): AgentOutcome | null {
-  if (watch.reply === null || snapshot.sessionStatus === null || !IDLE_STATES.has(snapshot.sessionStatus)) {
-    return null;
-  }
-  return { kind: "finished", output: watch.reply };
+  if (snapshot.sessionStatus === null || !IDLE_STATES.has(snapshot.sessionStatus)) return null;
+  if (watch.reply === null && !watch.turnStarted) return null;
+  return { kind: "finished", output: watch.reply ?? "" };
 }
 
 export interface AgentStatusWatch {
@@ -348,13 +358,19 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     watch.streams.delete(messageId);
   };
 
+  const onTurnStarted = (threadId: string) => {
+    const watch = watches.get(threadId);
+    if (watch) watch.turnStarted = true;
+  };
+
   const onIdle = async (threadId: string) => {
     const watch = watches.get(threadId);
-    if (!watch || watch.blocked || watch.reply === null) return;
+    // An idle session before any turn ran is session setup, not a finish.
+    if (!watch || watch.blocked || (watch.reply === null && !watch.turnStarted)) return;
     clearTimer(watch);
     watches.delete(threadId);
     await deliver({
-      report: { commanderId: watch.commanderId, threadId, outcome: { kind: "finished", output: watch.reply } },
+      report: { commanderId: watch.commanderId, threadId, outcome: { kind: "finished", output: watch.reply ?? "" } },
       attempts: 0,
       timer: undefined,
     });
@@ -364,7 +380,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     const watch = watches.get(threadId);
     if (!watch?.blocked) return;
     // Keeps the reply, which may belong to the turn that is still running.
-    install(threadId, newWatch(watch.commanderId, watch.reply, watch.streams), watch);
+    install(threadId, newWatch(watch.commanderId, watch.reply, watch.streams, watch.turnStarted), watch);
   };
 
   const onOutcome = async (threadId: string, outcome: AgentOutcome) => {
@@ -401,6 +417,9 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
       switch (signal.kind) {
         case "start":
           await onStart(threadId);
+          return;
+        case "turn-started":
+          onTurnStarted(threadId);
           return;
         case "delta":
           onDelta(threadId, signal.messageId, signal.text);
@@ -460,10 +479,14 @@ export function makeCommanderWakeGate(ports: CommanderWakeGatePorts): CommanderW
 
   const drain = (commanderId: string): void => {
     if (!wanted.has(commanderId) || running.has(commanderId) || inFlight.has(commanderId)) return;
-    wanted.delete(commanderId);
     inFlight.add(commanderId);
     void Promise.resolve()
-      .then(() => ports.start(commanderId))
+      .then(() => {
+        // Checked again here: a cancel or a running turn may have arrived since the start was scheduled.
+        if (!wanted.has(commanderId) || running.has(commanderId)) return undefined;
+        wanted.delete(commanderId);
+        return ports.start(commanderId);
+      })
       .catch((cause: unknown) => ports.onError?.(commanderId, cause))
       .finally(() => {
         inFlight.delete(commanderId);

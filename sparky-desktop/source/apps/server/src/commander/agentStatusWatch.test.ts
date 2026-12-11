@@ -50,6 +50,16 @@ const activity = (kind: string): OrchestrationEvent =>
     payload: { threadId: "bg-1", activity: { id: "a", tone: "approval", kind, summary: "", payload: {}, turnId: null, createdAt: base.occurredAt } },
   }) as unknown as OrchestrationEvent;
 
+const turnRunning = (turnId: string): OrchestrationEvent =>
+  ({
+    ...base,
+    type: "thread.session-set",
+    payload: {
+      threadId: "bg-1",
+      session: { threadId: "bg-1", status: "running", providerName: null, runtimeMode: "full-access", activeTurnId: turnId, lastError: null, updatedAt: base.occurredAt },
+    },
+  }) as unknown as OrchestrationEvent;
+
 function fakeTimers() {
   const pending = new Map<number, { fn: () => void; ms: number }>();
   let next = 1;
@@ -240,6 +250,16 @@ describe("createAgentStatusWatch", () => {
     await watch.handleOrchestrationEvent(sessionSet("ready"));
     expect(reports).toEqual([]);
     expect(watch.isWatching("bg-1")).toBe(true);
+  });
+
+  it("reports a finish when a turn ends with no assistant text", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    // The session that runs the turn reports its active turn, then goes idle with no reply.
+    await watch.handleOrchestrationEvent(turnRunning("t1"));
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
+    expect(reports).toEqual([{ commanderId: "cmd-1", threadId: "bg-1", outcome: { kind: "finished", output: "" } }]);
+    expect(watch.isWatching("bg-1")).toBe(false);
   });
 
   it("resumes polling once a blocking approval is resolved", async () => {
@@ -489,6 +509,15 @@ describe("makeCommanderWakeGate", () => {
 
 
 describe("makeCommanderWakeGate cancel", () => {
+  it("drops a wake cancelled before its start has run", async () => {
+    const started: string[] = [];
+    const gate = makeCommanderWakeGate({ start: async (id) => void started.push(id) });
+    gate.requestWake("cmd");
+    gate.cancelWake("cmd");
+    await settle();
+    expect(started).toEqual([]);
+  });
+
   it("drops a queued wake, so it never starts after the running turn ends", async () => {
     const started: string[] = [];
     const gate = makeCommanderWakeGate({ start: async (id) => void started.push(id) });

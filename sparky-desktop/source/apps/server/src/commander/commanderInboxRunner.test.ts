@@ -7,10 +7,10 @@ import { makeCommanderInboxRunner, type CommanderInboxMessage } from "./commande
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function assistantMessage(threadId: string, messageId: string) {
+function assistantMessage(threadId: string, messageId: string, turnId: string | null = null) {
   return {
     type: "thread.message-sent",
-    payload: { threadId, messageId, role: "assistant", text: "done", streaming: false, turnId: null },
+    payload: { threadId, messageId, role: "assistant", text: "done", streaming: false, turnId },
   } as unknown as OrchestrationEvent;
 }
 
@@ -100,4 +100,60 @@ describe("commander inbox runner", () => {
     runner.handleOrchestrationEvent(assistantMessage("c", "r2"));
     await p2;
   });
+
+  it("ends a turn that finishes with no assistant text when its session goes ready", async () => {
+    const { runner, started } = harness();
+    const p1 = runner.send("c", msg("m1"));
+    await tick();
+    runner.handleOrchestrationEvent(sessionSet("c", "running", "t1"));
+    runner.handleOrchestrationEvent(sessionSet("c", "ready", null));
+    await p1;
+    expect(started).toEqual(["m1"]);
+  });
+
+  it("ignores an idle session that never ran a turn, so it cannot end the wait", async () => {
+    const { runner } = harness();
+    let settled = false;
+    const p1 = runner.send("c", msg("m1")).then(() => {
+      settled = true;
+    });
+    await tick();
+    runner.handleOrchestrationEvent(sessionSet("c", "ready", null));
+    await tick();
+    expect(settled).toBe(false);
+    runner.handleOrchestrationEvent(assistantMessage("c", "r1"));
+    await p1;
+  });
+
+  it("does not let a late completion from an interrupted turn end the next message's wait", async () => {
+    const { runner, started } = harness();
+    const p1 = runner.send("c", msg("m1"));
+    const p2 = runner.send("c", msg("m2"));
+    await tick();
+    runner.handleOrchestrationEvent(sessionSet("c", "running", "t1"));
+    runner.handleOrchestrationEvent(sessionSet("c", "interrupted", null));
+    await expect(p1).rejects.toThrow("interrupted");
+    await tick();
+    expect(started).toEqual(["m1", "m2"]);
+
+    // The interrupted turn's message is finalized after the interrupt, and it still carries t1.
+    runner.handleOrchestrationEvent(assistantMessage("c", "late", "t1"));
+    let settled = false;
+    void p2.then(() => {
+      settled = true;
+    });
+    await tick();
+    expect(settled).toBe(false);
+
+    runner.handleOrchestrationEvent(sessionSet("c", "running", "t2"));
+    runner.handleOrchestrationEvent(assistantMessage("c", "r2", "t2"));
+    await p2;
+  });
 });
+
+function sessionSet(threadId: string, status: string, activeTurnId: string | null) {
+  return {
+    type: "thread.session-set",
+    payload: { threadId, session: { threadId, status, activeTurnId, lastError: null } },
+  } as unknown as OrchestrationEvent;
+}

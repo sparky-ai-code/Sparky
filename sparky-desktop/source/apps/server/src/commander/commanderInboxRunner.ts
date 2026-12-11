@@ -8,22 +8,26 @@
  * progress. Every status change is written to the Commander's activity log so
  * the view can show queued, handling, done, and failed.
  *
- * Finish detection reuses the trigger engine's mapping: an assistant message
- * that completed, or a session that ended in error. A timeout stops a stuck turn
- * from blocking the queue forever.
+ * A turn ends on its authoritative completion: an assistant message that completed,
+ * a session that went ready after a turn this runner saw start (a turn with no
+ * text), or a session that ended in error or was interrupted. Each turn is tracked
+ * by id, so the trailing events of a turn that already ended cannot end the next
+ * message's wait. A timeout stops a stuck turn from blocking the queue forever.
  *
  * @module commander/commanderInboxRunner
  */
 import type { CommanderActivityEntry, OrchestrationEvent } from "@sparky/contracts";
 
 import { createCommanderInbox, type CommanderInbox, type InboxEvent } from "./inbox.ts";
-import { finishedEventFromOrchestration } from "./triggerEngine.ts";
 
 /** How long one inbox turn may run before the message fails and the queue moves on. */
 export const INBOX_TURN_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Session states that end a turn without a reply. */
 const INTERRUPTED_STATES: ReadonlySet<string> = new Set(["interrupted", "stopped"]);
+
+/** How many ended turn ids are remembered, so their late events are ignored. */
+const RETIRED_TURN_LIMIT = 500;
 
 export interface CommanderInboxMessage {
   /** Stable id for the message, used to group its status changes in the activity log. */
@@ -94,6 +98,25 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
     }
   };
 
+  // The turn each Commander thread is running, from its session events. A completion is matched to it.
+  const runningTurn = new Map<string, string>();
+  // Turns that have ended. Their late events are ignored, so they cannot end the next message's wait.
+  const retiredTurns = new Set<string>();
+
+  const retireTurn = (turnId: string) => {
+    retiredTurns.add(turnId);
+    if (retiredTurns.size <= RETIRED_TURN_LIMIT) return;
+    const oldest = retiredTurns.values().next().value;
+    if (oldest !== undefined) retiredTurns.delete(oldest);
+  };
+
+  /** Ends the turn a thread is running, if the runner saw one start. */
+  const endRunningTurn = (threadId: string) => {
+    const turnId = runningTurn.get(threadId);
+    runningTurn.delete(threadId);
+    if (turnId !== undefined) retireTurn(turnId);
+  };
+
   const logStatus = (commanderId: string, message: CommanderInboxMessage, event: InboxEvent<CommanderInboxMessage>) => {
     void ports
       .appendActivity(commanderId, {
@@ -138,15 +161,44 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
     send: (commanderId, message) => inboxFor(commanderId).send(message),
 
     handleOrchestrationEvent: (event) => {
-      // A session that stopped without a reply ends the turn too. Without this the queue
-      // would wait for the timeout. It is recorded as a failure, because the message was not handled.
-      if (event.type === "thread.session-set" && INTERRUPTED_STATES.has(event.payload.session.status)) {
-        settle(String(event.payload.session.threadId), new Error("The Commander's turn was interrupted before it replied."));
+      if (event.type === "thread.session-set") {
+        const session = event.payload.session;
+        const threadId = String(session.threadId);
+        if (session.status === "running" || session.status === "starting") {
+          if (session.activeTurnId !== null) runningTurn.set(threadId, String(session.activeTurnId));
+          return;
+        }
+        // A session that stopped without a reply ends the turn too. Without this the queue
+        // would wait for the timeout. It is recorded as a failure, because the message was not handled.
+        if (INTERRUPTED_STATES.has(session.status)) {
+          endRunningTurn(threadId);
+          settle(threadId, new Error("The Commander's turn was interrupted before it replied."));
+          return;
+        }
+        if (session.status === "error") {
+          endRunningTurn(threadId);
+          settle(threadId, new Error(session.lastError ?? "The thread ended with an error."));
+          return;
+        }
+        // A turn that finished with no assistant text: the session goes ready with no active turn.
+        // Only a turn this runner saw start counts, so an idle session cannot end the next wait.
+        if (session.status === "ready" && session.activeTurnId === null && runningTurn.has(threadId)) {
+          endRunningTurn(threadId);
+          settle(threadId, null);
+        }
         return;
       }
-      const finished = finishedEventFromOrchestration(event);
-      if (!finished) return;
-      settle(finished.event.threadId, finished.event.errored ? new Error(finished.event.output) : null);
+      if (event.type === "thread.message-sent") {
+        const payload = event.payload;
+        if (payload.role !== "assistant" || payload.streaming) return;
+        const threadId = String(payload.threadId);
+        const turnId = payload.turnId ? String(payload.turnId) : null;
+        // A late completion from a turn that already ended, such as one interrupted before it finished.
+        if (turnId !== null && retiredTurns.has(turnId)) return;
+        endRunningTurn(threadId);
+        if (turnId !== null) retireTurn(turnId);
+        settle(threadId, null);
+      }
     },
 
     pendingCount: (commanderId) => inboxes.get(commanderId)?.pendingCount() ?? 0,

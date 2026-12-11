@@ -9,6 +9,7 @@ import {
   type ClientOrchestrationCommand,
   MessageId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS,
   ThreadId,
 } from "@sparky/contracts";
 import { describe, expect, it } from "@effect/vitest";
@@ -105,6 +106,21 @@ describe("normalizeDispatchCommand attachments", () => {
       ).pipe(Effect.flip);
       expect(error.message).toContain("File 'huge.mov' is too large");
       expect(error.message).toContain(String(PROVIDER_SEND_TURN_MAX_FILE_BYTES));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("rejects a turn whose uploads together exceed the per-message budget", () =>
+    Effect.gen(function* () {
+      const bytes = Buffer.alloc(PROVIDER_SEND_TURN_MAX_FILE_BYTES, 7);
+      const error = yield* normalizeDispatchCommand(
+        turnStart([
+          uploadedFile("a.bin", "application/octet-stream", bytes),
+          uploadedFile("b.bin", "application/octet-stream", bytes),
+          uploadedFile("c.bin", "application/octet-stream", bytes),
+        ]),
+      ).pipe(Effect.flip);
+      expect(error.message).toContain("over the");
+      expect(error.message).toContain(String(PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS));
     }).pipe(Effect.provide(testLayer)),
   );
 

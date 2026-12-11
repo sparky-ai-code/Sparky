@@ -10,6 +10,7 @@ import {
   OrchestrationDispatchCommandError,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS,
 } from "@sparky/contracts";
 
 import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
@@ -104,6 +105,17 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
 
     if (canonicalCommand.type !== "thread.turn.start") {
       return canonicalCommand as OrchestrationCommand;
+    }
+
+    const uploadDataUrlChars = canonicalCommand.message.attachments.reduce(
+      (total, attachment) =>
+        attachment.type === "folder" ? total : total + attachment.dataUrl.length,
+      0,
+    );
+    if (uploadDataUrlChars > PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS) {
+      return yield* new OrchestrationDispatchCommandError({
+        message: `Turn uploads total ${uploadDataUrlChars} characters, over the ${PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS}-character limit per message. Attach fewer or smaller files.`,
+      });
     }
 
     const normalizedAttachments = yield* Effect.forEach(

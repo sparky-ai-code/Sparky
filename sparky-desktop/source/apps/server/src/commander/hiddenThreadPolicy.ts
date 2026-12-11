@@ -1,11 +1,13 @@
 /**
- * Decides whether a `sparky_thread_create` call may start a hidden thread.
+ * Decides whether a `sparky_thread_create` call starts a hidden thread.
  *
  * Hidden threads have no sidebar entry and no notifications. A Commander starts
- * its agents visible by default. It may start a hidden one only when the user
- * asked for hidden threads in the request that the Commander is working on.
- * That request is the Commander's latest chat message from the user. Inbox turns
- * are hidden messages, so they never count as the user's request.
+ * its agents hidden by default, so omitting `hidden` or passing `hidden: true`
+ * both create a hidden thread. A visible thread (`hidden: false`) is allowed only
+ * when the user asked for one in the request that the Commander is working on.
+ * That request is the Commander's latest chat message from the user, and it must
+ * contain the word "visible". Inbox turns are hidden messages, so they never count
+ * as the user's request.
  *
  * Pure on purpose: the MCP handler gathers the inputs and applies the decision.
  *
@@ -13,12 +15,12 @@
  */
 
 export type HiddenThreadCreateDecision =
-  | { readonly kind: "allow" }
+  | { readonly kind: "allow"; readonly hidden: boolean | undefined }
   | { readonly kind: "reject"; readonly message: string };
 
-export const COMMANDER_HIDDEN_THREAD_REJECTION =
-  "A Commander can start a hidden thread only when the user explicitly asks for hidden threads in the request. " +
-  "Omit hidden to start the agent visible, or ask the user to request a hidden thread.";
+export const COMMANDER_VISIBLE_THREAD_REJECTION =
+  "A Commander starts threads hidden by default. Omit hidden, or set hidden to true. " +
+  "Start a visible thread (hidden: false) only when the user explicitly asks for a visible thread in their latest message.";
 
 export interface MessageLike {
   readonly role: string;
@@ -38,9 +40,9 @@ export function latestUserRequestText(messages: ReadonlyArray<MessageLike>): str
   return latest?.text ?? null;
 }
 
-/** True when the user's request explicitly asks for hidden threads. */
-export function requestsHiddenThreads(request: string | null): boolean {
-  return request !== null && /\bhidden\b/i.test(request);
+/** True when the user's request explicitly asks for a visible thread. */
+export function requestsVisibleThreads(request: string | null): boolean {
+  return request !== null && /\bvisible\b/i.test(request);
 }
 
 export function decideHiddenThreadCreate(input: {
@@ -48,8 +50,11 @@ export function decideHiddenThreadCreate(input: {
   readonly creatorIsCommander: boolean;
   readonly latestUserRequest: string | null;
 }): HiddenThreadCreateDecision {
-  // Visible creation, and every non-Commander caller, keeps the existing behavior.
-  if (input.hidden !== true || !input.creatorIsCommander) return { kind: "allow" };
-  if (requestsHiddenThreads(input.latestUserRequest)) return { kind: "allow" };
-  return { kind: "reject", message: COMMANDER_HIDDEN_THREAD_REJECTION };
+  // Every non-Commander caller keeps the existing behavior.
+  if (!input.creatorIsCommander) return { kind: "allow", hidden: input.hidden };
+  // A Commander's default, and an explicit hidden thread, are both hidden. No request is needed.
+  if (input.hidden !== false) return { kind: "allow", hidden: true };
+  // A visible thread needs the user to ask for one.
+  if (requestsVisibleThreads(input.latestUserRequest)) return { kind: "allow", hidden: false };
+  return { kind: "reject", message: COMMANDER_VISIBLE_THREAD_REJECTION };
 }

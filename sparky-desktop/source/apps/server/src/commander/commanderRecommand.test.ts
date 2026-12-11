@@ -107,6 +107,29 @@ describe("makeCommanderRecommandHandler", () => {
     }
   });
 
+  it("sends the user messages the old thread accepted during the summary to the new one", async () => {
+    const before = [{ id: "m1", role: "user", text: "first" }];
+    const after = [
+      ...before,
+      { id: "m2", role: "user", text: "sent during the summary" },
+      { id: "m3", role: "assistant", text: "a reply" },
+    ];
+    let reads = 0;
+    const texts: string[] = [];
+    const { ports } = fakePorts({
+      readThread: async () => ({ ...thread, messages: reads++ === 0 ? before : after }),
+      ask: async (commanderId, text) => {
+        texts.push(`${commanderId}:${text}`);
+        return commanderId === "old" ? "the summary" : "ack";
+      },
+    });
+    await makeCommanderRecommandHandler(ports)("old");
+    const catchUp = texts.filter((text) => text.startsWith("new:") && text.includes("re-command-catch-up"));
+    expect(catchUp).toHaveLength(1);
+    expect(catchUp[0]).toContain("sent during the summary");
+    expect(catchUp[0]).not.toContain("a reply");
+  });
+
   it("refuses a thread that is not an active Commander, before asking anything", async () => {
     const { ports, calls } = fakePorts({ isActive: async () => false });
     const { events, stop } = collectEvents();

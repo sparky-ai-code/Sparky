@@ -75,6 +75,8 @@ export function makeCommanderReplyCapture(): CommanderReplyCapture {
   const seen = new Map<string, Set<string>>();
   // Streamed text per assistant message id, until that message finishes.
   const streamed = new Map<string, string>();
+  // Commanders whose session is running now. A request can join a turn that is already running.
+  const runningNow = new Set<string>();
 
   const settle = (commanderId: string, armed: Armed, outcome: { output: string } | { error: string }) => {
     running.delete(commanderId);
@@ -100,7 +102,8 @@ export function makeCommanderReplyCapture(): CommanderReplyCapture {
       running.set(commanderId, {
         requestId: messageId,
         excluded: new Set(seen.get(commanderId) ?? []),
-        sawRunning: false,
+        // A turn already running when the request arms will not report running again.
+        sawRunning: runningNow.has(commanderId),
         latest: null,
       });
     },
@@ -131,6 +134,9 @@ export function makeCommanderReplyCapture(): CommanderReplyCapture {
     },
 
     turnSignal: (commanderId, signal) => {
+      // Tracked for every Commander, armed or not, so a later request knows a turn is running.
+      if (signal.kind === "running") runningNow.add(commanderId);
+      else runningNow.delete(commanderId);
       const armed = running.get(commanderId);
       if (armed === undefined) return;
       switch (signal.kind) {

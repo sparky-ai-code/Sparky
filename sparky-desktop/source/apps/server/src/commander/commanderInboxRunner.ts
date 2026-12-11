@@ -69,6 +69,9 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
   const inboxes = new Map<string, CommanderInbox<CommanderInboxMessage, void>>();
   // One waiting turn per Commander thread. The inbox guarantees at most one message per Commander runs at a time.
   const waiting = new Map<string, PendingTurn>();
+  // Commanders whose session is running now. A message can join a turn that is already running,
+  // and that turn then never reports running again, so the wait must start out knowing it.
+  const runningNow = new Set<string>();
   const setTimer = ports.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = ports.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
 
@@ -78,7 +81,7 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
         waiting.delete(commanderId);
         reject(new Error("The Commander's turn did not finish in time."));
       }, INBOX_TURN_TIMEOUT_MS);
-      waiting.set(commanderId, { resolve, reject, timer, sawRunning: false });
+      waiting.set(commanderId, { resolve, reject, timer, sawRunning: runningNow.has(commanderId) });
     });
 
   const logStatus = (commanderId: string, message: CommanderInboxMessage, event: InboxEvent<CommanderInboxMessage>) => {
@@ -127,9 +130,11 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
     handleOrchestrationEvent: (event) => {
       const matched = turnSignalFromOrchestration(event);
       if (!matched) return;
+      const { signal } = matched;
+      if (signal.kind === "running") runningNow.add(matched.threadId);
+      else runningNow.delete(matched.threadId);
       const pending = waiting.get(matched.threadId);
       if (!pending) return;
-      const { signal } = matched;
       if (signal.kind === "running") {
         pending.sawRunning = true;
         return;

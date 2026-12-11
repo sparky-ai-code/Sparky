@@ -115,6 +115,9 @@ export function makeTriggerEngine(deps: TriggerEngineDeps): TriggerEngine {
       );
     },
     judgeOutput: deps.judgeOutput,
+    // A re-command can move the trigger while it is judged. Its outcome goes to the new owner.
+    currentCommanderId: async (trigger) =>
+      (await deps.store.listAll()).find((t) => t.id === trigger.id)?.commanderId ?? trigger.commanderId,
     sendFollowUp: async ({ threadId, goal, attempt }) => {
       await deps.background.sendFollowUp({
         threadId,

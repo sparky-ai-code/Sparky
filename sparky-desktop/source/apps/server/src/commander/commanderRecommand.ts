@@ -28,6 +28,8 @@ import * as Schema from "effect/Schema";
 export const RECOMMAND_RECENT_MESSAGE_COUNT = 5;
 /** Longest text kept for one message in the handover. */
 export const RECOMMAND_MESSAGE_CHAR_LIMIT = 4000;
+/** Reads of the old thread for messages sent while the replacement is prepared, before the hand-over commits. */
+export const RECOMMAND_CATCH_UP_ROUNDS = 3;
 
 /** The part of a thread that re-command reads. */
 export interface RecommandThreadSnapshot {
@@ -38,6 +40,8 @@ export interface RecommandThreadSnapshot {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly messages: ReadonlyArray<{
+    /** Message id from the read model. Needed to tell messages accepted later apart. */
+    readonly id?: string | undefined;
     readonly role: string;
     readonly text: string;
     readonly hidden?: boolean | undefined;
@@ -155,6 +159,42 @@ export function buildHandoverText(input: {
   ].join("\n");
 }
 
+/**
+ * Visible user messages in `after` that `before` did not have. The read model prunes old
+ * messages, so positions shift and the ids are what identify a message.
+ */
+export function userMessagesAcceptedSince(
+  before: RecommandThreadSnapshot["messages"],
+  after: RecommandThreadSnapshot["messages"],
+): ReadonlyArray<{ readonly role: string; readonly text: string }> {
+  const known = new Set<string>();
+  for (const message of before) {
+    if (message.id !== undefined) known.add(message.id);
+  }
+  return after
+    .filter(
+      (message) =>
+        message.id !== undefined &&
+        !known.has(message.id) &&
+        message.role === "user" &&
+        message.hidden !== true &&
+        message.text.trim().length > 0,
+    )
+    .map((message) => ({ role: message.role, text: clip(message.text) }));
+}
+
+/** The hidden turn that gives the new thread the messages sent to the old one during the summary. */
+export function buildCatchUpText(messages: ReadonlyArray<{ readonly role: string; readonly text: string }>): string {
+  return [
+    "<re-command-catch-up>",
+    "While the earlier thread was being regenerated, the user sent these messages to it. They were not in the handover, so take them into account.",
+    ...messages.map((message) => `[${message.role}]\n${message.text}`),
+    "</re-command-catch-up>",
+    "",
+    "Reply in one sentence to confirm you have them.",
+  ].join("\n");
+}
+
 function asCommanderError(cause: unknown): CommanderError {
   if (Schema.is(CommanderError)(cause)) return cause;
   return new CommanderError({
@@ -220,6 +260,20 @@ export function makeCommanderRecommandHandler(
         worktreePath: thread.worktreePath,
       });
       await ports.ask(newThreadId, buildHandoverText({ summary, messages: thread.messages }));
+
+      // The old thread keeps accepting user messages until the hand-over commits, and the handover
+      // text only has the messages from before the summary. Forward the rest now, before the commit,
+      // so a failure here leaves the old Commander the active one. Each round reads again, which
+      // picks up messages sent while the previous forward was running.
+      let seen = thread.messages;
+      for (let round = 0; round < RECOMMAND_CATCH_UP_ROUNDS; round += 1) {
+        const latest = await ports.readThread(threadId);
+        if (!latest) break;
+        const missed = userMessagesAcceptedSince(seen, latest.messages);
+        seen = latest.messages;
+        if (missed.length === 0) break;
+        await ports.ask(newThreadId, buildCatchUpText(missed));
+      }
 
       await ports.handOver(threadId, newThreadId);
       try {

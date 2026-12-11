@@ -54,7 +54,11 @@ export function parseThreadSegmentFromAttachmentId(attachmentId: string): string
   return match[1]?.toLowerCase() ?? null;
 }
 
-export function attachmentRelativePath(attachment: ChatAttachment): string {
+/**
+ * Path of an attachment's bytes inside the attachments directory, or null when
+ * nothing is stored for it. Folders are only references to a directory on disk.
+ */
+export function attachmentRelativePath(attachment: ChatAttachment): string | null {
   switch (attachment.type) {
     case "image": {
       const extension = inferImageExtension({
@@ -63,6 +67,12 @@ export function attachmentRelativePath(attachment: ChatAttachment): string {
       });
       return `${attachment.id}${extension}`;
     }
+    case "file":
+      // The name and MIME type stay on the message record, so the stored bytes use
+      // the generic extension that resolveAttachmentPathById already searches.
+      return `${attachment.id}.bin`;
+    case "folder":
+      return null;
   }
 }
 
@@ -70,10 +80,42 @@ export function resolveAttachmentPath(input: {
   readonly attachmentsDir: string;
   readonly attachment: ChatAttachment;
 }): string | null {
+  const relativePath = attachmentRelativePath(input.attachment);
+  if (relativePath === null) return null;
   return resolveAttachmentRelativePath({
     attachmentsDir: input.attachmentsDir,
-    relativePath: attachmentRelativePath(input.attachment),
+    relativePath,
   });
+}
+
+/** Adds reference lines (see describeReferenceAttachments) to the end of a prompt. */
+export function appendAttachmentReferences(text: string, lines: ReadonlyArray<string>): string {
+  if (lines.length === 0) return text;
+  const listing = `Attached files and folders:\n${lines.join("\n")}`;
+  return text.trim().length > 0 ? `${text}\n\n${listing}` : listing;
+}
+
+/**
+ * Lines that point an agent at the non-image attachments of a message: stored
+ * files by their on-disk path, folders by the path the user attached.
+ */
+export function describeReferenceAttachments(input: {
+  readonly attachmentsDir: string;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
+}): Array<string> {
+  const lines: Array<string> = [];
+  for (const attachment of input.attachments) {
+    if (attachment.type === "image") continue;
+    if (attachment.type === "folder") {
+      lines.push(`- Folder "${attachment.name}": ${attachment.path}`);
+      continue;
+    }
+    const path = resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment });
+    lines.push(
+      `- File "${attachment.name}" (${attachment.mimeType}, ${attachment.sizeBytes} bytes): ${path ?? "unavailable"}`,
+    );
+  }
+  return lines;
 }
 
 export function resolveAttachmentPathById(input: {

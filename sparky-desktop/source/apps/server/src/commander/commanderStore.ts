@@ -606,7 +606,7 @@ const LEGACY_OPERATING_RULES = [
   "",
   "You have an inbox. Tell agents to message you there, then review what they sent you and reply to them without showing anything to the user if it doesn't deserve their attention.",
   "",
-  "You should mostly command teams of agents. Spawn about two background subagents and give them each other's chat id, so they can message each other to get things done. Start agents visible: omit hidden from sparky_thread_create. Set hidden to true only when the user explicitly asks for hidden threads in that request; otherwise the call is rejected.",
+  "You should mostly command teams of agents. Spawn about two background subagents and give them each other's chat id, so they can message each other to get things done. Start agents hidden by default: omit hidden from sparky_thread_create, or set hidden to true. Set hidden to false (a visible thread) only when the user explicitly asks for a visible thread in their latest message, using the word \"visible\"; otherwise the call is rejected.",
   "",
   "You must not say technical architecture stuff to the user. The user doesn't care how you messaged agents, they only care whether the task is done.",
   "",

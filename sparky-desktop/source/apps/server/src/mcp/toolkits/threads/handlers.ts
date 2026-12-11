@@ -426,36 +426,40 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       };
     });
 
-  // A Commander may start a hidden thread only when the user asked for hidden threads in
-  // its latest request. Every other caller is unaffected. Checked before any side effect.
-  const requireHiddenCreateAllowed = (scope: Invocation, hidden: boolean | undefined) =>
+  // A Commander starts hidden threads by default, and a visible one only when the user asked
+  // for it in its latest request. Every other caller is unaffected. Checked before any side
+  // effect, and returns the hidden value the thread is created with.
+  const resolveCreateHidden = (scope: Invocation, hidden: boolean | undefined) =>
     Effect.gen(function* () {
-      if (hidden !== true) return;
       const creatorIsCommander = yield* Effect.promise(() => isCommanderThread(String(scope.threadId)));
-      if (!creatorIsCommander) return;
-      const page = yield* projection.getThreadMessagePage(scope.threadId, { limit: 100 });
-      const latestUserRequest = Option.match(page, {
-        onNone: () => null,
-        onSome: (value) => latestUserRequestText(value.messages),
-      });
+      if (!creatorIsCommander) return hidden;
+      // The chat history is only needed to check a visible request.
+      const latestUserRequest =
+        hidden === false
+          ? Option.match(yield* projection.getThreadMessagePage(scope.threadId, { limit: 100 }), {
+              onNone: () => null,
+              onSome: (value) => latestUserRequestText(value.messages),
+            })
+          : null;
       const decision = decideHiddenThreadCreate({ hidden, creatorIsCommander, latestUserRequest });
       if (decision.kind === "reject") {
         return yield* Effect.fail(invalid(decision.message));
       }
+      return decision.hidden;
     });
 
   const create = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
       const input = yield* Schema.decodeUnknownEffect(CreateThreadTool.parametersSchema)(payload);
       const source = yield* requireMutableSource(scope);
-      yield* requireHiddenCreateAllowed(scope, input.hidden);
+      const hidden = yield* resolveCreateHidden(scope, input.hidden);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         if (!input.projectId) {
           return yield* Effect.fail(
             invalid("Specify a projectId from sparky_threads_list when creating a thread in another environment."),
           );
         }
-        return yield* relay("create", input, scope, source);
+        return yield* relay("create", { ...input, hidden }, scope, source);
       }
       // Omitted projectId uses the calling thread's project, including project-free chats.
       const projectId = input.projectId ?? source.projectId;
@@ -619,7 +623,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
           branch,
           worktreePath,
           createdAt,
-          ...threadCreateHiddenField(input.hidden),
+          ...threadCreateHiddenField(hidden),
         },
         scope.authSessionId ? { authSessionId: scope.authSessionId } : undefined,
       );
@@ -637,7 +641,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
 
       // Hidden threads report their creator so a Commander's agents become its background
       // threads. Notify before the first turn starts, so that turn's finish can be tagged.
-      if (input.hidden) {
+      if (hidden) {
         yield* Effect.promise(() =>
           notifyHiddenThreadCreated({
             threadId: String(threadId),

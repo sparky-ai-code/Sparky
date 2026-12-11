@@ -131,8 +131,14 @@ describe("makeCommanderAutomation", () => {
     expect(triggerRows).toHaveLength(1);
     expect(triggerRows[0]?.commanderId).toBe("cmd");
     expect(triggerRows[0]?.entry).toMatchObject({ matched: true, silentRetries: 1 });
-    // Finish the Commander turn so the inbox message completes and its timer clears.
-    await automation.handleOrchestrationEvent(finished("cmd", "reply-1"));
+    // Finish the Commander turn (running, then idle with no active turn) so the inbox message completes and its timer clears.
+    const session = (status: string, activeTurnId: string | null) =>
+      ({
+        type: "thread.session-set",
+        payload: { threadId: "cmd", session: { threadId: "cmd", status, activeTurnId, lastError: null } },
+      }) as unknown as OrchestrationEvent;
+    await automation.handleOrchestrationEvent(session("running", "turn-cmd"));
+    await automation.handleOrchestrationEvent(session("ready", null));
     // Failures display mode: a match is not posted to chat.
     expect(commands.some((c) => c.type === "thread.activity.append")).toBe(false);
   });

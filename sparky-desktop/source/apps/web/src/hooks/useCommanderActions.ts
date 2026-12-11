@@ -25,6 +25,7 @@ export function useCommanderActions() {
   const promoteCommand = useAtomCommand(serverEnvironment.commanderPromote);
   const setIconCommand = useAtomCommand(serverEnvironment.commanderSetIcon);
   const uncommandCommand = useAtomCommand(serverEnvironment.commanderUncommand);
+  const recommandCommand = useAtomCommand(serverEnvironment.commanderRecommand);
   const deleteCommand = useAtomCommand(serverEnvironment.commanderDelete);
 
   const commanders: readonly CommanderRecord[] = useMemo(
@@ -59,6 +60,10 @@ export function useCommanderActions() {
       environmentId === null
         ? Promise.reject(new Error("No environment is connected."))
         : setIconCommand({ environmentId, input: { threadId, icon } }),
+    recommand: (threadId: string) =>
+      environmentId === null
+        ? Promise.reject(new Error("No environment is connected."))
+        : recommandCommand({ environmentId, input: { threadId } }),
     uncommand: (threadId: string) =>
       environmentId === null
         ? Promise.reject(new Error("No environment is connected."))

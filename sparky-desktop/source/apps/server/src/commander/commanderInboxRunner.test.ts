@@ -14,6 +14,16 @@ function assistantMessage(threadId: string, messageId: string, turnId: string | 
   } as unknown as OrchestrationEvent;
 }
 
+// The session reports the turn: running with an active turn id, then idle with none.
+function sessionEvent(threadId: string, status: string, activeTurnId: string | null) {
+  return {
+    type: "thread.session-set",
+    payload: { threadId, session: { threadId, status, activeTurnId, lastError: null } },
+  } as unknown as OrchestrationEvent;
+}
+const turnRunning = (threadId: string) => sessionEvent(threadId, "running", "turn-1");
+const turnEnded = (threadId: string) => sessionEvent(threadId, "ready", null);
+
 const msg = (id: string): CommanderInboxMessage => ({
   messageId: id,
   source: "background-thread",
@@ -52,16 +62,54 @@ describe("commander inbox runner", () => {
     await tick();
     expect(started).toEqual(["m1"]);
 
-    runner.handleOrchestrationEvent(assistantMessage("c", "r1"));
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    runner.handleOrchestrationEvent(turnEnded("c"));
     await p1;
     await tick();
     expect(started).toEqual(["m1", "m2"]);
 
-    runner.handleOrchestrationEvent(assistantMessage("c", "r2"));
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    runner.handleOrchestrationEvent(turnEnded("c"));
     await p2;
 
     const statuses = logs.filter((l) => l.messageId === "m1").map((l) => l.status);
     expect(statuses).toEqual(["queued", "handling", "done"]);
+  });
+
+  it("does not finish a turn on a completed assistant message before the session ends", async () => {
+    const { runner, started } = harness();
+    const p1 = runner.send("c", msg("m1"));
+    await tick();
+    expect(started).toEqual(["m1"]);
+
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    // A preamble completes before a tool call. The turn is still running.
+    runner.handleOrchestrationEvent(assistantMessage("c", "preamble"));
+    let done = false;
+    p1.then(() => (done = true));
+    await tick();
+    expect(done).toBe(false);
+
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    await p1;
+  });
+
+  it("ignores an end that arrives before this turn has run", async () => {
+    const { runner, started } = harness();
+    const p1 = runner.send("c", msg("m1"));
+    await tick();
+    expect(started).toEqual(["m1"]);
+
+    // A session end with no running report belongs to an earlier turn.
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    let done = false;
+    p1.then(() => (done = true));
+    await tick();
+    expect(done).toBe(false);
+
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    await p1;
   });
 
   it("marks a failed start as failed and keeps the queue moving", async () => {
@@ -71,7 +119,8 @@ describe("commander inbox runner", () => {
     await expect(p1).rejects.toThrow();
     await tick();
     expect(started).toEqual(["m2"]);
-    runner.handleOrchestrationEvent(assistantMessage("c", "r2"));
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    runner.handleOrchestrationEvent(turnEnded("c"));
     await p2;
     expect(logs.find((l) => l.messageId === "m1" && l.status === "failed")).toBeDefined();
   });
@@ -97,7 +146,8 @@ describe("commander inbox runner", () => {
     await tick();
     expect(started).toEqual(["m1", "m2"]);
 
-    runner.handleOrchestrationEvent(assistantMessage("c", "r2"));
+    runner.handleOrchestrationEvent(sessionSet("c", "running", "t2"));
+    runner.handleOrchestrationEvent(sessionSet("c", "ready", null));
     await p2;
   });
 
@@ -121,7 +171,8 @@ describe("commander inbox runner", () => {
     runner.handleOrchestrationEvent(sessionSet("c", "ready", null));
     await tick();
     expect(settled).toBe(false);
-    runner.handleOrchestrationEvent(assistantMessage("c", "r1"));
+    runner.handleOrchestrationEvent(sessionSet("c", "running", "t1"));
+    runner.handleOrchestrationEvent(sessionSet("c", "ready", null));
     await p1;
   });
 
@@ -146,7 +197,7 @@ describe("commander inbox runner", () => {
     expect(settled).toBe(false);
 
     runner.handleOrchestrationEvent(sessionSet("c", "running", "t2"));
-    runner.handleOrchestrationEvent(assistantMessage("c", "r2", "t2"));
+    runner.handleOrchestrationEvent(sessionSet("c", "ready", null));
     await p2;
   });
 });

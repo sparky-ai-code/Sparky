@@ -17,7 +17,12 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
-import type { ModelSelection, ThreadId } from "@sparky/contracts";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  type ModelSelection,
+  type OrchestrationCommand,
+  type ThreadId,
+} from "@sparky/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,6 +40,8 @@ import { CommanderStoreService, layer as commanderStoreLayer } from "./commander
 import { makeCommanderAutomation, startCommanderAutomation } from "./commanderAutomation.ts";
 import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
+import { makeCommanderRecommandHandler, registerCommanderRecommand } from "./commanderRecommand.ts";
+import { makeFinishedTagReporter } from "./finishedTag.ts";
 import { addHiddenThreadCreatedListener } from "./hiddenThreadCreated.ts";
 import { makeOutputJudge } from "./outputJudge.ts";
 import type { CommanderJudge } from "./commanderAutomation.ts";
@@ -141,12 +148,14 @@ export const commanderAutomationProgram = Effect.gen(function* () {
     return makeOutputJudge(runPrompt)(input);
   };
 
+  const dispatch = (command: OrchestrationCommand) => Effect.runPromise(engine.dispatch(command));
+
   const automation = makeCommanderAutomation({
     triggers,
     activityLog: {
       appendActivity: (commanderId, entry) => commanderStore.appendActivity(commanderId, entry),
     },
-    dispatch: (command) => Effect.runPromise(engine.dispatch(command)),
+    dispatch,
     judgeFor,
     commanderThread: async (commanderId) => {
       const { projectId, runtimeMode, modelSelection } = await Effect.runPromise(
@@ -183,6 +192,60 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       }
     })().catch(() => undefined);
   });
+  // Re-command: regenerate a Commander thread with a summary (commanderRecommand.ts).
+  registerCommanderRecommand(
+    makeCommanderRecommandHandler({
+      readThread: async (threadId) => {
+        const readModel = await Effect.runPromise(snapshots.getSnapshot());
+        const thread = readModel.threads.find((entry) => entry.id === threadId);
+        if (!thread) return null;
+        return {
+          title: thread.title,
+          projectId: thread.projectId,
+          runtimeMode: thread.runtimeMode,
+          modelSelection: thread.modelSelection as ModelSelection,
+          branch: thread.branch,
+          worktreePath: thread.worktreePath,
+          messages: thread.messages,
+        };
+      },
+      isActive: async (threadId) => (await commanderStore.get(threadId))?.active === true,
+      ask: (commanderId, text) => automation.askCommander(commanderId, text),
+      createThread: async (input) => {
+        await dispatch({
+          type: "thread.create",
+          commandId: NodeCrypto.randomUUID(),
+          threadId: input.threadId,
+          projectId: input.projectId,
+          title: input.title,
+          modelSelection: input.modelSelection,
+          runtimeMode: input.runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          branch: input.branch,
+          worktreePath: input.worktreePath,
+          createdAt: new Date().toISOString(),
+        } as OrchestrationCommand);
+      },
+      handOver: (fromThreadId, toThreadId) =>
+        commanderStore.regenerate({ fromThreadId, toThreadId }),
+      moveTriggers: async (fromThreadId, toThreadId) => {
+        // Agent reports are held while the trigger file is written. On success they and the
+        // watches go to the new Commander; if the write fails, everything stays with the old one.
+        automation.beginWatchTransfer(fromThreadId);
+        try {
+          await triggers.moveCommander(fromThreadId, toThreadId);
+        } catch (cause) {
+          automation.endWatchTransfer(fromThreadId, null);
+          throw cause;
+        }
+        automation.endWatchTransfer(fromThreadId, toThreadId);
+      },
+      undoHandOver: (fromThreadId, toThreadId) =>
+        commanderStore.undoRegenerate({ fromThreadId, toThreadId }),
+      newId: () => NodeCrypto.randomUUID(),
+      now: () => new Date().toISOString(),
+    }),
+  );
 
   yield* startCommanderAutomation({
     automation,

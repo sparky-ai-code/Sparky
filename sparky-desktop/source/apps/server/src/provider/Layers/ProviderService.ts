@@ -1120,21 +1120,25 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
             clearTurnLatency(input.threadId).pipe(Effect.andThen(Effect.failCause(cause))),
           ),
         );
-      yield* directory.upsert({
-        threadId: input.threadId,
-        provider: routed.adapter.provider,
-        providerInstanceId: routed.instanceId,
-        status: "running",
-        ...(turn.resumeCursor !== undefined ? { resumeCursor: turn.resumeCursor } : {}),
-        runtimePayload: {
-          ...(effectiveModelSelection !== undefined
-            ? { modelSelection: effectiveModelSelection }
-            : {}),
-          activeTurnId: turn.turnId,
-          lastRuntimeEvent: "provider.sendTurn",
-          lastRuntimeEventAt: yield* nowIso,
-        },
-      });
+      // A turn stopped during setup has already ended. Writing running state now would leave a
+      // stale running turn that nothing finishes.
+      if (turn.stopped !== true) {
+        yield* directory.upsert({
+          threadId: input.threadId,
+          provider: routed.adapter.provider,
+          providerInstanceId: routed.instanceId,
+          status: "running",
+          ...(turn.resumeCursor !== undefined ? { resumeCursor: turn.resumeCursor } : {}),
+          runtimePayload: {
+            ...(effectiveModelSelection !== undefined
+              ? { modelSelection: effectiveModelSelection }
+              : {}),
+            activeTurnId: turn.turnId,
+            lastRuntimeEvent: "provider.sendTurn",
+            lastRuntimeEventAt: yield* nowIso,
+          },
+        });
+      }
       yield* analytics.record("provider.turn.sent", {
         provider: routed.adapter.provider,
         model: effectiveModelSelection?.model,

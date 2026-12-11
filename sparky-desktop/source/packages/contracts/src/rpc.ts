@@ -160,6 +160,8 @@ import {
   CommanderMemoryWriteInput,
   CommanderPromoteInput,
   CommanderRecord,
+  CommanderRecommandEvent,
+  CommanderRecommandResult,
   CommanderSetIconInput,
   CommanderThreadInput,
 } from "./commander.ts";
@@ -316,10 +318,12 @@ export const WS_METHODS = {
   commanderPromote: "commander.promote",
   commanderSetIcon: "commander.setIcon",
   commanderUncommand: "commander.uncommand",
+  commanderRecommand: "commander.recommand",
   commanderDelete: "commander.delete",
   commanderMemoryRead: "commander.memory.read",
   commanderMemoryWrite: "commander.memory.write",
   commanderActivityList: "commander.activity.list",
+  subscribeCommanderRecommand: "subscribeCommanderRecommand",
   threadHeartbeatList: "threadHeartbeats.list",
   threadHeartbeatClear: "threadHeartbeats.clear",
 
@@ -588,6 +592,19 @@ export const WsCommanderActivityListRpc = Rpc.make(WS_METHODS.commanderActivityL
   payload: CommanderActivityListInput,
   success: CommanderActivityListResult,
   error: CommanderRpcError,
+});
+
+export const WsCommanderRecommandRpc = Rpc.make(WS_METHODS.commanderRecommand, {
+  payload: CommanderThreadInput,
+  success: CommanderRecommandResult,
+  error: CommanderRpcError,
+});
+
+export const WsSubscribeCommanderRecommandRpc = Rpc.make(WS_METHODS.subscribeCommanderRecommand, {
+  payload: Schema.Struct({}),
+  success: CommanderRecommandEvent,
+  error: CommanderRpcError,
+  stream: true,
 });
 
 const ThreadHeartbeatRpcError = Schema.Union([ThreadHeartbeatError, EnvironmentAuthorizationError]);
@@ -1035,6 +1052,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsCommanderMemoryReadRpc,
   WsCommanderMemoryWriteRpc,
   WsCommanderActivityListRpc,
+  WsCommanderRecommandRpc,
+  WsSubscribeCommanderRecommandRpc,
   WsThreadHeartbeatListRpc,
   WsThreadHeartbeatClearRpc,
   WsCloudGetRelayClientStatusRpc,

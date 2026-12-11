@@ -17,7 +17,15 @@ import type {
 } from "@sparky/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import {
   CheckIcon,
@@ -61,9 +69,9 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Group, GroupSeparator } from "~/components/ui/group";
+import { Group } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { MenuItem } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Textarea } from "~/components/ui/textarea";
@@ -364,11 +372,31 @@ function GitQuickActionIcon({
   return <InfoIcon className={iconClassName} />;
 }
 
+// Outcome of the last publish for one repository. It lives in the parent hook (keyed by git scope)
+// rather than in the dialog, so a publish that finishes after the user switches repositories is
+// still shown when they come back to it.
+interface PublishRepositoryOutcome {
+  readonly result: SourceControlPublishRepositoryResult | null;
+  readonly error: string | null;
+}
+
 interface PublishRepositoryDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: ScopedThreadRef["environmentId"] | null;
   readonly gitCwd: string;
+  readonly scopeKey: string;
+  readonly publishOutcome: PublishRepositoryOutcome | null;
+  readonly onPublishOutcomeChange: (
+    scopeKey: string,
+    outcome: PublishRepositoryOutcome | null,
+  ) => void;
+}
+
+function publishWizardStepForOutcome(outcome: PublishRepositoryOutcome | null): number {
+  if (outcome?.result) return 2;
+  if (outcome?.error) return 1;
+  return 0;
 }
 
 function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
@@ -388,12 +416,14 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     useState<SourceControlRepositoryVisibility>("private");
   const [publishRemoteName, setPublishRemoteName] = useState("origin");
   const [publishProtocol, setPublishProtocol] = useState<SourceControlCloneProtocol>("ssh");
-  const [publishWizardStep, setPublishWizardStep] = useState(0);
-  const [publishAdvancedOpen, setPublishAdvancedOpen] = useState(false);
-  const [publishError, setPublishError] = useState<string | null>(null);
-  const [publishResult, setPublishResult] = useState<SourceControlPublishRepositoryResult | null>(
-    null,
+  // A new instance mounts whenever the git scope changes, so start from the outcome (if any) that
+  // was recorded for this repository while the dialog was away.
+  const [publishWizardStep, setPublishWizardStep] = useState(() =>
+    publishWizardStepForOutcome(props.publishOutcome),
   );
+  const [publishAdvancedOpen, setPublishAdvancedOpen] = useState(false);
+  const publishError = props.publishOutcome?.error ?? null;
+  const publishResult = props.publishOutcome?.result ?? null;
   const sourceControlScope = useMemo(
     () => ({
       environmentId: props.environmentId,
@@ -482,7 +512,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
       return;
     }
 
-    setPublishError(null);
+    props.onPublishOutcomeChange(props.scopeKey, null);
 
     void (async () => {
       const result = await publishRepositoryAction.run({
@@ -496,20 +526,23 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
-          setPublishError(error instanceof Error ? error.message : "An error occurred.");
+          const message = error instanceof Error ? error.message : "An error occurred.";
+          flushSync(() => {
+            props.onPublishOutcomeChange(props.scopeKey, { result: null, error: message });
+            setPublishWizardStep(1);
+          });
         }
         return;
       }
 
       flushSync(() => {
-        setPublishResult(result.value);
+        props.onPublishOutcomeChange(props.scopeKey, { result: result.value, error: null });
         setPublishWizardStep(2);
       });
     })();
   }, [
     canSubmitPublishRepository,
-    props.environmentId,
-    props.gitCwd,
+    props,
     publishProtocol,
     publishProvider,
     publishRemoteName,
@@ -523,9 +556,8 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     setPublishRepositoryOverride(null);
     setPublishWizardStep(0);
     setPublishAdvancedOpen(false);
-    setPublishError(null);
-    setPublishResult(null);
-  }, []);
+    props.onPublishOutcomeChange(props.scopeKey, null);
+  }, [props]);
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -967,11 +999,21 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
   );
 }
 
-export default function GitActionsControl({
+export interface GitActionsControlParts {
+  /** Quick-action button (or "Initialize Git") plus the git dialogs. */
+  primary: ReactNode;
+  /** Git action items for the shared top-bar menu. */
+  menuItems: ReactNode;
+  /** Refreshes git status when the shared top-bar menu opens. */
+  onMenuOpen: () => void;
+}
+
+export function useGitActionsControl({
+  enabled,
   gitCwd,
   activeThreadRef,
   draftId,
-}: GitActionsControlProps) {
+}: GitActionsControlProps & { enabled: boolean }): GitActionsControlParts {
   const updateThreadMetadata = useAtomCommand(
     threadEnvironment.updateMetadata,
     "thread branch metadata update",
@@ -1000,8 +1042,38 @@ export default function GitActionsControl({
   const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
   const [isEditingFiles, setIsEditingFiles] = useState(false);
   const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
+  const [publishOutcomes, setPublishOutcomes] = useState<
+    Readonly<Record<string, PublishRepositoryOutcome>>
+  >({});
   const [pendingDefaultBranchAction, setPendingDefaultBranchAction] =
     useState<PendingDefaultBranchAction | null>(null);
+  // The hook stays mounted across threads, so dialog state from one repository must not carry
+  // into another (or into a thread with no repository at all).
+  const gitScopeKey = enabled ? (gitCwd ?? null) : null;
+  const [editGitScopeKey, setEditGitScopeKey] = useState(gitScopeKey);
+  if (editGitScopeKey !== gitScopeKey) {
+    setEditGitScopeKey(gitScopeKey);
+    setIsCommitDialogOpen(false);
+    setDialogCommitMessage("");
+    setExcludedFiles(new Set());
+    setIsEditingFiles(false);
+    setIsPublishDialogOpen(false);
+    setPendingDefaultBranchAction(null);
+  }
+  const setPublishOutcomeForScope = useCallback(
+    (scopeKey: string, outcome: PublishRepositoryOutcome | null) => {
+      setPublishOutcomes((current) => {
+        const next = { ...current };
+        if (outcome === null) {
+          delete next[scopeKey];
+        } else {
+          next[scopeKey] = outcome;
+        }
+        return next;
+      });
+    },
+    [],
+  );
   const activeGitActionProgressRef = useRef<ActiveGitActionProgress | null>(null);
   const sourceControlScope = useMemo(
     () => ({ environmentId: activeEnvironmentId, cwd: gitCwd }),
@@ -1650,9 +1722,11 @@ export default function GitActionsControl({
 
   const canPublishRepository = isRepo && gitStatusForActions !== null && !hasPrimaryRemote;
 
-  if (!gitCwd) return null;
+  if (!enabled || !gitCwd) {
+    return { primary: null, menuItems: null, onMenuOpen: () => undefined };
+  }
 
-  return (
+  const primary = (
     <>
       {!isRepo ? (
         <Button
@@ -1722,95 +1796,6 @@ export default function GitActionsControl({
               </span>
             </Button>
           )}
-          <GroupSeparator className="hidden @3xl/header-actions:block" />
-          <Menu
-            onOpenChange={(open) => {
-              if (open) {
-                requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
-              }
-            }}
-          >
-            <MenuTrigger
-              render={<Button aria-label="Git action options" size="icon-xs" variant="outline" />}
-              disabled={isGitActionRunning}
-            >
-              <ChevronDownIcon aria-hidden="true" className="size-4" />
-            </MenuTrigger>
-            <MenuPopup align="end" className="w-full">
-              {gitActionMenuItems.map((item) => {
-                const disabledReason = getMenuActionDisabledReason({
-                  item,
-                  gitStatus: gitStatusForActions,
-                  isBusy: isGitActionRunning,
-                  hasPrimaryRemote,
-                });
-                if (item.disabled && disabledReason) {
-                  return (
-                    <Popover key={`${item.id}-${item.label}`}>
-                      <PopoverTrigger
-                        openOnHover
-                        nativeButton={false}
-                        render={<span className="block w-max cursor-not-allowed" />}
-                      >
-                        <MenuItem className="w-full" disabled>
-                          <GitActionItemIcon
-                            icon={item.icon}
-                            SourceControlIcon={SourceControlIcon}
-                          />
-                          {item.label}
-                        </MenuItem>
-                      </PopoverTrigger>
-                      <PopoverPopup tooltipStyle side="left" align="center">
-                        {disabledReason}
-                      </PopoverPopup>
-                    </Popover>
-                  );
-                }
-
-                return (
-                  <MenuItem
-                    key={`${item.id}-${item.label}`}
-                    disabled={item.disabled}
-                    onClick={() => {
-                      openDialogForMenuItem(item);
-                    }}
-                  >
-                    <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
-                    {item.label}
-                  </MenuItem>
-                );
-              })}
-              {canPublishRepository ? (
-                <MenuItem
-                  disabled={isGitActionRunning}
-                  onClick={() => {
-                    setIsPublishDialogOpen(true);
-                  }}
-                >
-                  <CloudUploadIcon />
-                  Publish repository...
-                </MenuItem>
-              ) : null}
-              {gitStatusForActions?.refName === null && (
-                <p className="px-2 py-1.5 text-xs text-warning">
-                  Detached HEAD: create and checkout a refName to enable push and pull request
-                  actions.
-                </p>
-              )}
-              {gitStatusForActions &&
-                gitStatusForActions.refName !== null &&
-                !gitStatusForActions.hasWorkingTreeChanges &&
-                gitStatusForActions.behindCount > 0 &&
-                gitStatusForActions.aheadCount === 0 && (
-                  <p className="px-2 py-1.5 text-xs text-warning">
-                    Behind upstream. Pull/rebase first.
-                  </p>
-                )}
-              {gitStatusError && (
-                <p className="px-2 py-1.5 text-xs text-destructive">{gitStatusError}</p>
-              )}
-            </MenuPopup>
-          </Menu>
         </Group>
       )}
 
@@ -1984,10 +1969,16 @@ export default function GitActionsControl({
       </Dialog>
 
       <PublishRepositoryDialog
+        // Keyed by git scope so its repository path and wizard step reset with the scope. The
+        // publish outcome is kept by the parent, tagged with its scope, so it outlives this key.
+        key={gitScopeKey ?? ""}
         open={isPublishDialogOpen}
         onOpenChange={setIsPublishDialogOpen}
         environmentId={activeEnvironmentId}
         gitCwd={gitCwd}
+        scopeKey={gitScopeKey ?? ""}
+        publishOutcome={publishOutcomes[gitScopeKey ?? ""] ?? null}
+        onPublishOutcomeChange={setPublishOutcomeForScope}
       />
 
       <Dialog
@@ -2034,4 +2025,82 @@ export default function GitActionsControl({
       </Dialog>
     </>
   );
+
+  const menuItems = (
+    <>
+      {gitActionMenuItems.map((item) => {
+        const disabledReason = getMenuActionDisabledReason({
+          item,
+          gitStatus: gitStatusForActions,
+          isBusy: isGitActionRunning,
+          hasPrimaryRemote,
+        });
+        if (item.disabled && disabledReason) {
+          return (
+            <Popover key={`${item.id}-${item.label}`}>
+              <PopoverTrigger
+                openOnHover
+                nativeButton={false}
+                render={<span className="block w-max cursor-not-allowed" />}
+              >
+                <MenuItem className="w-full" disabled>
+                  <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
+                  {item.label}
+                </MenuItem>
+              </PopoverTrigger>
+              <PopoverPopup tooltipStyle side="left" align="center">
+                {disabledReason}
+              </PopoverPopup>
+            </Popover>
+          );
+        }
+
+        return (
+          <MenuItem
+            key={`${item.id}-${item.label}`}
+            disabled={item.disabled}
+            onClick={() => {
+              openDialogForMenuItem(item);
+            }}
+          >
+            <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
+            {item.label}
+          </MenuItem>
+        );
+      })}
+      {canPublishRepository ? (
+        <MenuItem
+          disabled={isGitActionRunning}
+          onClick={() => {
+            setIsPublishDialogOpen(true);
+          }}
+        >
+          <CloudUploadIcon />
+          Publish repository...
+        </MenuItem>
+      ) : null}
+      {gitStatusForActions?.refName === null && (
+        <p className="px-2 py-1.5 text-xs text-warning">
+          Detached HEAD: create and checkout a refName to enable push and pull request actions.
+        </p>
+      )}
+      {gitStatusForActions &&
+        gitStatusForActions.refName !== null &&
+        !gitStatusForActions.hasWorkingTreeChanges &&
+        gitStatusForActions.behindCount > 0 &&
+        gitStatusForActions.aheadCount === 0 && (
+          <p className="px-2 py-1.5 text-xs text-warning">Behind upstream. Pull/rebase first.</p>
+        )}
+      {gitStatusError && <p className="px-2 py-1.5 text-xs text-destructive">{gitStatusError}</p>}
+    </>
+  );
+
+  return {
+    primary,
+    // Outside a repository the header only offers "Initialize Git"; no repo menu items.
+    menuItems: isRepo ? menuItems : null,
+    onMenuOpen: () => {
+      requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+    },
+  };
 }

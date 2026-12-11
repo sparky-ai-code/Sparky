@@ -466,3 +466,61 @@ describe("buildThreadFeed", () => {
     });
   });
 });
+
+describe("buildThreadFeed hidden Commander turns", () => {
+  it("keeps the inbox wake prompt, its reply and its tool activity out of the feed", () => {
+    const visibleTurnId = TurnId.make("turn-visible");
+    const wakeTurnId = TurnId.make("turn-wake");
+    const thread = makeThread({
+      id: ThreadId.make("commander-1"),
+      projectId: ProjectId.make("project-1"),
+      title: "Commander",
+      messages: [
+        {
+          id: MessageId.make("user-visible"),
+          role: "user",
+          text: "Visible question",
+          turnId: visibleTurnId,
+          streaming: false,
+          createdAt: "2026-04-01T00:00:00.000Z",
+          updatedAt: "2026-04-01T00:00:00.000Z",
+        },
+        {
+          id: MessageId.make("user-wake"),
+          role: "user",
+          text: "Inbox wake prompt",
+          turnId: wakeTurnId,
+          streaming: false,
+          hidden: true,
+          createdAt: "2026-04-01T00:00:05.000Z",
+          updatedAt: "2026-04-01T00:00:05.000Z",
+        },
+        {
+          id: MessageId.make("assistant-wake"),
+          role: "assistant",
+          text: "Wake reply",
+          turnId: wakeTurnId,
+          streaming: false,
+          hidden: true,
+          createdAt: "2026-04-01T00:00:06.000Z",
+          updatedAt: "2026-04-01T00:00:06.000Z",
+        },
+      ],
+      activities: [
+        makeActivity({
+          id: EventId.make("activity-wake"),
+          kind: "runtime.warning",
+          summary: "Wake tool warning",
+          createdAt: "2026-04-01T00:00:05.500Z",
+          turnId: wakeTurnId,
+        }),
+      ],
+    });
+
+    const serialized = JSON.stringify(buildThreadFeed(thread));
+    expect(serialized).toContain("Visible question");
+    expect(serialized).not.toContain("Inbox wake prompt");
+    expect(serialized).not.toContain("Wake reply");
+    expect(serialized).not.toContain("Wake tool warning");
+  });
+});

@@ -143,22 +143,34 @@ async function waitForThread(
   readModel: () => Promise<{
     readonly threads: ReadonlyArray<{
       readonly id: ThreadId;
-      readonly latestTurn: { readonly turnId: string } | null;
-      readonly checkpoints: ReadonlyArray<{ readonly checkpointTurnCount: number }>;
+      readonly latestTurn: { readonly turnId: string; readonly state: string } | null;
+      readonly checkpoints: ReadonlyArray<{
+        readonly checkpointTurnCount: number;
+        readonly status: string;
+        readonly files: ReadonlyArray<unknown>;
+      }>;
       readonly activities: ReadonlyArray<{ readonly kind: string }>;
     }>;
   }>,
   predicate: (thread: {
-    latestTurn: { turnId: string } | null;
-    checkpoints: ReadonlyArray<{ checkpointTurnCount: number }>;
+    latestTurn: { turnId: string; state: string } | null;
+    checkpoints: ReadonlyArray<{
+      checkpointTurnCount: number;
+      status: string;
+      files: ReadonlyArray<unknown>;
+    }>;
     activities: ReadonlyArray<{ kind: string }>;
   }) => boolean,
   timeoutMs = 15_000,
 ) {
   const deadline = (await Effect.runPromise(Clock.currentTimeMillis)) + timeoutMs;
   const poll = async (): Promise<{
-    latestTurn: { turnId: string } | null;
-    checkpoints: ReadonlyArray<{ checkpointTurnCount: number }>;
+    latestTurn: { turnId: string; state: string } | null;
+    checkpoints: ReadonlyArray<{
+      checkpointTurnCount: number;
+      status: string;
+      files: ReadonlyArray<unknown>;
+    }>;
     activities: ReadonlyArray<{ kind: string }>;
   }> => {
     const snapshot = await readModel();
@@ -767,9 +779,12 @@ describe("CheckpointReactor", () => {
     // hide the changed-files block rather than show a wrong count.
     expect(thread.checkpoints[0]?.files).toEqual([]);
     // The summary runs in the background, so the request may land a tick later.
-    const deadline = Date.now() + 15_000;
-    while (diffRequests.length === 0 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    const deadline = (await Effect.runPromise(Clock.currentTimeMillis)) + 15_000;
+    while (
+      diffRequests.length === 0 &&
+      (await Effect.runPromise(Clock.currentTimeMillis)) < deadline
+    ) {
+      await Effect.runPromise(Effect.sleep("10 millis"));
     }
     expect(diffRequests).toHaveLength(1);
   });

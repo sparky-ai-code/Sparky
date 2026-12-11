@@ -33,6 +33,7 @@ import { makeBackgroundRunner } from "./backgroundRunner.ts";
 import { createAgentStatusWatch, type AgentSnapshot } from "./agentStatusWatch.ts";
 import { makeCommanderChat } from "./commanderChat.ts";
 import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
+import { makeCommanderReplyCapture } from "./commanderReplyCapture.ts";
 import { makeStartCommanderTurn, makeReportToInbox } from "./commanderTurnPort.ts";
 import type { CommanderLifecycleHooks } from "./commanderStore.ts";
 /** Judge for one Commander. The Commander id is already bound by `judgeFor`. */
@@ -41,6 +42,7 @@ export type CommanderJudge = (input: {
   readonly output: string;
 }) => Promise<{ readonly matchesGoal: boolean }>;
 import { makeTriggerEngine } from "./triggerEngine.ts";
+import { turnSignalFromOrchestration } from "./commanderTurnSignal.ts";
 import type { TriggerStore } from "./triggerStore.ts";
 import type { TriggerActivityEntry } from "./triggerRunner.ts";
 
@@ -95,6 +97,15 @@ export interface CommanderAutomationInput {
 export interface CommanderAutomation {
   /** Feed one orchestration event to the inbox and the trigger engine. */
   readonly handleOrchestrationEvent: (event: OrchestrationEvent) => Promise<void>;
+  /**
+   * Send one hidden turn to a Commander, after its queued messages, and resolve with its
+   * reply. Rejects if the turn errors or does not finish in time.
+   */
+  readonly askCommander: (commanderId: string, text: string) => Promise<string>;
+  /** Hand a Commander's running agent watches and pending reports to another Commander (re-command). */
+  readonly beginWatchTransfer: (fromCommanderId: string) => void;
+  /** Ends a hand-over begun by beginWatchTransfer. A null target means it was rolled back. */
+  readonly endWatchTransfer: (fromCommanderId: string, toCommanderId: string | null) => void;
   readonly hooks: CommanderLifecycleHooks;
 }
 
@@ -104,9 +115,13 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
     newCommandId: input.newId,
     now: input.now,
   });
+  const replies = makeCommanderReplyCapture();
 
   const inbox = makeCommanderInboxRunner({
-    startCommanderTurn: startTurn,
+    startCommanderTurn: async (turn) => {
+      replies.turnStarted(turn.commanderId, turn.messageId);
+      await startTurn(turn);
+    },
     appendActivity: (commanderId, entry) => input.activityLog.appendActivity(commanderId, entry),
   });
 
@@ -185,7 +200,17 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
 
   return {
     handleOrchestrationEvent: async (event) => {
-      // Inbox first, so a finished Commander turn releases the next queued message before triggers react.
+      // Reply capture and inbox go first, so a finished Commander turn releases the next queued message before triggers react.
+      if (event.type === "thread.message-sent" && event.payload.role === "assistant") {
+        replies.observeAssistant(
+          event.payload.threadId,
+          event.payload.messageId,
+          event.payload.text,
+          event.payload.streaming,
+        );
+      }
+      const turn = turnSignalFromOrchestration(event);
+      if (turn) replies.turnSignal(turn.threadId, turn.signal);
       inbox.handleOrchestrationEvent(event);
       await engine.handleOrchestrationEvent(event);
       // A failed status report must not stop the rest of the event's handling.
@@ -198,6 +223,24 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
         statusWatch.cancelOwner(commanderId);
         await engine.hooks.stopAutomation(commanderId);
       },
+    },
+    beginWatchTransfer: (fromCommanderId) => statusWatch.beginTransfer(fromCommanderId),
+    endWatchTransfer: (fromCommanderId, toCommanderId) => statusWatch.endTransfer(fromCommanderId, toCommanderId),
+    askCommander: async (commanderId, text) => {
+      const messageId = input.newId();
+      const reply = replies.expect(messageId);
+      try {
+        await inbox.send(commanderId, {
+          messageId,
+          source: "re-command",
+          summary: "Re-command summary",
+          text,
+        });
+      } catch (cause) {
+        replies.forget(messageId);
+        throw cause;
+      }
+      return reply;
     },
   };
 }

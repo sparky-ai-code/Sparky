@@ -407,6 +407,63 @@ describe("createAgentStatusWatch", () => {
     expect(watch.isWatching("bg-1")).toBe(false);
   });
 
+  it("holds a terminal report during a hand-over and posts it to the new owner", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    watch.beginTransfer("cmd-1");
+    await watch.handleOrchestrationEvent(sessionSet("error", "boom"));
+    expect(reports).toEqual([]);
+    watch.endTransfer("cmd-1", "cmd-2");
+    await flush();
+    expect(reports).toEqual([{ commanderId: "cmd-2", threadId: "bg-1", outcome: { kind: "failed", reason: "boom" } }]);
+  });
+
+  it("keeps a held report with the old owner when the hand-over rolls back", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    watch.beginTransfer("cmd-1");
+    await watch.handleOrchestrationEvent(sessionSet("error", "boom"));
+    watch.endTransfer("cmd-1", null);
+    await flush();
+    expect(reports).toEqual([{ commanderId: "cmd-1", threadId: "bg-1", outcome: { kind: "failed", reason: "boom" } }]);
+  });
+
+  it("does not post a held report that was cancelled before the hand-over ended", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    watch.beginTransfer("cmd-1");
+    await watch.handleOrchestrationEvent(sessionSet("error", "boom"));
+    watch.cancelOwner("cmd-1");
+    watch.endTransfer("cmd-1", "cmd-2");
+    await flush();
+    expect(reports).toEqual([]);
+  });
+
+  it("follows a hand-over that committed while a watch admission was reading its owner", async () => {
+    let resolveOwner: (owner: string | null) => void = () => undefined;
+    const clock = fakeTimers();
+    const reports: Array<{ commanderId: string; threadId: string; outcome: AgentOutcome }> = [];
+    const watch = createAgentStatusWatch({
+      ownerOf: () =>
+        new Promise<string | null>((resolve) => {
+          resolveOwner = resolve;
+        }),
+      readAgent: async () => null,
+      report: async (input) => {
+        reports.push(input);
+      },
+      timers: clock.timers,
+    });
+    const admission = watch.handleOrchestrationEvent(userMessage());
+    watch.beginTransfer("cmd-1");
+    watch.endTransfer("cmd-1", "cmd-2");
+    resolveOwner("cmd-1");
+    await admission;
+    expect(watch.isWatching("bg-1")).toBe(true);
+    await watch.handleOrchestrationEvent(sessionSet("error", "boom"));
+    expect(reports).toEqual([{ commanderId: "cmd-2", threadId: "bg-1", outcome: { kind: "failed", reason: "boom" } }]);
+  });
+
   it("ends the watch when the thread no longer exists", async () => {
     const { watch, clock, reports } = harness(null);
     await watch.handleOrchestrationEvent(userMessage());

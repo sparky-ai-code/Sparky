@@ -83,4 +83,21 @@ describe("createTriggerStore", () => {
     expect(await store.backgroundOwner("bg-a")).toBeNull();
     expect((await store.listAll()).map((t) => t.commanderId)).toEqual(["b"]);
   });
+
+  it("moves triggers and background threads to another Commander on re-command", async () => {
+    const store = createTriggerStore({ rootDir: dir });
+    await store.create({ commanderId: "a", name: "t1", goal: "g", threadId: null });
+    await store.create({ commanderId: "b", name: "t2", goal: "g", threadId: null });
+    await store.registerBackgroundThread("bg-a", "a");
+    await store.registerBackgroundThread("bg-b", "b");
+
+    await store.moveCommander("a", "new");
+
+    const all = await store.listAll();
+    expect(all.filter((t) => t.commanderId === "new").map((t) => t.name)).toEqual(["t1"]);
+    expect(all.filter((t) => t.commanderId === "a")).toEqual([]);
+    expect(all.find((t) => t.commanderId === "b")?.name).toBe("t2");
+    expect(await store.backgroundOwner("bg-a")).toBe("new");
+    expect(await store.backgroundOwner("bg-b")).toBe("b");
+  });
 });

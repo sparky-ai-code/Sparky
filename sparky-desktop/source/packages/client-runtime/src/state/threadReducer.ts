@@ -139,7 +139,11 @@ export function applyThreadDetailEvent(
       };
 
     // ── Turn lifecycle ──────────────────────────────────────────────
-    case "thread.turn-start-requested":
+    case "thread.turn-start-requested": {
+      // The turn id is not known yet. The session running that turn binds this start to it.
+      const startedByHiddenMessage = thread.messages.some(
+        (message) => message.id === event.payload.messageId && message.hidden === true,
+      );
       return {
         kind: "updated",
         thread: {
@@ -149,9 +153,11 @@ export function applyThreadDetailEvent(
             : {}),
           runtimeMode: event.payload.runtimeMode,
           interactionMode: event.payload.interactionMode,
+          pendingTurnHidden: startedByHiddenMessage,
           updatedAt: event.occurredAt,
         },
       };
+    }
 
     case "thread.turn-interrupt-requested": {
       if (event.payload.turnId === undefined) {
@@ -178,6 +184,12 @@ export function applyThreadDetailEvent(
 
     // ── Messages ────────────────────────────────────────────────────
     case "thread.message-sent": {
+      // Commander-internal messages arrive live with hidden set, and so do the replies of a
+      // hidden turn. Keep both so the chat filters them out before a reload, as the server does.
+      const replyHidden =
+        event.payload.role === "assistant" &&
+        event.payload.turnId !== null &&
+        isHiddenTurn(thread, event.payload.turnId);
       const message: OrchestrationMessage = {
         id: event.payload.messageId,
         role: event.payload.role,
@@ -185,9 +197,7 @@ export function applyThreadDetailEvent(
         ...(event.payload.attachments !== undefined
           ? { attachments: event.payload.attachments }
           : {}),
-        // Commander-internal messages arrive live with hidden set. Keep it so the chat
-        // filters them out before a reload, the same as the server snapshot does.
-        ...(event.payload.hidden === true ? { hidden: true } : {}),
+        ...(event.payload.hidden === true || replyHidden ? { hidden: true } : {}),
         turnId: event.payload.turnId,
         streaming: event.payload.streaming,
         createdAt: event.payload.createdAt,
@@ -282,6 +292,13 @@ export function applyThreadDetailEvent(
       // Leaving the "running" session status is the turn-end signal: settle a
       // still-running latest turn so its duration reflects the whole turn.
       const settledTurnState = settledTurnStateForSessionStatus(event.payload.session.status);
+      // A running session names the turn it runs. If that turn was started by a hidden
+      // message, bind the pending start to it, so its replies and activities stay hidden.
+      const activeTurnId = event.payload.session.activeTurnId;
+      const boundThread =
+        event.payload.session.status === "running" && activeTurnId !== null
+          ? bindPendingHiddenTurn(thread, activeTurnId)
+          : thread;
       const latestTurn: OrchestrationLatestTurn | null =
         event.payload.session.status === "running" && event.payload.session.activeTurnId !== null
           ? {
@@ -317,7 +334,7 @@ export function applyThreadDetailEvent(
       return {
         kind: "updated",
         thread: {
-          ...thread,
+          ...boundThread,
           session: event.payload.session,
           latestTurn,
           updatedAt: event.occurredAt,
@@ -520,6 +537,27 @@ function checkpointStatusToTurnState(
     case "missing":
       return "completed";
   }
+}
+
+/** Whether a Commander-internal message started this turn, as the server projection decides. */
+function isHiddenTurn(thread: OrchestrationThread, turnId: TurnId): boolean {
+  return thread.hiddenTurnIds?.includes(turnId) === true;
+}
+
+/**
+ * Bind a pending hidden turn start to the turn that now runs. A visible turn start
+ * leaves `pendingTurnHidden` false, so only the turn a hidden message started is marked.
+ */
+function bindPendingHiddenTurn(thread: OrchestrationThread, turnId: TurnId): OrchestrationThread {
+  if (thread.pendingTurnHidden !== true) {
+    return thread;
+  }
+  const hiddenTurnIds = thread.hiddenTurnIds ?? [];
+  return {
+    ...thread,
+    hiddenTurnIds: hiddenTurnIds.includes(turnId) ? hiddenTurnIds : [...hiddenTurnIds, turnId],
+    pendingTurnHidden: false,
+  };
 }
 
 function rebindCheckpointAssistantMessage(

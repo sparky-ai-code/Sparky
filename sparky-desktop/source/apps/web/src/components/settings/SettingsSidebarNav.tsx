@@ -14,6 +14,7 @@ import {
   PlugZapIcon,
   SearchIcon,
   Settings2Icon,
+  Volume2Icon,
 } from "lucide-react";
 import { useCanGoBack, useNavigate } from "@tanstack/react-router";
 
@@ -43,6 +44,7 @@ export type SettingsSectionPath =
   | "/settings/customization"
   | "/settings/keybindings"
   | "/settings/language"
+  | "/settings/voice"
   | "/settings/models"
   | "/settings/plugins"
   | "/settings/mcp"
@@ -93,6 +95,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<{
   },
   { label: "Keybindings", section: "Preferences", to: "/settings/keybindings", icon: KeyboardIcon },
   { label: "Language", section: "Preferences", to: "/settings/language", icon: LanguagesIcon },
+  { label: "Voice", section: "Preferences", to: "/settings/voice", icon: Volume2Icon },
   { label: "Archive", section: "Data", to: "/settings/archived", icon: ArchiveIcon },
 ];
 

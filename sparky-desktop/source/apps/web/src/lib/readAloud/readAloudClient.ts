@@ -2,24 +2,40 @@
  * Main-thread side of read-aloud: preloads the speech model in a worker,
  * synthesizes text on request, and plays the result.
  */
-import { fetchPrimaryEnvironment } from "~/environments/primary/httpLayer";
+import { DEFAULT_READ_ALOUD_VOICE } from "@sparky/contracts/settings";
+
+import { isElectron } from "~/env";
+import {
+  fetchPrimaryEnvironment,
+  isSameOriginBrowserPrimary,
+} from "~/environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
-import type { ReadAloudRequest, ReadAloudResponse } from "./readAloud.worker";
+import type {
+  ReadAloudRequest,
+  ReadAloudResponse,
+  ReadAloudSuccess,
+  ReadAloudVoiceOptions,
+} from "./readAloud.worker";
+import { resolveReadAloudVoice } from "./voiceOptions";
+
+// The speech model is served by the environment's own server. On a hosted static
+// frontend that server is elsewhere, so read-aloud controls stay hidden there.
+export const READ_ALOUD_AVAILABLE = isElectron || isSameOriginBrowserPrimary();
 
 const MODEL_PATH = "/api/sparky/read-aloud/model";
 const MODEL_FETCH_TIMEOUT_MS = 60_000;
 const GGUF_MAGIC = "GGUF";
 
 type Pending = {
-  readonly resolve: (bytes: ArrayBuffer | undefined) => void;
+  readonly resolve: (response: ReadAloudSuccess) => void;
   readonly reject: (error: Error) => void;
 };
 
 let worker: Worker | null = null;
 let nextRequestId = 1;
 const pending = new Map<number, Pending>();
-let loading: Promise<void> | null = null;
+let loading: Promise<readonly string[]> | null = null;
 
 function rejectAll(error: Error) {
   for (const entry of pending.values()) {
@@ -47,7 +63,7 @@ function getWorker(): Worker {
     }
     pending.delete(event.data.id);
     if (event.data.ok) {
-      entry.resolve(event.data.wav);
+      entry.resolve(event.data);
     } else {
       entry.reject(new Error(event.data.error));
     }
@@ -59,10 +75,7 @@ function getWorker(): Worker {
   return created;
 }
 
-function send(
-  message: ReadAloudRequest,
-  transfer: Transferable[] = [],
-): Promise<ArrayBuffer | undefined> {
+function send(message: ReadAloudRequest, transfer: Transferable[] = []): Promise<ReadAloudSuccess> {
   return new Promise((resolve, reject) => {
     pending.set(message.id, { resolve, reject });
     getWorker().postMessage(message, transfer);
@@ -71,9 +84,10 @@ function send(
 
 /**
  * Downloads (once, via the server cache) and loads the speech model.
- * Safe to call repeatedly; a failed attempt is retried on the next call.
+ * Resolves with the voice names the model offers. Safe to call repeatedly;
+ * a failed attempt is retried on the next call.
  */
-export function preloadReadAloud(): Promise<void> {
+export function preloadReadAloud(): Promise<readonly string[]> {
   if (!loading) {
     loading = (async () => {
       // One deadline covers the headers and the body, so a stalled download fails
@@ -93,7 +107,11 @@ export function preloadReadAloud(): Promise<void> {
         if (new TextDecoder().decode(model.slice(0, GGUF_MAGIC.length)) !== GGUF_MAGIC) {
           throw new Error("The speech model is not available from this server.");
         }
-        await send({ type: "load", id: nextRequestId++, model }, [model]);
+        const loaded = await send({ type: "load", id: nextRequestId++, model }, [model]);
+        if (!loaded.voices || loaded.voices.length === 0) {
+          throw new Error("The speech model offers no voices.");
+        }
+        return loaded.voices;
       } catch (error: unknown) {
         if (controller.signal.aborted) {
           throw new Error("The speech model download timed out.");
@@ -110,14 +128,34 @@ export function preloadReadAloud(): Promise<void> {
   return loading;
 }
 
-/** Synthesizes `text` and returns WAV file bytes. Loads the model first if needed. */
-export async function synthesizeSpeech(text: string): Promise<ArrayBuffer> {
-  await preloadReadAloud();
-  const bytes = await send({ type: "speak", id: nextRequestId++, text });
-  if (!bytes) {
+/** Voice names the speech model offers. Loads the model first if needed. */
+export function listReadAloudVoices(): Promise<readonly string[]> {
+  return preloadReadAloud();
+}
+
+/**
+ * Synthesizes `text` with the given voice settings and returns WAV file bytes.
+ * A voice the model does not offer falls back to the default voice, then the first one.
+ */
+export async function synthesizeSpeech(
+  text: string,
+  settings: ReadAloudVoiceOptions,
+): Promise<ArrayBuffer> {
+  const voices = await preloadReadAloud();
+  const voice = resolveReadAloudVoice(voices, settings.voice, DEFAULT_READ_ALOUD_VOICE);
+  if (!voice) {
+    throw new Error("The speech model offers no voices.");
+  }
+  const response = await send({
+    type: "speak",
+    id: nextRequestId++,
+    text,
+    options: { voice, speed: settings.speed, wordPauseMs: settings.wordPauseMs },
+  });
+  if (!response.wav) {
     throw new Error("The speech model returned no audio.");
   }
-  return bytes;
+  return response.wav;
 }
 
 // Playback uses Web Audio rather than an <audio> element with a blob: URL,

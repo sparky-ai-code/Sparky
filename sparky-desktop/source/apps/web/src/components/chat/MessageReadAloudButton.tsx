@@ -3,19 +3,16 @@ import { LoaderIcon, StopIcon, VolumeHighIcon } from "../Hugeicons";
 import { Button } from "../ui/button";
 import { anchoredToastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { isElectron } from "~/env";
-import { isSameOriginBrowserPrimary } from "~/environments/primary/httpLayer";
+import { useClientSettings } from "~/hooks/useSettings";
 import { markdownToSpeechText } from "~/lib/readAloud/speechText";
 import {
+  READ_ALOUD_AVAILABLE,
   playSpeech,
   primeSpeechPlayback,
   synthesizeSpeech,
 } from "~/lib/readAloud/readAloudClient";
 
 const ANCHORED_TOAST_TIMEOUT_MS = 2000;
-// The speech model is served by the environment's own server. On a hosted static
-// frontend that server is elsewhere, so the control stays hidden there.
-const readAloudAvailable = isElectron || isSameOriginBrowserPrimary();
 
 type ReadAloudState = "idle" | "loading" | "playing";
 
@@ -33,6 +30,9 @@ export const MessageReadAloudButton = memo(function MessageReadAloudButton({
   const stopRef = useRef<(() => void) | null>(null);
   const unmountedRef = useRef(false);
   const speechText = useMemo(() => markdownToSpeechText(text), [text]);
+  const voice = useClientSettings((settings) => settings.readAloudVoice);
+  const speed = useClientSettings((settings) => settings.readAloudSpeed);
+  const wordPauseMs = useClientSettings((settings) => settings.readAloudWordPauseMs);
 
   useEffect(() => {
     unmountedRef.current = false;
@@ -72,7 +72,7 @@ export const MessageReadAloudButton = memo(function MessageReadAloudButton({
     primeSpeechPlayback();
     setState("loading");
     try {
-      const wav = await synthesizeSpeech(speechText);
+      const wav = await synthesizeSpeech(speechText, { voice, speed, wordPauseMs });
       if (unmountedRef.current) {
         return;
       }
@@ -101,7 +101,7 @@ export const MessageReadAloudButton = memo(function MessageReadAloudButton({
     }
   };
 
-  if (!readAloudAvailable) {
+  if (!READ_ALOUD_AVAILABLE) {
     return null;
   }
 

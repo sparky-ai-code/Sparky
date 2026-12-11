@@ -26,6 +26,7 @@ import { Route as SettingsModelsRouteImport } from './routes/settings.models'
 import { Route as SettingsMemoryRouteImport } from './routes/settings.memory'
 import { Route as SettingsMcpRouteImport } from './routes/settings.mcp'
 import { Route as SettingsLanguageRouteImport } from './routes/settings.language'
+import { Route as SettingsVoiceRouteImport } from './routes/settings.voice'
 import { Route as SettingsKeybindingsRouteImport } from './routes/settings.keybindings'
 import { Route as SettingsInstructionsRouteImport } from './routes/settings.instructions'
 import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
@@ -122,6 +123,11 @@ const SettingsLanguageRoute = SettingsLanguageRouteImport.update({
   path: '/language',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsVoiceRoute = SettingsVoiceRouteImport.update({
+  id: '/voice',
+  path: '/voice',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsKeybindingsRoute = SettingsKeybindingsRouteImport.update({
   id: '/keybindings',
   path: '/keybindings',
@@ -199,6 +205,7 @@ export interface FileRoutesByFullPath {
   '/settings/instructions': typeof SettingsInstructionsRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/language': typeof SettingsLanguageRoute
+  '/settings/voice': typeof SettingsVoiceRoute
   '/settings/mcp': typeof SettingsMcpRoute
   '/settings/memory': typeof SettingsMemoryRoute
   '/settings/models': typeof SettingsModelsRoute
@@ -227,6 +234,7 @@ export interface FileRoutesByTo {
   '/settings/instructions': typeof SettingsInstructionsRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/language': typeof SettingsLanguageRoute
+  '/settings/voice': typeof SettingsVoiceRoute
   '/settings/mcp': typeof SettingsMcpRoute
   '/settings/memory': typeof SettingsMemoryRoute
   '/settings/models': typeof SettingsModelsRoute
@@ -258,6 +266,7 @@ export interface FileRoutesById {
   '/settings/instructions': typeof SettingsInstructionsRoute
   '/settings/keybindings': typeof SettingsKeybindingsRoute
   '/settings/language': typeof SettingsLanguageRoute
+  '/settings/voice': typeof SettingsVoiceRoute
   '/settings/mcp': typeof SettingsMcpRoute
   '/settings/memory': typeof SettingsMemoryRoute
   '/settings/models': typeof SettingsModelsRoute
@@ -290,6 +299,7 @@ export interface FileRouteTypes {
     | '/settings/instructions'
     | '/settings/keybindings'
     | '/settings/language'
+    | '/settings/voice'
     | '/settings/mcp'
     | '/settings/memory'
     | '/settings/models'
@@ -318,6 +328,7 @@ export interface FileRouteTypes {
     | '/settings/instructions'
     | '/settings/keybindings'
     | '/settings/language'
+    | '/settings/voice'
     | '/settings/mcp'
     | '/settings/memory'
     | '/settings/models'
@@ -348,6 +359,7 @@ export interface FileRouteTypes {
     | '/settings/instructions'
     | '/settings/keybindings'
     | '/settings/language'
+    | '/settings/voice'
     | '/settings/mcp'
     | '/settings/memory'
     | '/settings/models'
@@ -492,6 +504,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsLanguageRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/voice': {
+      id: '/settings/voice'
+      path: '/voice'
+      fullPath: '/settings/voice'
+      preLoaderRoute: typeof SettingsVoiceRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/keybindings': {
       id: '/settings/keybindings'
       path: '/keybindings'
@@ -597,6 +616,7 @@ interface SettingsRouteChildren {
   SettingsInstructionsRoute: typeof SettingsInstructionsRoute
   SettingsKeybindingsRoute: typeof SettingsKeybindingsRoute
   SettingsLanguageRoute: typeof SettingsLanguageRoute
+  SettingsVoiceRoute: typeof SettingsVoiceRoute
   SettingsMcpRoute: typeof SettingsMcpRoute
   SettingsMemoryRoute: typeof SettingsMemoryRoute
   SettingsModelsRoute: typeof SettingsModelsRoute
@@ -616,6 +636,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsInstructionsRoute: SettingsInstructionsRoute,
   SettingsKeybindingsRoute: SettingsKeybindingsRoute,
   SettingsLanguageRoute: SettingsLanguageRoute,
+  SettingsVoiceRoute: SettingsVoiceRoute,
   SettingsMcpRoute: SettingsMcpRoute,
   SettingsMemoryRoute: SettingsMemoryRoute,
   SettingsModelsRoute: SettingsModelsRoute,

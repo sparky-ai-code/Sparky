@@ -119,6 +119,21 @@ export const ProjectIcon = Schema.Union([
 ]);
 export type ProjectIcon = typeof ProjectIcon.Type;
 
+// Read-aloud voice settings. The voice names come from the speech model at runtime,
+// so only the default is fixed here; the speed and pause bounds are enforced on decode.
+export const DEFAULT_READ_ALOUD_VOICE = "F2";
+export const MIN_READ_ALOUD_SPEED = 0.5;
+export const MAX_READ_ALOUD_SPEED = 2;
+export const DEFAULT_READ_ALOUD_SPEED = 1;
+export const MAX_READ_ALOUD_WORD_PAUSE_MS = 500;
+export const DEFAULT_READ_ALOUD_WORD_PAUSE_MS = 0;
+export const ReadAloudSpeed = Schema.Number.check(
+  Schema.isBetween({ minimum: MIN_READ_ALOUD_SPEED, maximum: MAX_READ_ALOUD_SPEED }),
+);
+export const ReadAloudWordPauseMs = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: MAX_READ_ALOUD_WORD_PAUSE_MS }),
+);
+
 export const ClientSettingsSchema = Schema.Struct({
   language: AppLanguage.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_APP_LANGUAGE))),
   onboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -204,6 +219,15 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PULL_REQUEST_REVIEW_EFFORT)),
   ),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  readAloudVoice: TrimmedNonEmptyString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_VOICE)),
+  ),
+  readAloudSpeed: ReadAloudSpeed.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_SPEED)),
+  ),
+  readAloudWordPauseMs: ReadAloudWordPauseMs.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_WORD_PAUSE_MS)),
+  ),
   projectIcons: Schema.Record(TrimmedNonEmptyString, ProjectIcon).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -898,6 +922,9 @@ export const ClientSettingsPatch = Schema.Struct({
   pullRequestReviewFocus: Schema.optionalKey(PullRequestReviewFocus),
   pullRequestReviewEffort: Schema.optionalKey(PullRequestReviewEffort),
   wordWrap: Schema.optionalKey(Schema.Boolean),
+  readAloudVoice: Schema.optionalKey(TrimmedNonEmptyString),
+  readAloudSpeed: Schema.optionalKey(ReadAloudSpeed),
+  readAloudWordPauseMs: Schema.optionalKey(ReadAloudWordPauseMs),
   projectIcons: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, ProjectIcon)),
   autoScrollThreads: Schema.optionalKey(Schema.Boolean),
   notifyOnAgentAttention: Schema.optionalKey(Schema.Boolean),

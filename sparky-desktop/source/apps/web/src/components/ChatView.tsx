@@ -1482,7 +1482,8 @@ function ChatViewContent(props: ChatViewProps) {
   const visibleServerThread = useMemo(() => {
     if (serverThread === null) return null;
     const messages = prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages);
-    const hiddenTurnIds = new Set<string>();
+    // Live hidden turns are known from their start, before any reply has arrived.
+    const hiddenTurnIds = new Set<string>(serverThread.hiddenTurnIds ?? []);
     for (const message of messages) {
       if (message.hidden === true && message.turnId !== null) {
         hiddenTurnIds.add(message.turnId);

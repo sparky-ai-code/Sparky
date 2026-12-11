@@ -445,6 +445,13 @@ export const OrchestrationThread = Schema.Struct({
   activities: Schema.Array(OrchestrationThreadActivity),
   checkpoints: Schema.Array(OrchestrationCheckpointSummary),
   session: Schema.NullOr(OrchestrationSession),
+  /**
+   * Commander-internal turns seen live. Their replies and activities stay hidden
+   * before a reload. Built by the live reducer; a snapshot leaves it out.
+   */
+  hiddenTurnIds: Schema.optional(Schema.Array(TurnId)),
+  /** True when the turn start just requested was started by a hidden message. */
+  pendingTurnHidden: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationThread = typeof OrchestrationThread.Type;
 

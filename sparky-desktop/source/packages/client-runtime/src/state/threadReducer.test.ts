@@ -731,6 +731,257 @@ describe("applyThreadDetailEvent", () => {
     });
   });
 
+  describe("hidden Commander turns", () => {
+    type ReducerEvent = Parameters<typeof applyThreadDetailEvent>[1];
+    const at = (sequence: number, occurredAt: string) =>
+      ({
+        ...baseEventFields,
+        sequence,
+        occurredAt,
+        aggregateKind: "thread",
+        aggregateId: ThreadId.make("thread-1"),
+      }) as const;
+
+    function applyEvent(thread: OrchestrationThread, event: ReducerEvent): OrchestrationThread {
+      const result = applyThreadDetailEvent(thread, event);
+      if (result.kind !== "updated") {
+        throw new Error(`expected an updated thread, got ${result.kind}`);
+      }
+      return result.thread;
+    }
+
+    // A Commander wake: a hidden user prompt, a turn start, and the turn's session running.
+    function startHiddenWake(thread: OrchestrationThread): OrchestrationThread {
+      let next = applyEvent(thread, {
+        ...at(10, "2026-04-01T10:00:00.000Z"),
+        type: "thread.message-sent",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-wake"),
+          role: "user",
+          text: "New messages are waiting in your hidden inbox.",
+          hidden: true,
+          turnId: null,
+          streaming: false,
+          createdAt: "2026-04-01T10:00:00.000Z",
+          updatedAt: "2026-04-01T10:00:00.000Z",
+        },
+      });
+      next = applyEvent(next, {
+        ...at(11, "2026-04-01T10:00:01.000Z"),
+        type: "thread.turn-start-requested",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-wake"),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdAt: "2026-04-01T10:00:01.000Z",
+        },
+      });
+      return applyEvent(next, runningSession(12, "2026-04-01T10:00:02.000Z", "turn-wake"));
+    }
+
+    function runningSession(sequence: number, occurredAt: string, turnId: string): ReducerEvent {
+      return {
+        ...at(sequence, occurredAt),
+        type: "thread.session-set",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          session: {
+            threadId: ThreadId.make("thread-1"),
+            status: "running",
+            providerName: "codex",
+            runtimeMode: "full-access",
+            activeTurnId: TurnId.make(turnId),
+            lastError: null,
+            updatedAt: occurredAt,
+          },
+        },
+      };
+    }
+
+    function assistantReply(
+      sequence: number,
+      messageId: string,
+      turnId: string,
+      streaming: boolean,
+      text: string,
+    ): ReducerEvent {
+      return {
+        ...at(sequence, "2026-04-01T10:00:05.000Z"),
+        type: "thread.message-sent",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make(messageId),
+          role: "assistant",
+          text,
+          turnId: TurnId.make(turnId),
+          streaming,
+          createdAt: "2026-04-01T10:00:05.000Z",
+          updatedAt: "2026-04-01T10:00:05.000Z",
+        },
+      };
+    }
+
+    it("hides the reply and the activities of a turn started by a hidden message", () => {
+      let thread = startHiddenWake(baseThread);
+      thread = applyEvent(thread, {
+        ...at(13, "2026-04-01T10:00:03.000Z"),
+        type: "thread.activity-appended",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          activity: {
+            id: EventId.make("activity-wake"),
+            tone: "tool",
+            kind: "command",
+            summary: "Checked the inbox",
+            payload: {},
+            turnId: TurnId.make("turn-wake"),
+            createdAt: "2026-04-01T10:00:03.000Z",
+          },
+        },
+      });
+      thread = applyEvent(
+        thread,
+        assistantReply(14, "msg-wake-reply", "turn-wake", false, "Done."),
+      );
+
+      expect(thread.messages.find((m) => m.id === "msg-wake")).toMatchObject({ hidden: true });
+      expect(thread.messages.find((m) => m.id === "msg-wake-reply")).toMatchObject({
+        hidden: true,
+        turnId: "turn-wake",
+      });
+      expect(thread.hiddenTurnIds).toEqual(["turn-wake"]);
+      expect(thread.pendingTurnHidden).toBe(false);
+      expect(thread.activities[0]?.turnId).toBe("turn-wake");
+    });
+
+    it("keeps a streamed reply of a hidden turn hidden from its first delta to the end", () => {
+      let thread = startHiddenWake(baseThread);
+      thread = applyEvent(thread, assistantReply(13, "msg-stream", "turn-wake", true, "Inbox "));
+      thread = applyEvent(thread, assistantReply(14, "msg-stream", "turn-wake", true, "handled."));
+      thread = applyEvent(thread, assistantReply(15, "msg-stream", "turn-wake", false, ""));
+
+      expect(thread.messages.find((m) => m.id === "msg-stream")).toMatchObject({
+        hidden: true,
+        text: "Inbox handled.",
+        streaming: false,
+      });
+    });
+
+    it("leaves the replies of a visible turn visible after a hidden turn", () => {
+      let thread = startHiddenWake(baseThread);
+      thread = applyEvent(thread, {
+        ...at(13, "2026-04-01T10:01:00.000Z"),
+        type: "thread.message-sent",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-user"),
+          role: "user",
+          text: "Hello",
+          turnId: null,
+          streaming: false,
+          createdAt: "2026-04-01T10:01:00.000Z",
+          updatedAt: "2026-04-01T10:01:00.000Z",
+        },
+      });
+      thread = applyEvent(thread, {
+        ...at(14, "2026-04-01T10:01:01.000Z"),
+        type: "thread.turn-start-requested",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-user"),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdAt: "2026-04-01T10:01:01.000Z",
+        },
+      });
+      thread = applyEvent(thread, runningSession(15, "2026-04-01T10:01:02.000Z", "turn-visible"));
+      thread = applyEvent(
+        thread,
+        assistantReply(16, "msg-visible-reply", "turn-visible", false, "Hi."),
+      );
+
+      expect(thread.messages.find((m) => m.id === "msg-visible-reply")).not.toHaveProperty(
+        "hidden",
+      );
+      expect(thread.hiddenTurnIds).toEqual(["turn-wake"]);
+      expect(thread.pendingTurnHidden).toBe(false);
+    });
+
+    it("keeps a visible turn's reply visible when no hidden turn ran", () => {
+      let thread = applyEvent(baseThread, {
+        ...at(10, "2026-04-01T10:00:00.000Z"),
+        type: "thread.turn-start-requested",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-user"),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdAt: "2026-04-01T10:00:00.000Z",
+        },
+      });
+      thread = applyEvent(thread, runningSession(11, "2026-04-01T10:00:01.000Z", "turn-1"));
+      thread = applyEvent(thread, assistantReply(12, "msg-reply", "turn-1", false, "Done."));
+
+      expect(thread.messages.find((m) => m.id === "msg-reply")).not.toHaveProperty("hidden");
+      expect(thread.hiddenTurnIds).toBeUndefined();
+    });
+
+    it("binds a hidden turn start only once its session runs that turn", () => {
+      let thread = applyEvent(baseThread, {
+        ...at(10, "2026-04-01T10:00:00.000Z"),
+        type: "thread.message-sent",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-wake"),
+          role: "user",
+          text: "New messages are waiting in your hidden inbox.",
+          hidden: true,
+          turnId: null,
+          streaming: false,
+          createdAt: "2026-04-01T10:00:00.000Z",
+          updatedAt: "2026-04-01T10:00:00.000Z",
+        },
+      });
+      thread = applyEvent(thread, {
+        ...at(11, "2026-04-01T10:00:01.000Z"),
+        type: "thread.turn-start-requested",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          messageId: MessageId.make("msg-wake"),
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdAt: "2026-04-01T10:00:01.000Z",
+        },
+      });
+      thread = applyEvent(thread, {
+        ...at(12, "2026-04-01T10:00:02.000Z"),
+        type: "thread.session-set",
+        payload: {
+          threadId: ThreadId.make("thread-1"),
+          session: {
+            threadId: ThreadId.make("thread-1"),
+            status: "starting",
+            providerName: "codex",
+            runtimeMode: "full-access",
+            activeTurnId: null,
+            lastError: null,
+            updatedAt: "2026-04-01T10:00:02.000Z",
+          },
+        },
+      });
+
+      expect(thread.pendingTurnHidden).toBe(true);
+      expect(thread.hiddenTurnIds).toBeUndefined();
+
+      thread = applyEvent(thread, runningSession(13, "2026-04-01T10:00:03.000Z", "turn-wake"));
+
+      expect(thread.pendingTurnHidden).toBe(false);
+      expect(thread.hiddenTurnIds).toEqual(["turn-wake"]);
+    });
+  });
+
   describe("no-op events", () => {
     it("returns unchanged for approval-response-requested", () => {
       const result = applyThreadDetailEvent(baseThread, {

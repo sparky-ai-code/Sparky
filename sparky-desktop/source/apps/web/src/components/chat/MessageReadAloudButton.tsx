@@ -11,8 +11,7 @@ import {
   primeSpeechPlayback,
   synthesizeSpeech,
 } from "~/lib/readAloud/readAloudClient";
-
-const ANCHORED_TOAST_TIMEOUT_MS = 2000;
+import { readAloudErrorToastOptions } from "~/lib/readAloud/readAloudErrorToast";
 
 type ReadAloudState = "idle" | "loading" | "playing";
 
@@ -48,11 +47,8 @@ export const MessageReadAloudButton = memo(function MessageReadAloudButton({
       return;
     }
     anchoredToastManager.add({
-      data: { tooltipStyle: true },
+      ...readAloudErrorToastOptions(message),
       positionerProps: { anchor: ref.current },
-      timeout: ANCHORED_TOAST_TIMEOUT_MS,
-      title: "Couldn't read aloud",
-      description: message,
     });
   };
 

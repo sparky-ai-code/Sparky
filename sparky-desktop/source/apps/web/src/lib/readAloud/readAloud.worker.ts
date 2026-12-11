@@ -122,5 +122,11 @@ scope.addEventListener("message", (event) => {
 });
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Speech synthesis failed.";
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  if (typeof error === "string" && error) {
+    return error;
+  }
+  return "Speech synthesis failed.";
 }

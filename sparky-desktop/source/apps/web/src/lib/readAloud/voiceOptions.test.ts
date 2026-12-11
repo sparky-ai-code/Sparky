@@ -1,6 +1,60 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { insertSilenceAt, resolveReadAloudVoice, wordBoundarySamples } from "./voiceOptions";
+import {
+  insertSilenceAt,
+  resolveReadAloudVoice,
+  sanitizeReadAloudSettings,
+  wordBoundarySamples,
+} from "./voiceOptions";
+
+const LIMITS = {
+  defaultVoice: "F2",
+  defaultSpeed: 1,
+  minSpeed: 0.5,
+  maxSpeed: 2,
+  defaultWordPauseMs: 0,
+  maxWordPauseMs: 500,
+};
+
+describe("sanitizeReadAloudSettings", () => {
+  it("returns the defaults when the settings were never saved", () => {
+    const missing = { voice: undefined, speed: undefined, wordPauseMs: undefined };
+    expect(sanitizeReadAloudSettings(missing, LIMITS)).toEqual({
+      voice: "F2",
+      speed: 1,
+      wordPauseMs: 0,
+    });
+  });
+
+  it("replaces non-numeric and non-finite speed or pause values with the defaults", () => {
+    const nan = { voice: "M2", speed: Number.NaN, wordPauseMs: null };
+    expect(sanitizeReadAloudSettings(nan, LIMITS)).toEqual({ voice: "M2", speed: 1, wordPauseMs: 0 });
+    const text = { voice: "M2", speed: "fast", wordPauseMs: Infinity };
+    expect(sanitizeReadAloudSettings(text, LIMITS)).toEqual({ voice: "M2", speed: 1, wordPauseMs: 0 });
+  });
+
+  it("clamps out-of-range speed and pause values into the supported range", () => {
+    expect(sanitizeReadAloudSettings({ voice: "F2", speed: 9, wordPauseMs: 9000 }, LIMITS)).toEqual({
+      voice: "F2",
+      speed: 2,
+      wordPauseMs: 500,
+    });
+    expect(sanitizeReadAloudSettings({ voice: "F2", speed: 0.01, wordPauseMs: -5 }, LIMITS)).toEqual({
+      voice: "F2",
+      speed: 0.5,
+      wordPauseMs: 0,
+    });
+  });
+
+  it("rounds a fractional pause to whole milliseconds", () => {
+    const fractional = { voice: "F2", speed: 1, wordPauseMs: 120.6 };
+    expect(sanitizeReadAloudSettings(fractional, LIMITS).wordPauseMs).toBe(121);
+  });
+
+  it("falls back to the default voice when the saved voice is empty", () => {
+    expect(sanitizeReadAloudSettings({ voice: "   ", speed: 1, wordPauseMs: 0 }, LIMITS).voice).toBe("F2");
+  });
+});
 
 describe("resolveReadAloudVoice", () => {
   it("keeps a requested voice the model offers", () => {

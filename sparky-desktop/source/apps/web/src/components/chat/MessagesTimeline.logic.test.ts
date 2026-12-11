@@ -4,6 +4,7 @@ import {
   resolveWorkEntryToolKey,
   computeStableMessagesTimelineRows,
   computeMessageDurationStart,
+  deriveHiddenTurnStarts,
   deriveMessagesTimelineRows,
   normalizeCompactToolLabel,
   parseAgentThreadAttribution,
@@ -122,7 +123,7 @@ describe("continued-working divider", () => {
       ],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:06Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(true);
@@ -137,7 +138,7 @@ describe("continued-working divider", () => {
       ],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:01Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:01Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
@@ -153,7 +154,7 @@ describe("continued-working divider", () => {
       ],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:08Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:08Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(true);
@@ -171,7 +172,7 @@ describe("continued-working divider", () => {
       ],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:06Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
@@ -189,7 +190,7 @@ describe("continued-working divider", () => {
       ],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:20Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:20Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
@@ -214,7 +215,7 @@ describe("continued-working divider", () => {
       [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1")],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:06Z" }],
       },
     );
     const dividerIndex = rows.findIndex((row) => row.kind === "continued-working");
@@ -224,7 +225,7 @@ describe("continued-working divider", () => {
     expect(dividerIndex).toBeGreaterThan(lastReplyIndex);
     expect(rows[dividerIndex]).toEqual({
       kind: "continued-working",
-      id: "continued-working:hidden:turn-2",
+      id: "continued-working:hidden:wake-2",
       createdAt: "2026-01-01T00:00:06Z",
       commanderName: "Atlas",
     });
@@ -239,7 +240,7 @@ describe("continued-working divider", () => {
       ],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:08Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:08Z" }],
       },
     );
     const dividerIndex = rows.findIndex((row) => row.kind === "continued-working");
@@ -256,8 +257,8 @@ describe("continued-working divider", () => {
       {
         commanderName: "Atlas",
         hiddenTurnStarts: [
-          { turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" },
-          { turnId: "turn-3" as never, startedAt: "2026-01-01T00:00:09Z" },
+          { key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:06Z" },
+          { key: "wake-3", turnId: null, startedAt: "2026-01-01T00:00:09Z" },
         ],
       },
     );
@@ -269,7 +270,7 @@ describe("continued-working divider", () => {
       [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1", true)],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:06Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
@@ -281,7 +282,7 @@ describe("continued-working divider", () => {
       [message("assistant-1", "assistant", "turn-1"), message("user-1", "user", null)],
       {
         commanderName: "Atlas",
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:06Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
@@ -291,7 +292,7 @@ describe("continued-working divider", () => {
     const rows = derive(
       [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1")],
       {
-        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+        hiddenTurnStarts: [{ key: "wake-2", turnId: null, startedAt: "2026-01-01T00:00:06Z" }],
       },
     );
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
@@ -302,6 +303,149 @@ describe("continued-working divider", () => {
     expect(CONTINUED_WORKING_DIVIDER_TONE_CLASS).toMatch(
       /^text-(muted-foreground|foreground)(\/\d+)?$/,
     );
+  });
+
+  describe("real wake-up runs", () => {
+    // The client holds every loaded message, hidden ones included. ChatView derives the
+    // wake starts from that full list, then renders only the visible messages.
+    type Msg = {
+      id: string;
+      role: "user" | "assistant";
+      turnId: string | null;
+      text: string;
+      createdAt: string;
+      updatedAt: string;
+      streaming: boolean;
+      hidden?: boolean;
+    };
+    const msg = (overrides: Partial<Msg> & Pick<Msg, "id" | "role">): Msg => ({
+      turnId: null,
+      text: overrides.id,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+      streaming: false,
+      ...overrides,
+    });
+    const renderRun = (allMessages: ReadonlyArray<Msg>) => {
+      const hiddenTurnStarts = deriveHiddenTurnStarts(allMessages);
+      const visible = allMessages.filter((m) => m.hidden !== true);
+      const rows = deriveMessagesTimelineRows({
+        timelineEntries: visible.map((m) => ({
+          id: m.id,
+          kind: "message" as const,
+          createdAt: m.createdAt,
+          message: m as never,
+        })),
+        isWorking: false,
+        activeTurnStartedAt: null,
+        turnDiffSummaryByAssistantMessageId: new Map(),
+        revertTurnCountByUserMessageId: new Map(),
+        commanderName: "Atlas",
+        hiddenTurnStarts,
+      });
+      return rows;
+    };
+    const dividers = (rows: ReadonlyArray<{ kind: string }>) =>
+      rows.filter((row) => row.kind === "continued-working");
+
+    it("shows one divider after the last visible reply for a run of wakes", () => {
+      // Visible reply, then three wakes in a row: the first writes a reply, the second
+      // runs tools only and writes none, the third writes a reply. No visible message between.
+      const rows = renderRun([
+        msg({ id: "user-1", role: "user", createdAt: "2026-01-01T00:00:00Z" }),
+        msg({
+          id: "assistant-1",
+          role: "assistant",
+          turnId: "turn-1",
+          createdAt: "2026-01-01T00:00:10Z",
+          updatedAt: "2026-01-01T00:00:10Z",
+        }),
+        msg({ id: "wake-1", role: "user", hidden: true, createdAt: "2026-01-01T00:01:00Z" }),
+        msg({
+          id: "hidden-1",
+          role: "assistant",
+          turnId: "turn-2",
+          hidden: true,
+          createdAt: "2026-01-01T00:01:05Z",
+          updatedAt: "2026-01-01T00:01:30Z",
+        }),
+        msg({ id: "wake-2", role: "user", hidden: true, createdAt: "2026-01-01T00:02:00Z" }),
+        msg({ id: "wake-3", role: "user", hidden: true, createdAt: "2026-01-01T00:03:00Z" }),
+        msg({
+          id: "hidden-3",
+          role: "assistant",
+          turnId: "turn-4",
+          hidden: true,
+          createdAt: "2026-01-01T00:03:05Z",
+          updatedAt: "2026-01-01T00:03:40Z",
+        }),
+      ]);
+
+      expect(dividers(rows)).toEqual([
+        {
+          kind: "continued-working",
+          id: "continued-working:hidden:wake-1",
+          createdAt: "2026-01-01T00:01:00Z",
+          commanderName: "Atlas",
+        },
+      ]);
+      const replyIndex = rows.findIndex((row) => row.id === "assistant-1");
+      const dividerIndex = rows.findIndex((row) => row.kind === "continued-working");
+      expect(dividerIndex).toBeGreaterThan(replyIndex);
+      // The hidden prompts and replies never reach the visible rows.
+      const hiddenRowIds = rows.filter((row) => /^(wake|hidden)-/.test(row.id));
+      expect(hiddenRowIds).toEqual([]);
+    });
+
+    it("shows the divider for a single wake that runs tools and writes no reply", () => {
+      const rows = renderRun([
+        msg({ id: "user-1", role: "user", createdAt: "2026-01-01T00:00:00Z" }),
+        msg({
+          id: "assistant-1",
+          role: "assistant",
+          turnId: "turn-1",
+          createdAt: "2026-01-01T00:00:10Z",
+          updatedAt: "2026-01-01T00:00:10Z",
+        }),
+        msg({ id: "wake-1", role: "user", hidden: true, createdAt: "2026-01-01T00:01:00Z" }),
+      ]);
+      expect(dividers(rows)).toHaveLength(1);
+    });
+
+    it("places the run's divider before a visible message sent after the wakes", () => {
+      const rows = renderRun([
+        msg({ id: "user-1", role: "user", createdAt: "2026-01-01T00:00:00Z" }),
+        msg({
+          id: "assistant-1",
+          role: "assistant",
+          turnId: "turn-1",
+          createdAt: "2026-01-01T00:00:10Z",
+          updatedAt: "2026-01-01T00:00:10Z",
+        }),
+        msg({ id: "wake-1", role: "user", hidden: true, createdAt: "2026-01-01T00:01:00Z" }),
+        msg({ id: "user-2", role: "user", createdAt: "2026-01-01T00:05:00Z" }),
+      ]);
+      const dividerIndex = rows.findIndex((row) => row.kind === "continued-working");
+      const userIndex = rows.findIndex((row) => row.id === "user-2");
+      expect(dividerIndex).toBeGreaterThan(-1);
+      expect(dividerIndex).toBeLessThan(userIndex);
+    });
+
+    it("derives a start from each hidden prompt only, never from visible messages", () => {
+      expect(
+        deriveHiddenTurnStarts([
+          msg({ id: "user-1", role: "user", createdAt: "2026-01-01T00:00:00Z" }),
+          msg({ id: "wake-1", role: "user", hidden: true, createdAt: "2026-01-01T00:01:00Z" }),
+          msg({
+            id: "hidden-1",
+            role: "assistant",
+            turnId: "turn-2",
+            hidden: true,
+            createdAt: "2026-01-01T00:01:05Z",
+          }),
+        ]),
+      ).toEqual([{ key: "wake-1", turnId: null, startedAt: "2026-01-01T00:01:00Z" }]);
+    });
   });
 });
 

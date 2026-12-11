@@ -511,11 +511,39 @@ function isAgentStatusWorkEntry(entry: WorkLogEntry): boolean {
 
 /** A Commander turn whose messages are hidden from the visible timeline. */
 export interface HiddenTurnStart {
-  readonly turnId: TurnId;
+  /** Unique per start: the id of the hidden prompt that began the turn. */
+  readonly key: string;
+  /** Null for a prompt-based start: the prompt has no turn id, and the divider does not need one. */
+  readonly turnId: TurnId | null;
   readonly startedAt: string;
 }
 
+/** The message fields that deriveHiddenTurnStarts reads. */
+export interface HiddenStartMessage {
+  readonly id: string;
+  readonly role: string;
+  readonly hidden?: boolean | undefined;
+  readonly createdAt: string;
+}
+
 const NO_HIDDEN_TURN_STARTS: ReadonlyArray<HiddenTurnStart> = [];
+
+/**
+ * Every Commander-internal turn starts with a hidden user prompt, and every wake
+ * has one. Its reply is hidden too, but a wake that only runs tools writes no
+ * reply, so the reply cannot mark the start. The prompt is the start.
+ */
+export function deriveHiddenTurnStarts(
+  messages: ReadonlyArray<HiddenStartMessage>,
+): ReadonlyArray<HiddenTurnStart> {
+  return messages.flatMap((message) =>
+    message.hidden === true &&
+    message.role === "user" &&
+    Number.isFinite(Date.parse(message.createdAt))
+      ? [{ key: message.id, turnId: null, startedAt: message.createdAt }]
+      : [],
+  );
+}
 
 /**
  * Finds agent-status entries that resume a Commander after its last settled
@@ -532,6 +560,7 @@ function deriveContinuedWorkingEntryIds(
   const hiddenStarts = hiddenTurnStarts
     .map((turn) => ({ turnId: turn.turnId, ms: Date.parse(turn.startedAt) }))
     .filter((turn) => Number.isFinite(turn.ms));
+  // A hidden start has no turn id yet, so it always counts as a different turn.
   // A hidden turn that began after the status and no later than `untilMs` means
   // the status resumed the Commander. A turn already running before it does not.
   const hiddenTurnStartedWithin = (
@@ -627,7 +656,7 @@ function deriveHiddenResumes(
   timelineEntries: ReadonlyArray<TimelineEntry>,
   unsettledTurnId: TurnId | null,
   hiddenTurnStarts: ReadonlyArray<HiddenTurnStart>,
-): ReadonlyArray<{ readonly turnId: TurnId; readonly startedAt: string; readonly ms: number }> {
+): ReadonlyArray<{ readonly key: string; readonly startedAt: string; readonly ms: number }> {
   const statusMs = timelineEntries.flatMap((entry) =>
     entry.kind === "work" && isAgentStatusWorkEntry(entry.entry)
       ? [Date.parse(entry.createdAt)]
@@ -637,7 +666,7 @@ function deriveHiddenResumes(
     .map((turn) => ({ ...turn, ms: Date.parse(turn.startedAt) }))
     .filter((turn) => Number.isFinite(turn.ms))
     .toSorted((a, b) => a.ms - b.ms);
-  const resumes: Array<{ turnId: TurnId; startedAt: string; ms: number }> = [];
+  const resumes: Array<{ key: string; startedAt: string; ms: number }> = [];
   const resumedReplyIds = new Set<string>();
 
   for (const turn of starts) {
@@ -661,7 +690,7 @@ function deriveHiddenResumes(
     const replyMs = Date.parse(reply.createdAt);
     if (statusMs.some((ms) => ms >= replyMs)) continue;
     resumedReplyIds.add(reply.id);
-    resumes.push({ turnId: turn.turnId, startedAt: turn.startedAt, ms: turn.ms });
+    resumes.push({ key: turn.key, startedAt: turn.startedAt, ms: turn.ms });
   }
   return resumes;
 }
@@ -797,7 +826,7 @@ export function deriveMessagesTimelineRows(input: {
             ms: resume.ms,
             row: {
               kind: "continued-working" as const,
-              id: `continued-working:hidden:${resume.turnId}`,
+              id: `continued-working:hidden:${resume.key}`,
               createdAt: resume.startedAt,
               commanderName,
             },

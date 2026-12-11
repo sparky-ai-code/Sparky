@@ -1,7 +1,31 @@
 import { EnvironmentId } from "@sparky/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { shouldShowOpenInPicker } from "./ChatHeader";
+import { formatHeaderThreadTitle, shouldShowOpenInPicker } from "./ChatHeader";
+
+describe("formatHeaderThreadTitle", () => {
+  it("keeps titles of five words or fewer unchanged", () => {
+    expect(formatHeaderThreadTitle("Fix login bug")).toBe("Fix login bug");
+    expect(formatHeaderThreadTitle("one two three four five")).toBe("one two three four five");
+  });
+
+  it("cuts titles longer than five words to five words and appends three dots", () => {
+    expect(formatHeaderThreadTitle("one two three four five six seven")).toBe(
+      "one two three four five...",
+    );
+  });
+
+  it("counts words on whitespace, collapsing repeated spaces", () => {
+    expect(formatHeaderThreadTitle("one   two  three\tfour five six")).toBe(
+      "one two three four five...",
+    );
+  });
+
+  it("returns an empty or whitespace-only title unchanged", () => {
+    expect(formatHeaderThreadTitle("")).toBe("");
+    expect(formatHeaderThreadTitle("   ")).toBe("   ");
+  });
+});
 
 describe("shouldShowOpenInPicker", () => {
   const primaryEnvironmentId = EnvironmentId.make("environment-primary");

@@ -69,6 +69,7 @@ import { recordCompletedTurnUsage } from "../account/usageTelemetry";
 import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { useDiffPanelStore } from "../diffPanelStore";
+import { useThreadLocalRunStore } from "../threadLocalRunStore";
 import {
   collapseExpandedComposerCursor,
   parseStandaloneComposerSlashCommand,
@@ -542,6 +543,7 @@ function useLocalDispatchState(input: {
     beginLocalDispatch,
     resetLocalDispatch,
     localDispatchStartedAt: activeLocalDispatch?.startedAt ?? null,
+    localDispatchBaselineTurnId: activeLocalDispatch?.latestTurnTurnId ?? null,
     isPreparingWorktree: activeLocalDispatch?.preparingWorktree ?? false,
     isSendBusy: activeLocalDispatch !== null,
   };
@@ -2136,6 +2138,7 @@ function ChatViewContent(props: ChatViewProps) {
     beginLocalDispatch,
     resetLocalDispatch,
     localDispatchStartedAt,
+    localDispatchBaselineTurnId,
     isPreparingWorktree,
     isSendBusy,
   } = useLocalDispatchState({
@@ -2146,6 +2149,22 @@ function ChatViewContent(props: ChatViewProps) {
     activePendingUserInput: activePendingUserInput?.requestId ?? null,
     threadError,
   });
+  // Publish the client send time so the sidebar row can count from it before the backend
+  // starts its turn. Entries are not cleared on server acknowledgement: the sidebar keeps the
+  // earlier start until the run settles. The threadError effect below drops failed sends.
+  const setThreadLocalRun = useThreadLocalRunStore((state) => state.setThreadLocalRun);
+  const clearThreadLocalRun = useThreadLocalRunStore((state) => state.clearThreadLocalRun);
+  useEffect(() => {
+    if (activeThreadKey === null || localDispatchStartedAt === null) return;
+    setThreadLocalRun(activeThreadKey, {
+      startedAt: localDispatchStartedAt,
+      baselineTurnId: localDispatchBaselineTurnId,
+    });
+  }, [activeThreadKey, localDispatchBaselineTurnId, localDispatchStartedAt, setThreadLocalRun]);
+  useEffect(() => {
+    if (activeThreadKey === null || !threadError) return;
+    clearThreadLocalRun(activeThreadKey);
+  }, [activeThreadKey, clearThreadLocalRun, threadError]);
   const isWorking = phase === "running" || isSendBusy || isConnecting || isRevertingCheckpoint;
   const activeWorkStartedAt =
     phase === "running" && steeringStartedAt !== null

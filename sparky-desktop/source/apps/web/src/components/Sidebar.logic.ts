@@ -9,6 +9,7 @@ import {
   type ThreadSortInput,
 } from "../lib/threadSort";
 import type { SidebarThreadSummary, Thread } from "../types";
+import type { ThreadLocalRun } from "../threadLocalRunStore";
 import { cn } from "../lib/utils";
 import { formatDuration, isLatestTurnSettled } from "../session-logic";
 import { resolveServerBackedAppStageLabel } from "../branding.logic";
@@ -117,20 +118,60 @@ export interface ThreadStatusPill {
   pulse: boolean;
 }
 
-export function formatThreadRunDuration(
-  thread: Pick<SidebarThreadSummary, "latestTurn" | "session">,
-  nowMs = Date.now(),
-): string | null {
-  const startedAt = thread.latestTurn?.startedAt;
-  if (!startedAt) return null;
+type ThreadRunTiming = Pick<SidebarThreadSummary, "latestTurn" | "session">;
 
-  const startedAtMs = Date.parse(startedAt);
-  if (!Number.isFinite(startedAtMs)) return null;
+/** The backend has started a turn for this run once the latest turn is not the send-time turn. */
+export function isLocalRunAcknowledged(thread: ThreadRunTiming, run: ThreadLocalRun): boolean {
+  const latestTurn = thread.latestTurn;
+  return latestTurn != null && latestTurn.turnId !== run.baselineTurnId;
+}
+
+/** A local run is over once the backend has acknowledged it and that turn has settled. */
+export function isLocalRunFinished(thread: ThreadRunTiming, run: ThreadLocalRun): boolean {
+  if (!isLocalRunAcknowledged(thread, run)) return false;
+  return (
+    isLatestTurnSettled(thread.latestTurn, thread.session) || thread.latestTurn?.state === "error"
+  );
+}
+
+/** Sent from this client, and the backend has not started its turn yet. */
+export function isLocalThreadRunPending(
+  thread: ThreadRunTiming,
+  run: ThreadLocalRun | null | undefined,
+): boolean {
+  if (!run) return false;
+  if (thread.session?.status === "error") return false;
+  return !isLocalRunAcknowledged(thread, run);
+}
+
+export function formatThreadRunDuration(
+  thread: ThreadRunTiming,
+  nowMs = Date.now(),
+  localRun: ThreadLocalRun | null = null,
+): string | null {
+  const activeLocalRun = localRun && !isLocalRunFinished(thread, localRun) ? localRun : null;
+  const localStartedAtMs = activeLocalRun ? Date.parse(activeLocalRun.startedAt) : Number.NaN;
+
+  if (activeLocalRun && !isLocalRunAcknowledged(thread, activeLocalRun)) {
+    // Counting starts at the client send time, so it does not wait for the backend.
+    if (!Number.isFinite(localStartedAtMs)) return null;
+    return formatDuration(nowMs - localStartedAtMs);
+  }
+
+  // Once the backend has a turn for this run, keep the earlier of the two starts
+  // so the timer never jumps forward when the backend's start event arrives.
+  const latestTurn = thread.latestTurn;
+  const backendStartedAtMs = latestTurn?.startedAt ? Date.parse(latestTurn.startedAt) : Number.NaN;
+  const startCandidates = [localStartedAtMs, backendStartedAtMs].filter((value) =>
+    Number.isFinite(value),
+  );
+  if (startCandidates.length === 0) return null;
+  const startedAtMs = Math.min(...startCandidates);
 
   const isRunning =
     (thread.session?.status === "running" && thread.session.activeTurnId != null) ||
     thread.session?.status === "starting";
-  const endedAt = thread.latestTurn.completedAt ?? (isRunning ? null : thread.session?.updatedAt);
+  const endedAt = latestTurn?.completedAt ?? (isRunning ? null : thread.session?.updatedAt);
   const endedAtMs = endedAt ? Date.parse(endedAt) : nowMs;
   if (!Number.isFinite(endedAtMs) || endedAtMs < startedAtMs) return null;
 
@@ -157,6 +198,7 @@ type ThreadStatusInput = Pick<
   | "session"
 > & {
   lastVisitedAt?: string | undefined;
+  localRun?: ThreadLocalRun | null | undefined;
 };
 
 export interface ThreadJumpHintVisibilityController {
@@ -531,6 +573,15 @@ export function resolveThreadStatusPill(input: {
   if (thread.session?.status === "starting") {
     return {
       label: "Connecting",
+      colorClass: "text-sky-600 dark:text-sky-300/80",
+      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      pulse: true,
+    };
+  }
+
+  if (isLocalThreadRunPending(thread, thread.localRun)) {
+    return {
+      label: "Working",
       colorClass: "text-sky-600 dark:text-sky-300/80",
       dotClass: "bg-sky-500 dark:bg-sky-300/80",
       pulse: true,

@@ -221,6 +221,7 @@ import {
   resolveSidebarNewThreadEnvMode,
   resolveSidebarStageBadgeLabel,
   formatThreadRunDuration,
+  isLocalRunFinished,
   resolveThreadRowClassName,
   resolveThreadStatusPill,
   orderItemsByPreferredIds,
@@ -229,6 +230,7 @@ import {
   useThreadJumpHintVisibility,
   ThreadStatusPill,
 } from "./Sidebar.logic";
+import { useThreadLocalRunStore } from "../threadLocalRunStore";
 import { sortThreads } from "../lib/threadSort";
 import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -547,16 +549,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const isThreadRunning =
     thread.session?.status === "running" && thread.session.activeTurnId != null;
+  // Set when this client sends a message, so the row counts from the send and not from the
+  // backend's turn start. Cleared once the backend's turn for that send has settled.
+  const localRun = useThreadLocalRunStore((state) => state.byThreadKey[threadKey] ?? null);
+  const localRunFinished = localRun !== null && isLocalRunFinished(thread, localRun);
+  const clearThreadLocalRun = useThreadLocalRunStore((state) => state.clearThreadLocalRun);
+  useEffect(() => {
+    if (localRunFinished) clearThreadLocalRun(threadKey);
+  }, [clearThreadLocalRun, localRunFinished, threadKey]);
   const threadStatus = resolveThreadStatusPill({
     thread: {
       ...thread,
       lastVisitedAt,
+      localRun,
     },
   });
   useRelativeTimeTick(
     threadStatus?.label === "Working" || threadStatus?.label === "Connecting" ? 1_000 : 60_000,
   );
-  const runDurationLabel = formatThreadRunDuration(thread);
+  const runDurationLabel = formatThreadRunDuration(thread, Date.now(), localRun);
   const modelProvider = getModelProviderPresentation({ slug: thread.modelSelection.model });
   const ModelProviderIcon = modelProvider?.Icon ?? null;
   const commanders = useCommanderActions();
@@ -891,7 +902,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {runDurationLabel ? (
               <span
                 className={`shrink-0 tabular-nums ${
-                  isThreadRunning ? "text-sky-500 dark:text-sky-300" : "text-muted-foreground/70"
+                  isThreadRunning || threadStatus?.label === "Working"
+                    ? "text-sky-500 dark:text-sky-300"
+                    : "text-muted-foreground/70"
                 }`}
                 title={`Agent run duration: ${runDurationLabel}`}
               >

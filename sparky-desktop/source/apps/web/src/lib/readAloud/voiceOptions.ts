@@ -3,6 +3,43 @@
  * speech worker, so this module must not touch DOM, worker, or model APIs.
  */
 
+export type ReadAloudSettingsInput = {
+  readonly voice: unknown;
+  readonly speed: unknown;
+  readonly wordPauseMs: unknown;
+};
+
+export type ReadAloudSettingsLimits = {
+  readonly defaultVoice: string;
+  readonly defaultSpeed: number;
+  readonly minSpeed: number;
+  readonly maxSpeed: number;
+  readonly defaultWordPauseMs: number;
+  readonly maxWordPauseMs: number;
+};
+
+/**
+ * Turns read-aloud settings into values the speech model can use. A missing, non-numeric,
+ * or out-of-range value falls back to its default or is clamped, so a bad saved value can
+ * never reach the synthesis step as NaN or undefined.
+ */
+export function sanitizeReadAloudSettings(
+  input: ReadAloudSettingsInput,
+  limits: ReadAloudSettingsLimits,
+): { readonly voice: string; readonly speed: number; readonly wordPauseMs: number } {
+  const voice =
+    typeof input.voice === "string" && input.voice.trim() ? input.voice.trim() : limits.defaultVoice;
+  const speed =
+    typeof input.speed === "number" && Number.isFinite(input.speed)
+      ? Math.min(limits.maxSpeed, Math.max(limits.minSpeed, input.speed))
+      : limits.defaultSpeed;
+  const wordPauseMs =
+    typeof input.wordPauseMs === "number" && Number.isFinite(input.wordPauseMs)
+      ? Math.min(limits.maxWordPauseMs, Math.max(0, Math.round(input.wordPauseMs)))
+      : limits.defaultWordPauseMs;
+  return { voice, speed, wordPauseMs };
+}
+
 /** Pick the requested voice if the model offers it, else the default voice, else the first. */
 export function resolveReadAloudVoice(
   voices: readonly string[],

@@ -2,7 +2,14 @@
  * Main-thread side of read-aloud: preloads the speech model in a worker,
  * synthesizes text on request, and plays the result.
  */
-import { DEFAULT_READ_ALOUD_VOICE } from "@sparky/contracts/settings";
+import {
+  DEFAULT_READ_ALOUD_SPEED,
+  DEFAULT_READ_ALOUD_VOICE,
+  DEFAULT_READ_ALOUD_WORD_PAUSE_MS,
+  MAX_READ_ALOUD_SPEED,
+  MAX_READ_ALOUD_WORD_PAUSE_MS,
+  MIN_READ_ALOUD_SPEED,
+} from "@sparky/contracts/settings";
 
 import { isElectron } from "~/env";
 import {
@@ -11,13 +18,22 @@ import {
 } from "~/environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "~/environments/primary/target";
 
-import type {
-  ReadAloudRequest,
-  ReadAloudResponse,
-  ReadAloudSuccess,
-  ReadAloudVoiceOptions,
-} from "./readAloud.worker";
-import { resolveReadAloudVoice } from "./voiceOptions";
+import type { ReadAloudRequest, ReadAloudResponse, ReadAloudSuccess } from "./readAloud.worker";
+import {
+  resolveReadAloudVoice,
+  sanitizeReadAloudSettings,
+  type ReadAloudSettingsInput,
+  type ReadAloudSettingsLimits,
+} from "./voiceOptions";
+
+const READ_ALOUD_SETTINGS_LIMITS: ReadAloudSettingsLimits = {
+  defaultVoice: DEFAULT_READ_ALOUD_VOICE,
+  defaultSpeed: DEFAULT_READ_ALOUD_SPEED,
+  minSpeed: MIN_READ_ALOUD_SPEED,
+  maxSpeed: MAX_READ_ALOUD_SPEED,
+  defaultWordPauseMs: DEFAULT_READ_ALOUD_WORD_PAUSE_MS,
+  maxWordPauseMs: MAX_READ_ALOUD_WORD_PAUSE_MS,
+};
 
 // The speech model is served by the environment's own server. On a hosted static
 // frontend that server is elsewhere, so read-aloud controls stay hidden there.
@@ -68,8 +84,13 @@ function getWorker(): Worker {
       entry.reject(new Error(event.data.error));
     }
   });
-  created.addEventListener("error", () => {
-    resetWorker(new Error("The speech worker stopped unexpectedly."));
+  created.addEventListener("error", (event: ErrorEvent) => {
+    // Keep the worker's own message when it has one, so the cause is not hidden.
+    const detail = event.message ? ` ${event.message}` : "";
+    resetWorker(new Error(`The speech worker stopped unexpectedly.${detail}`));
+  });
+  created.addEventListener("messageerror", () => {
+    resetWorker(new Error("The speech worker sent a reply that could not be read."));
   });
   worker = created;
   return created;
@@ -139,10 +160,12 @@ export function listReadAloudVoices(): Promise<readonly string[]> {
  */
 export async function synthesizeSpeech(
   text: string,
-  settings: ReadAloudVoiceOptions,
+  settings: ReadAloudSettingsInput,
 ): Promise<ArrayBuffer> {
+  // Saved settings may be missing or out of range; clamp or default them before use.
+  const sanitized = sanitizeReadAloudSettings(settings, READ_ALOUD_SETTINGS_LIMITS);
   const voices = await preloadReadAloud();
-  const voice = resolveReadAloudVoice(voices, settings.voice, DEFAULT_READ_ALOUD_VOICE);
+  const voice = resolveReadAloudVoice(voices, sanitized.voice, DEFAULT_READ_ALOUD_VOICE);
   if (!voice) {
     throw new Error("The speech model offers no voices.");
   }
@@ -150,7 +173,7 @@ export async function synthesizeSpeech(
     type: "speak",
     id: nextRequestId++,
     text,
-    options: { voice, speed: settings.speed, wordPauseMs: settings.wordPauseMs },
+    options: { voice, speed: sanitized.speed, wordPauseMs: sanitized.wordPauseMs },
   });
   if (!response.wav) {
     throw new Error("The speech model returned no audio.");

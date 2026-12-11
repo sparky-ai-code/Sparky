@@ -72,7 +72,19 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 function setup() {
   const commands: OrchestrationCommand[] = [];
   const inboxWrites: Array<{ commanderId: string; threadId: string; text: string }> = [];
+  // Unread inbox entries, one element per message, keyed by Commander. Reading (sparky_inbox_check)
+  // removes them, as the real inbox does.
+  const unread: string[] = [];
   let counter = 0;
+  const agentInbox = {
+    // The host wakes the Commander after every inbox write, as the layer's listener does.
+    enqueue: async (input: { commanderId: string; threadId: string; text: string }) => {
+      inboxWrites.push(input);
+      unread.push(input.commanderId);
+      automation.wakeCommander(input.commanderId);
+    },
+    pendingCount: async (commanderId: string) => unread.filter((id) => id === commanderId).length,
+  };
   const automation = makeCommanderAutomation({
     triggers: store,
     activityLog: { appendActivity: async () => undefined },
@@ -81,20 +93,20 @@ function setup() {
     },
     judgeFor: () => async () => ({ matchesGoal: true }),
     commanderThread: async () => commanderThreadFake,
-    agentInbox: {
-      // The host wakes the Commander after every inbox write, as the layer's listener does.
-      enqueue: async (input) => {
-        inboxWrites.push(input);
-        automation.wakeCommander(input.commanderId);
-      },
-    },
+    agentInbox,
     readAgent: async () => null,
     isActiveCommander: async () => true,
     newId: () => `id-${++counter}`,
     now: () => "2026-12-10T10:00:00.000Z",
   });
   const starts = () => commands.filter((c) => c.type === "thread.turn.start");
-  return { automation, commands, inboxWrites, starts };
+  // A Commander turn's sparky_inbox_check: reads and clears every unread message.
+  const readInbox = (commanderId: string) => {
+    for (let i = unread.length - 1; i >= 0; i -= 1) {
+      if (unread[i] === commanderId) unread.splice(i, 1);
+    }
+  };
+  return { automation, commands, inboxWrites, starts, agentInbox, readInbox };
 }
 
 describe("Commander wake-up", () => {
@@ -177,9 +189,10 @@ describe("Commander wake-up", () => {
     expect(starts()).toHaveLength(2);
   });
 
-  it("starts an on-demand wake for an idle Commander, but not for a running one", async () => {
-    const { automation, starts } = setup();
+  it("starts an on-demand wake for an idle Commander with unread mail, but not for a running one", async () => {
+    const { automation, agentInbox, starts } = setup();
     await automation.handleOrchestrationEvent(session("cmd", "running"));
+    await agentInbox.enqueue({ commanderId: "cmd", threadId: "bg-1", text: "note" });
     automation.wakeCommander("cmd");
     await flush();
     expect(starts()).toHaveLength(0);
@@ -201,6 +214,59 @@ describe("Commander wake-up", () => {
     for (const turn of turns) {
       expect(turn.type === "thread.turn.start" && turn.message.hidden).toBe(true);
     }
+  });
+});
+
+describe("Commander wake-up needs an unread message", () => {
+  it("sends no wake-up when the inbox is empty", async () => {
+    const { automation, starts } = setup();
+    automation.wakeCommander("cmd");
+    await flush();
+    expect(starts()).toHaveLength(0);
+  });
+
+  it("sends exactly one wake-up for one unread message, even when requested again", async () => {
+    const { automation, inboxWrites, starts } = setup();
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
+    await automation.handleOrchestrationEvent(approvalRequested("bg-1"));
+    automation.wakeCommander("cmd");
+    automation.wakeCommander("cmd");
+    await flush();
+
+    expect(inboxWrites).toHaveLength(1);
+    expect(starts()).toHaveLength(1);
+    const turn = starts()[0];
+    expect(turn?.type === "thread.turn.start" && turn.message.text).toBe(INBOX_WAKE_TEXT);
+  });
+
+  it("sends no wake-up for a queued wake whose message the running turn already read", async () => {
+    const { automation, readInbox, starts } = setup();
+    await automation.handleOrchestrationEvent(session("cmd", "running"));
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
+    await automation.handleOrchestrationEvent(approvalRequested("bg-1"));
+    // The running turn calls sparky_inbox_check before it ends, so the message is no longer unread.
+    readInbox("cmd");
+    await automation.handleOrchestrationEvent(session("cmd", "ready"));
+    await flush();
+
+    expect(starts()).toHaveLength(0);
+  });
+
+  it("does not re-send a wake-up for messages that were already read", async () => {
+    const { automation, readInbox, starts } = setup();
+    await automation.handleOrchestrationEvent(userMessage("bg-1"));
+    await automation.handleOrchestrationEvent(approvalRequested("bg-1"));
+    await flush();
+    expect(starts()).toHaveLength(1);
+
+    // The wake turn reads the inbox and ends. No new message arrives.
+    readInbox("cmd");
+    await automation.handleOrchestrationEvent(session("cmd", "running"));
+    await automation.handleOrchestrationEvent(session("cmd", "ready"));
+    automation.wakeCommander("cmd");
+    await flush();
+
+    expect(starts()).toHaveLength(1);
   });
 });
 

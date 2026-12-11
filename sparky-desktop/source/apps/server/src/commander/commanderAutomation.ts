@@ -98,6 +98,8 @@ export interface CommanderAutomationInput {
    */
   readonly agentInbox: {
     readonly enqueue: (input: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => Promise<void>;
+    /** Unread messages waiting for a Commander right now. Reads nothing. */
+    readonly pendingCount: (commanderId: string) => Promise<number>;
   };
   /** Reads a background agent's session now. Null when the thread is gone. */
   readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
@@ -145,14 +147,18 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
   });
 
   // A wake reads the inbox in a hidden turn. It never starts while the Commander is running.
+  // It starts only when the inbox still has unread messages. A wake queued during a running turn
+  // can outlive the messages it was for: that turn's sparky_inbox_check reads and clears them.
   const wakeGate = makeCommanderWakeGate({
-    start: (commanderId) =>
-      inbox.send(commanderId, {
+    start: async (commanderId) => {
+      if ((await input.agentInbox.pendingCount(commanderId)) === 0) return;
+      await inbox.send(commanderId, {
         messageId: input.newId(),
         source: "inbox",
         summary: "Inbox wake",
         text: INBOX_WAKE_TEXT,
-      }),
+      });
+    },
   });
 
   // An agent outcome goes to the Commander's hidden inbox, out of the user's chat. The host wakes the

@@ -32,7 +32,11 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { enqueueAgentInboxMessage, onAgentInboxEnqueued } from "../persistence/AgentInbox.ts";
+import {
+  countAgentInboxMessages,
+  enqueueAgentInboxMessage,
+  onAgentInboxEnqueued,
+} from "../persistence/AgentInbox.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -168,7 +172,13 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       );
       return { projectId, runtimeMode, modelSelection };
     },
-    agentInbox: { enqueue: enqueueInbox },
+    agentInbox: {
+      enqueue: enqueueInbox,
+      pendingCount: (commanderId) =>
+        Effect.runPromise(
+          countAgentInboxMessages(commanderId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        ),
+    },
     isActiveCommander: async (commanderId) => {
       const record = await commanderStore.get(commanderId);
       return record?.active ?? false;

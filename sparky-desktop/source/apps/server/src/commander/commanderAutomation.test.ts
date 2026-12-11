@@ -30,6 +30,7 @@ afterEach(async () => {
 // Inbox port for tests that do not exercise the inbox itself.
 const agentInboxFake = {
   enqueue: async () => undefined,
+  pendingCount: async () => 0,
 };
 
 // Commander thread settings for background thread creation in tests.

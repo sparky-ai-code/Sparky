@@ -107,12 +107,13 @@ export function describeReferenceAttachments(input: {
   for (const attachment of input.attachments) {
     if (attachment.type === "image") continue;
     if (attachment.type === "folder") {
-      lines.push(`- Folder "${attachment.name}": ${attachment.path}`);
+      // Names are JSON-quoted so a hostile name cannot break out of its line.
+      lines.push(`- Folder ${JSON.stringify(attachment.name)}: ${attachment.path}`);
       continue;
     }
     const path = resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment });
     lines.push(
-      `- File "${attachment.name}" (${attachment.mimeType}, ${attachment.sizeBytes} bytes): ${path ?? "unavailable"}`,
+      `- File ${JSON.stringify(attachment.name)} (${attachment.mimeType}, ${attachment.sizeBytes} bytes): ${path ?? "unavailable"}`,
     );
   }
   return lines;

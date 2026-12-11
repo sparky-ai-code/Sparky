@@ -3,13 +3,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import {
-  type ChatAttachment,
+  CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS,
   type ClientOrchestrationCommand,
   type IsoDateTime,
   type OrchestrationCommand,
   OrchestrationDispatchCommandError,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS,
 } from "@sparky/contracts";
 
 import { createAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
@@ -106,6 +107,17 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
       return canonicalCommand as OrchestrationCommand;
     }
 
+    const uploadDataUrlChars = canonicalCommand.message.attachments.reduce(
+      (total, attachment) =>
+        attachment.type === "folder" ? total : total + attachment.dataUrl.length,
+      0,
+    );
+    if (uploadDataUrlChars > PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS) {
+      return yield* new OrchestrationDispatchCommandError({
+        message: `Turn uploads total ${uploadDataUrlChars} characters, over the ${PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS}-character limit per message. Attach fewer or smaller files.`,
+      });
+    }
+
     const normalizedAttachments = yield* Effect.forEach(
       canonicalCommand.message.attachments,
       (attachment) =>
@@ -117,14 +129,26 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
             });
           }
 
-          // A folder is only a path. There are no bytes to decode or persist.
           if (attachment.type === "folder") {
+            // Folders are referenced in place, never copied, so only check that the path is a real directory.
+            const folderPath = attachment.path.trim();
+            if (!path.isAbsolute(folderPath) || folderPath.includes("\0")) {
+              return yield* new OrchestrationDispatchCommandError({
+                message: `Folder attachment '${attachment.name}' must be an absolute path.`,
+              });
+            }
+            const stat = yield* Effect.result(fileSystem.stat(folderPath));
+            if (stat._tag === "Failure" || stat.success.type !== "Directory") {
+              return yield* new OrchestrationDispatchCommandError({
+                message: `Folder attachment '${attachment.name}' does not exist or is not a directory.`,
+              });
+            }
             return {
               type: "folder" as const,
               id: attachmentId,
               name: attachment.name,
-              path: attachment.path,
-            } satisfies ChatAttachment;
+              path: folderPath,
+            };
           }
 
           const isImage = attachment.type === "image";
@@ -137,26 +161,40 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
             });
           }
 
-          const bytes = Buffer.from(parsed.base64, "base64");
-          const maxBytes = isImage
-            ? PROVIDER_SEND_TURN_MAX_IMAGE_BYTES
-            : PROVIDER_SEND_TURN_MAX_FILE_BYTES;
-          if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
+          // The persisted MIME type comes from the data URL header, so check it against the stored schema.
+          if (parsed.mimeType.length > CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS) {
             return yield* new OrchestrationDispatchCommandError({
-              message: `${isImage ? "Image" : "File"} attachment '${attachment.name}' is empty or too large.`,
+              message: `Attachment '${attachment.name}' has a MIME type longer than ${CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS} characters.`,
             });
           }
 
-          const persistedAttachment: ChatAttachment = isImage
+          const bytes = Buffer.from(parsed.base64, "base64");
+          if (bytes.byteLength === 0) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: `Attachment '${attachment.name}' is empty.`,
+            });
+          }
+          if (isImage && bytes.byteLength > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: `Image attachment '${attachment.name}' is too large: ${bytes.byteLength} bytes exceeds the ${PROVIDER_SEND_TURN_MAX_IMAGE_BYTES}-byte limit.`,
+            });
+          }
+          if (!isImage && bytes.byteLength > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
+            return yield* new OrchestrationDispatchCommandError({
+              message: `File '${attachment.name}' is too large: ${bytes.byteLength} bytes exceeds the ${PROVIDER_SEND_TURN_MAX_FILE_BYTES}-byte limit.`,
+            });
+          }
+
+          const persistedAttachment = isImage
             ? {
-                type: "image",
+                type: "image" as const,
                 id: attachmentId,
                 name: attachment.name,
                 mimeType: parsed.mimeType.toLowerCase(),
                 sizeBytes: bytes.byteLength,
               }
             : {
-                type: "file",
+                type: "file" as const,
                 id: attachmentId,
                 name: attachment.name,
                 mimeType: parsed.mimeType.toLowerCase(),

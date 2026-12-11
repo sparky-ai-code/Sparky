@@ -158,8 +158,20 @@ export const PROVIDER_SEND_TURN_MAX_ATTACHMENTS = 8;
 export const PROVIDER_SEND_TURN_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const PROVIDER_SEND_TURN_MAX_FILE_BYTES = 25 * 1024 * 1024;
 const PROVIDER_SEND_TURN_MAX_IMAGE_DATA_URL_CHARS = 14_000_000;
-// Base64 of PROVIDER_SEND_TURN_MAX_FILE_BYTES is about 34.9M chars; the rest is the data URL prefix.
-const PROVIDER_SEND_TURN_MAX_FILE_DATA_URL_CHARS = 36_000_000;
+// Transport ceiling for a file data URL: twice the byte limit as base64, so an
+// oversized file still reaches the server and gets the named size error.
+const PROVIDER_SEND_TURN_MAX_FILE_DATA_URL_CHARS = Math.ceil(
+  (PROVIDER_SEND_TURN_MAX_FILE_BYTES * 2 * 4) / 3,
+);
+/**
+ * Total data-URL characters a single turn may carry across all attachments.
+ * The WebSocket RPC transport uses the ws default of 100 MiB per message, so
+ * this budget keeps a permitted turn, with its JSON envelope and prompt text,
+ * under that ceiling. Enforced by the server with a named error.
+ */
+export const PROVIDER_SEND_TURN_MAX_UPLOAD_DATA_URL_CHARS = 96 * 1024 * 1024;
+/** Longest MIME type the stored attachment schema accepts. */
+export const CHAT_ATTACHMENT_MIME_TYPE_MAX_CHARS = 100;
 const CHAT_ATTACHMENT_PATH_MAX_CHARS = 4096;
 const CHAT_ATTACHMENT_ID_MAX_CHARS = 128;
 // Correlation id is command id by design in this model.

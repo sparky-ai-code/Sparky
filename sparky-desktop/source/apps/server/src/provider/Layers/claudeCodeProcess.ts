@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import { execFile, spawn } from "node:child_process";
 import { statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
@@ -138,6 +138,16 @@ export async function loadClaudeInput(
 ): Promise<ReadonlyArray<ClaudeInputBlock>> {
   const content: ClaudeInputBlock[] = [];
   // Files and folders reach Claude Code as paths in the text, which its tools can read.
+  // A missing one fails the turn before Claude Code starts.
+  for (const attachment of attachments) {
+    if (attachment.type === "image") continue;
+    const location =
+      attachment.type === "folder"
+        ? attachment.path
+        : resolveAttachmentPath({ attachmentsDir, attachment });
+    const exists = location ? await stat(location).then(() => true, () => false) : false;
+    if (!location || !exists) throw new Error(`Could not load attachment '${attachment.name}'.`);
+  }
   const textWithReferences = appendAttachmentReferences(
     text,
     describeReferenceAttachments({ attachmentsDir, attachments }),

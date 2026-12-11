@@ -1982,12 +1982,13 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
         Effect.gen(function* () {
           const state = sessions.get(input.threadId);
           if (!state) return yield* missingSession(input.threadId);
-          const prompt = input.input?.trim();
-          if (!prompt) {
+          const typedText = input.input?.trim() ?? "";
+          const attachments = input.attachments ?? [];
+          if (!typedText && attachments.length === 0) {
             return yield* new ProviderAdapterValidationError({
               provider: PROVIDER,
               operation: "sendTurn",
-              issue: "Sparky requires a text prompt.",
+              issue: "Sparky requires a text prompt or an attachment.",
             });
           }
           // Only images go to the model as inputs. Files and folders are referenced by path in the prompt.
@@ -2012,6 +2013,35 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                 return { path, mimeType: attachment.mimeType };
               }),
           );
+          // Files and folders are not sent as model parts; the agent gets their paths in the prompt.
+          // A file or folder that cannot be found fails the turn before the agent starts.
+          yield* Effect.forEach(
+            attachments.filter((attachment) => attachment.type !== "image"),
+            (attachment: ChatAttachment) =>
+              Effect.gen(function* () {
+                const location =
+                  attachment.type === "folder"
+                    ? attachment.path
+                    : resolveAttachmentPath({
+                        attachmentsDir: options.attachmentsDir,
+                        attachment,
+                      });
+                if (!location || !NodeFS.existsSync(location)) {
+                  return yield* new ProviderAdapterRequestError({
+                    provider: PROVIDER,
+                    method: "thread.turn.start",
+                    detail: `Attachment '${attachment.name}' could not be loaded by Sparky.`,
+                  });
+                }
+              }),
+          );
+          const promptWithReferences = appendAttachmentReferences(
+            typedText,
+            describeReferenceAttachments({ attachmentsDir: options.attachmentsDir, attachments }),
+          );
+          // An image-only turn has no text, and the Sparky CLI rejects an empty prompt.
+          const prompt =
+            promptWithReferences.length > 0 ? promptWithReferences : "Describe the attached images.";
           const model = input.modelSelection?.model ?? state.session.model ?? "GPT-5.6 Sol";
           const reasoningEffort = input.modelSelection
             ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
@@ -2065,17 +2095,10 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               };
             }
           };
-          const promptWithReferences = appendAttachmentReferences(
-            prompt,
-            describeReferenceAttachments({
-              attachmentsDir: options.attachmentsDir,
-              attachments: input.attachments ?? [],
-            }),
-          );
           const turnBody = executeTurn(
             state,
             turnId,
-            promptWithReferences,
+            prompt,
             model,
             images,
             reasoningEffort,

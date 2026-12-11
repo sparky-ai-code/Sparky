@@ -81,6 +81,22 @@ export function shouldShowOpenInPicker(input: {
 
 const selectProjectIcons = (settings: ClientSettings) => settings.projectIcons;
 
+/** Longest header title shown in full; longer titles are cut to this many words. */
+export const HEADER_TITLE_MAX_WORDS = 5;
+
+/**
+ * Shortens a thread title for the header: titles longer than five whitespace-separated words
+ * are cut to their first five words followed by "...". Titles of five words or fewer are
+ * returned unchanged. The full title stays available through the header tooltip.
+ */
+export function formatHeaderThreadTitle(title: string): string {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= HEADER_TITLE_MAX_WORDS) {
+    return title;
+  }
+  return `${words.slice(0, HEADER_TITLE_MAX_WORDS).join(" ")}...`;
+}
+
 export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   threadEnvironmentId,
@@ -210,9 +226,9 @@ export const ChatHeader = memo(function ChatHeader({
             render={
               <h2
                 aria-label={activeThreadTitle}
-                className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+                className="min-w-0 flex-1 truncate whitespace-nowrap text-sm font-medium text-foreground"
               >
-                {activeThreadTitle}
+                {formatHeaderThreadTitle(activeThreadTitle)}
               </h2>
             }
           />

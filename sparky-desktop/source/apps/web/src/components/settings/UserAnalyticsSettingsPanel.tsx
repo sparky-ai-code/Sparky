@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { RefreshCwIcon } from "lucide-react";
 
 import {
@@ -12,6 +12,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { getDisplayModelName, getModelProviderPresentation } from "../chat/providerIconUtils";
 import { SettingsPageContainer } from "./settingsLayout";
 import { smoothAreaPath, smoothLinePath } from "./usageChartPath";
+import { nearestPointIndex, tooltipPlacement } from "./usageChartHover";
 import { fetchPrimaryEnvironment } from "../../environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
 
@@ -133,6 +134,15 @@ function formatPercent(value: number): string {
   }).format(value);
 }
 
+const TOOLTIP_WIDTH = 176;
+const TOOLTIP_HEIGHT = 64;
+
+type ChartHover = {
+  readonly index: number;
+  readonly width: number;
+  readonly height: number;
+};
+
 function MiniTrend({
   rows,
   metric,
@@ -140,6 +150,7 @@ function MiniTrend({
   rows: ReadonlyArray<DailyUsage>;
   metric: "tokens" | "cost";
 }) {
+  const [hover, setHover] = useState<ChartHover | null>(null);
   const chartRows = metric === "cost" ? rows.filter((row) => row.costEvents > 0) : rows;
   const valueFor = (row: DailyUsage) => (metric === "tokens" ? row.tokens : row.costUsd);
   const max = Math.max(1, ...chartRows.map(valueFor));
@@ -148,6 +159,19 @@ function MiniTrend({
     y: 20 + (1 - value / max) * 196,
   });
   const points = chartRows.map((row, index) => pointFor(index, valueFor(row)));
+  // The SVG is stretched horizontally, so map the pointer through the rendered width
+  // to viewBox units before picking the nearest day along the x axis.
+  const updateHover = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (box.width === 0) return;
+    const viewX = ((event.clientX - box.left) / box.width) * 100;
+    const index = nearestPointIndex(points.map((point) => point.x), viewX);
+    setHover((previous) =>
+      previous?.index === index && previous.width === box.width && previous.height === box.height
+        ? previous
+        : { index, width: box.width, height: box.height },
+    );
+  };
   if (chartRows.length === 0) {
     return (
       <div className="grid h-44 place-items-center text-sm text-muted-foreground">
@@ -157,59 +181,115 @@ function MiniTrend({
       </div>
     );
   }
+  const hoveredRow = hover ? chartRows[hover.index] : undefined;
+  const hoveredPoint = hover ? points[hover.index] : undefined;
+  const hoveredValue =
+    hoveredRow === undefined
+      ? ""
+      : metric === "tokens"
+        ? `${formatCount(hoveredRow.tokens)} tokens`
+        : formatUsd(hoveredRow.costUsd);
+  const dot =
+    hover && hoveredPoint
+      ? {
+          left: (hoveredPoint.x / 100) * hover.width,
+          top: (hoveredPoint.y / 240) * hover.height,
+        }
+      : null;
+  const tooltipAt =
+    hover && dot
+      ? tooltipPlacement({
+          pointX: dot.left,
+          pointY: dot.top,
+          width: hover.width,
+          height: hover.height,
+          tooltipWidth: TOOLTIP_WIDTH,
+          tooltipHeight: TOOLTIP_HEIGHT,
+        })
+      : null;
+
   return (
     <div className="space-y-2">
-      <svg
-        viewBox="0 0 100 240"
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={`Daily ${metric === "tokens" ? "token usage" : "estimated cost"} trend`}
-        className="h-56 w-full overflow-visible"
-      >
-        <defs>
-          <linearGradient id="usage-chart-fill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" className="[stop-color:var(--color-primary)]" stopOpacity=".12" />
-            <stop offset="100%" className="[stop-color:var(--color-primary)]" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {[20, 74, 128, 182, 236].map((y) => (
-          <line
-            key={y}
-            x1="0"
-            x2="100"
-            y1={y}
-            y2={y}
-            stroke="currentColor"
-            strokeWidth="1"
-            className="text-border"
+      <div className="relative">
+        <svg
+          viewBox="0 0 100 240"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`Daily ${metric === "tokens" ? "token usage" : "estimated cost"} trend`}
+          className="h-56 w-full touch-pan-y overflow-visible"
+          onPointerDown={updateHover}
+          onPointerMove={updateHover}
+          onPointerUp={(event) => {
+            // Touch and pen have no resting hover: clear once the finger lifts.
+            if (event.pointerType !== "mouse") setHover(null);
+          }}
+          onPointerCancel={() => setHover(null)}
+          onPointerLeave={() => setHover(null)}
+        >
+          <defs>
+            <linearGradient id="usage-chart-fill" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" className="[stop-color:var(--color-primary)]" stopOpacity=".12" />
+              <stop offset="100%" className="[stop-color:var(--color-primary)]" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {[20, 74, 128, 182, 236].map((y) => (
+            <line
+              key={y}
+              x1="0"
+              x2="100"
+              y1={y}
+              y2={y}
+              stroke="currentColor"
+              strokeWidth="1"
+              className="text-border"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          <path d={smoothAreaPath(points, 240)} fill="url(#usage-chart-fill)" />
+          <path
+            d={smoothLinePath(points)}
+            fill="none"
+            stroke="var(--color-primary)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
           />
-        ))}
-        <path d={smoothAreaPath(points, 240)} fill="url(#usage-chart-fill)" />
-        <path
-          d={smoothLinePath(points)}
-          fill="none"
-          stroke="var(--color-primary)"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-        {chartRows.map((row, index) => {
-          const { x, y } = pointFor(index, valueFor(row));
-          const label = `${formatFullDate(row.date)}: ${
-            metric === "tokens" ? `${formatCount(row.tokens)} tokens` : formatUsd(row.costUsd)
-          }`;
-          // Invisible hit target only: the curve carries the data, so no dot is drawn per day.
-          return (
-            <g key={row.date} tabIndex={0} role="img" aria-label={label}>
-              <circle cx={x} cy={y} r="5" fill="transparent" pointerEvents="all">
-                <title>{label}</title>
-              </circle>
-            </g>
-          );
-        })}
-      </svg>
+          {chartRows.map((row, index) => {
+            const { x, y } = pointFor(index, valueFor(row));
+            const label = `${formatFullDate(row.date)}: ${
+              metric === "tokens" ? `${formatCount(row.tokens)} tokens` : formatUsd(row.costUsd)
+            }`;
+            // Focusable label and small hit target per day. Hover is resolved from the
+            // pointer's x position, so no native title tooltip is rendered here.
+            return (
+              <g key={row.date} tabIndex={0} role="img" aria-label={label}>
+                <circle cx={x} cy={y} r="5" fill="transparent" pointerEvents="all" />
+              </g>
+            );
+          })}
+        </svg>
+        {dot && tooltipAt && hoveredRow ? (
+          <>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-2 ring-background"
+              style={{ left: dot.left, top: dot.top }}
+            />
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute z-10 w-44 rounded-md border bg-popover px-2.5 py-2 text-xs text-popover-foreground shadow-md/5"
+              style={{ left: tooltipAt.left, top: tooltipAt.top }}
+            >
+              <div className="font-medium">{formatFullDate(hoveredRow.date)}</div>
+              <div className="mt-0.5 tabular-nums">{hoveredValue}</div>
+              <div className="text-muted-foreground">
+                {formatCount(hoveredRow.turns)} {hoveredRow.turns === 1 ? "turn" : "turns"}
+              </div>
+            </div>
+          </>
+        ) : null}
+      </div>
       <div className="flex justify-between text-[11px] text-muted-foreground">
         <span>{formatDate(chartRows[0]!.date)}</span>
         <span>{formatDate(chartRows[chartRows.length - 1]!.date)}</span>

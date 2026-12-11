@@ -242,6 +242,40 @@ describe("cross-environment agent thread collaboration", () => {
     }
   });
 
+  it("creates a hidden thread on another backend only when hidden is requested", async () => {
+    const createFor = async (hidden: boolean | undefined) => {
+      const { transport, dispatch } = makeTransport();
+      await runThreadCollaboration({
+        operation: "create",
+        payload: {
+          environmentId: "remote-env",
+          projectId: "remote-project",
+          title: "Remote background sweep",
+          workspaceMode: "current",
+          modelSelection: source.modelSelection,
+          ...(hidden === undefined ? {} : { hidden }),
+        },
+        source,
+      }, {
+        ...transport,
+        serverConfig: async () => ({
+          providers: [{
+            instanceId: "codex", enabled: true, availability: "available",
+            models: [{ slug: "gpt-6", capabilities: { optionDescriptors: [] } }],
+          }],
+        }) as unknown as ServerConfig,
+      });
+      return dispatch.mock.calls[0]?.[1];
+    };
+
+    const hiddenCommand = await createFor(true);
+    expect(hiddenCommand).toMatchObject({ type: "thread.create", hidden: true });
+
+    const visibleCommand = await createFor(undefined);
+    expect(visibleCommand).toMatchObject({ type: "thread.create" });
+    expect(visibleCommand).not.toHaveProperty("hidden");
+  });
+
   it("keeps Codex OAuth when a remote project defaults to an API-key model", async () => {
     const { transport, dispatch } = makeTransport({
       projectDefaultModelSelection: { instanceId: "sparky", model: "openai/gpt-4o-mini" },

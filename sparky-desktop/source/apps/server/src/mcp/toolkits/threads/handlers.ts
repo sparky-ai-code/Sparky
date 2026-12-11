@@ -22,7 +22,11 @@ import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
-import { notifyHiddenThreadCreated } from "../../../commander/hiddenThreadCreated.ts";
+import { isCommanderThread, notifyHiddenThreadCreated } from "../../../commander/hiddenThreadCreated.ts";
+import {
+  decideHiddenThreadCreate,
+  latestUserRequestText,
+} from "../../../commander/hiddenThreadPolicy.ts";
 import { drainAgentInbox, enqueueAgentInboxMessage } from "../../../persistence/AgentInbox.ts";
 import { registerToolkitTool, type ToolkitEffect, type ToolkitInvocation } from "../toolkitRegistration.ts";
 import {
@@ -422,10 +426,29 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       };
     });
 
+  // A Commander may start a hidden thread only when the user asked for hidden threads in
+  // its latest request. Every other caller is unaffected. Checked before any side effect.
+  const requireHiddenCreateAllowed = (scope: Invocation, hidden: boolean | undefined) =>
+    Effect.gen(function* () {
+      if (hidden !== true) return;
+      const creatorIsCommander = yield* Effect.promise(() => isCommanderThread(String(scope.threadId)));
+      if (!creatorIsCommander) return;
+      const page = yield* projection.getThreadMessagePage(scope.threadId, { limit: 100 });
+      const latestUserRequest = Option.match(page, {
+        onNone: () => null,
+        onSome: (value) => latestUserRequestText(value.messages),
+      });
+      const decision = decideHiddenThreadCreate({ hidden, creatorIsCommander, latestUserRequest });
+      if (decision.kind === "reject") {
+        return yield* Effect.fail(invalid(decision.message));
+      }
+    });
+
   const create = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
       const input = yield* Schema.decodeUnknownEffect(CreateThreadTool.parametersSchema)(payload);
       const source = yield* requireMutableSource(scope);
+      yield* requireHiddenCreateAllowed(scope, input.hidden);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         if (!input.projectId) {
           return yield* Effect.fail(

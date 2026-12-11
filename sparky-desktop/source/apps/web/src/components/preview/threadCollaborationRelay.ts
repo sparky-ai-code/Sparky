@@ -57,6 +57,7 @@ const CreateInput = Schema.Struct({
   worktreePath: Schema.optional(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   initialMessage: Schema.optional(Schema.String),
+  hidden: Schema.optional(Schema.Boolean),
 });
 const TargetInput = Schema.Struct({ environmentId: Schema.String });
 const BranchInput = Schema.Struct({
@@ -395,6 +396,8 @@ export async function runThreadCollaboration(
         branch,
         worktreePath,
         createdAt,
+        // Only a true flag is sent, matching the local create command.
+        ...(input.hidden === true ? { hidden: true } : {}),
       });
     } catch (error) {
       if (createdWorktreePath && project) {

@@ -22,6 +22,22 @@ export function addHiddenThreadCreatedListener(listener: HiddenThreadCreatedList
 }
 
 /**
+ * Answers whether a thread is an active Commander. The Commander automation layer
+ * registers it. Until then no thread is a Commander, so hidden creation is not restricted.
+ */
+export type CommanderThreadResolver = (threadId: string) => Promise<boolean> | boolean;
+
+let commanderThreadResolver: CommanderThreadResolver = () => false;
+
+export function setCommanderThreadResolver(resolver: CommanderThreadResolver): void {
+  commanderThreadResolver = resolver;
+}
+
+export async function isCommanderThread(threadId: string): Promise<boolean> {
+  return await commanderThreadResolver(threadId);
+}
+
+/**
  * Runs every listener in order. A failing listener rejects the returned promise,
  * so the caller can log it. Thread creation has already succeeded at that point.
  */

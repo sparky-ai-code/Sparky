@@ -42,7 +42,11 @@ import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
 import { makeCommanderRecommandHandler, registerCommanderRecommand } from "./commanderRecommand.ts";
 import { makeFinishedTagReporter } from "./finishedTag.ts";
-import { addHiddenThreadCreatedListener } from "./hiddenThreadCreated.ts";
+import {
+  addHiddenThreadCreatedListener,
+  isCommanderThread,
+  setCommanderThreadResolver,
+} from "./hiddenThreadCreated.ts";
 import { makeOutputJudge } from "./outputJudge.ts";
 import type { CommanderJudge } from "./commanderAutomation.ts";
 import { resolveSparkyBinaryPath } from "./sparkyBinaryPath.ts";
@@ -70,13 +74,14 @@ export const commanderAutomationProgram = Effect.gen(function* () {
   // A Commander starts its agents as hidden threads. Record each one as a background thread
   // of that Commander, so it is tagged when it finishes a turn and so un-command can clean it up.
   addHiddenThreadCreatedListener(async ({ threadId, creatorThreadId }) => {
-    const records = await commanderStore.list();
-    const creatorIsCommander = records.some(
-      (record) => record.threadId === creatorThreadId && record.active,
-    );
-    if (creatorIsCommander) {
+    if (await isCommanderThread(creatorThreadId)) {
       await triggers.registerBackgroundThread(threadId, creatorThreadId);
     }
+  });
+  // Lets the threads toolkit tell a Commander's hidden-thread request apart from any other agent's.
+  setCommanderThreadResolver(async (threadId) => {
+    const records = await commanderStore.list();
+    return records.some((record) => record.threadId === threadId && record.active);
   });
 
   // Writes one entry to a Commander's hidden inbox. The automation wakes the Commander

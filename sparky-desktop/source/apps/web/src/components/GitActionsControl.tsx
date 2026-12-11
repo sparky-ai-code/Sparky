@@ -372,11 +372,31 @@ function GitQuickActionIcon({
   return <InfoIcon className={iconClassName} />;
 }
 
+// Outcome of the last publish for one repository. It lives in the parent hook (keyed by git scope)
+// rather than in the dialog, so a publish that finishes after the user switches repositories is
+// still shown when they come back to it.
+interface PublishRepositoryOutcome {
+  readonly result: SourceControlPublishRepositoryResult | null;
+  readonly error: string | null;
+}
+
 interface PublishRepositoryDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: ScopedThreadRef["environmentId"] | null;
   readonly gitCwd: string;
+  readonly scopeKey: string;
+  readonly publishOutcome: PublishRepositoryOutcome | null;
+  readonly onPublishOutcomeChange: (
+    scopeKey: string,
+    outcome: PublishRepositoryOutcome | null,
+  ) => void;
+}
+
+function publishWizardStepForOutcome(outcome: PublishRepositoryOutcome | null): number {
+  if (outcome?.result) return 2;
+  if (outcome?.error) return 1;
+  return 0;
 }
 
 function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
@@ -396,12 +416,14 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     useState<SourceControlRepositoryVisibility>("private");
   const [publishRemoteName, setPublishRemoteName] = useState("origin");
   const [publishProtocol, setPublishProtocol] = useState<SourceControlCloneProtocol>("ssh");
-  const [publishWizardStep, setPublishWizardStep] = useState(0);
-  const [publishAdvancedOpen, setPublishAdvancedOpen] = useState(false);
-  const [publishError, setPublishError] = useState<string | null>(null);
-  const [publishResult, setPublishResult] = useState<SourceControlPublishRepositoryResult | null>(
-    null,
+  // A new instance mounts whenever the git scope changes, so start from the outcome (if any) that
+  // was recorded for this repository while the dialog was away.
+  const [publishWizardStep, setPublishWizardStep] = useState(() =>
+    publishWizardStepForOutcome(props.publishOutcome),
   );
+  const [publishAdvancedOpen, setPublishAdvancedOpen] = useState(false);
+  const publishError = props.publishOutcome?.error ?? null;
+  const publishResult = props.publishOutcome?.result ?? null;
   const sourceControlScope = useMemo(
     () => ({
       environmentId: props.environmentId,
@@ -490,7 +512,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
       return;
     }
 
-    setPublishError(null);
+    props.onPublishOutcomeChange(props.scopeKey, null);
 
     void (async () => {
       const result = await publishRepositoryAction.run({
@@ -504,20 +526,23 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
-          setPublishError(error instanceof Error ? error.message : "An error occurred.");
+          const message = error instanceof Error ? error.message : "An error occurred.";
+          flushSync(() => {
+            props.onPublishOutcomeChange(props.scopeKey, { result: null, error: message });
+            setPublishWizardStep(1);
+          });
         }
         return;
       }
 
       flushSync(() => {
-        setPublishResult(result.value);
+        props.onPublishOutcomeChange(props.scopeKey, { result: result.value, error: null });
         setPublishWizardStep(2);
       });
     })();
   }, [
     canSubmitPublishRepository,
-    props.environmentId,
-    props.gitCwd,
+    props,
     publishProtocol,
     publishProvider,
     publishRemoteName,
@@ -531,9 +556,8 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     setPublishRepositoryOverride(null);
     setPublishWizardStep(0);
     setPublishAdvancedOpen(false);
-    setPublishError(null);
-    setPublishResult(null);
-  }, []);
+    props.onPublishOutcomeChange(props.scopeKey, null);
+  }, [props]);
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -1018,6 +1042,9 @@ export function useGitActionsControl({
   const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
   const [isEditingFiles, setIsEditingFiles] = useState(false);
   const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
+  const [publishOutcomes, setPublishOutcomes] = useState<
+    Readonly<Record<string, PublishRepositoryOutcome>>
+  >({});
   const [pendingDefaultBranchAction, setPendingDefaultBranchAction] =
     useState<PendingDefaultBranchAction | null>(null);
   // The hook stays mounted across threads, so dialog state from one repository must not carry
@@ -1033,6 +1060,20 @@ export function useGitActionsControl({
     setIsPublishDialogOpen(false);
     setPendingDefaultBranchAction(null);
   }
+  const setPublishOutcomeForScope = useCallback(
+    (scopeKey: string, outcome: PublishRepositoryOutcome | null) => {
+      setPublishOutcomes((current) => {
+        const next = { ...current };
+        if (outcome === null) {
+          delete next[scopeKey];
+        } else {
+          next[scopeKey] = outcome;
+        }
+        return next;
+      });
+    },
+    [],
+  );
   const activeGitActionProgressRef = useRef<ActiveGitActionProgress | null>(null);
   const sourceControlScope = useMemo(
     () => ({ environmentId: activeEnvironmentId, cwd: gitCwd }),
@@ -1928,12 +1969,16 @@ export function useGitActionsControl({
       </Dialog>
 
       <PublishRepositoryDialog
-        // Keyed by git scope so its repository path and wizard step reset with the scope.
+        // Keyed by git scope so its repository path and wizard step reset with the scope. The
+        // publish outcome is kept by the parent, tagged with its scope, so it outlives this key.
         key={gitScopeKey ?? ""}
         open={isPublishDialogOpen}
         onOpenChange={setIsPublishDialogOpen}
         environmentId={activeEnvironmentId}
         gitCwd={gitCwd}
+        scopeKey={gitScopeKey ?? ""}
+        publishOutcome={publishOutcomes[gitScopeKey ?? ""] ?? null}
+        onPublishOutcomeChange={setPublishOutcomeForScope}
       />
 
       <Dialog

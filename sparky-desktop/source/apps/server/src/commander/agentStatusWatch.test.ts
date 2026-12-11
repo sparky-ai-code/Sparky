@@ -1,3 +1,4 @@
+// @effect-diagnostics globalTimers:off - The test waits one macrotask for the promise-based status watch queue.
 import { describe, expect, it } from "vite-plus/test";
 import type { OrchestrationEvent } from "@sparky/contracts";
 
@@ -5,7 +6,9 @@ import {
   MAX_READ_RETRIES,
   MAX_STATUS_CHECKS,
   STATUS_CHECK_INTERVAL_MS,
+  agentOutcomeInboxText,
   createAgentStatusWatch,
+  makeCommanderWakeGate,
   outcomeFromSnapshot,
   watchSignalFromEvent,
   type AgentOutcome,
@@ -45,6 +48,16 @@ const activity = (kind: string): OrchestrationEvent =>
     ...base,
     type: "thread.activity-appended",
     payload: { threadId: "bg-1", activity: { id: "a", tone: "approval", kind, summary: "", payload: {}, turnId: null, createdAt: base.occurredAt } },
+  }) as unknown as OrchestrationEvent;
+
+const turnRunning = (turnId: string): OrchestrationEvent =>
+  ({
+    ...base,
+    type: "thread.session-set",
+    payload: {
+      threadId: "bg-1",
+      session: { threadId: "bg-1", status: "running", providerName: null, runtimeMode: "full-access", activeTurnId: turnId, lastError: null, updatedAt: base.occurredAt },
+    },
   }) as unknown as OrchestrationEvent;
 
 function fakeTimers() {
@@ -237,6 +250,16 @@ describe("createAgentStatusWatch", () => {
     await watch.handleOrchestrationEvent(sessionSet("ready"));
     expect(reports).toEqual([]);
     expect(watch.isWatching("bg-1")).toBe(true);
+  });
+
+  it("reports a finish when a turn ends with no assistant text", async () => {
+    const { watch, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    // The session that runs the turn reports its active turn, then goes idle with no reply.
+    await watch.handleOrchestrationEvent(turnRunning("t1"));
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
+    expect(reports).toEqual([{ commanderId: "cmd-1", threadId: "bg-1", outcome: { kind: "finished", output: "" } }]);
+    expect(watch.isWatching("bg-1")).toBe(false);
   });
 
   it("resumes polling once a blocking approval is resolved", async () => {
@@ -471,5 +494,126 @@ describe("createAgentStatusWatch", () => {
     await flush();
     expect(reports).toEqual([]);
     expect(watch.isWatching("bg-1")).toBe(false);
+  });
+});
+
+/** Lets every queued promise and timer callback run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+const session = (threadId: string, status: string) =>
+  ({
+    type: "thread.session-set",
+    payload: { threadId, session: { threadId, status, activeTurnId: null, lastError: null } },
+  }) as unknown as OrchestrationEvent;
+
+describe("makeCommanderWakeGate", () => {
+  it("collapses repeated wake requests while the Commander is busy into one start", async () => {
+    const started: string[] = [];
+    const gate = makeCommanderWakeGate({ start: async (id) => void started.push(id) });
+    gate.observeEvent(session("cmd", "running"));
+    gate.requestWake("cmd");
+    gate.requestWake("cmd");
+    gate.requestWake("cmd");
+    await settle();
+    expect(started).toEqual([]);
+    expect(gate.isRunning("cmd")).toBe(true);
+
+    gate.observeEvent(session("cmd", "ready"));
+    await settle();
+    expect(started).toEqual(["cmd"]);
+  });
+
+  it("holds the next wake until the started turn settles", async () => {
+    let finish: () => void = () => undefined;
+    const started: string[] = [];
+    const gate = makeCommanderWakeGate({
+      start: (id) => {
+        started.push(id);
+        return new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    gate.requestWake("cmd");
+    await settle();
+    gate.requestWake("cmd");
+    await settle();
+    expect(started).toHaveLength(1);
+
+    finish();
+    await settle();
+    expect(started).toHaveLength(2);
+  });
+
+  it("reports a start failure to onError and keeps draining", async () => {
+    const errors: unknown[] = [];
+    const started: string[] = [];
+    const gate = makeCommanderWakeGate({
+      start: async (id) => {
+        started.push(id);
+        if (started.length === 1) throw new Error("dispatch failed");
+      },
+      onError: (_id, cause) => errors.push(cause),
+    });
+    gate.requestWake("cmd");
+    await settle();
+    gate.requestWake("cmd");
+    await settle();
+    expect(errors).toHaveLength(1);
+    expect(started).toHaveLength(2);
+  });
+});
+
+
+describe("makeCommanderWakeGate cancel", () => {
+  it("drops a wake cancelled before its start has run", async () => {
+    const started: string[] = [];
+    const gate = makeCommanderWakeGate({ start: async (id) => void started.push(id) });
+    gate.requestWake("cmd");
+    gate.cancelWake("cmd");
+    await settle();
+    expect(started).toEqual([]);
+  });
+
+  it("drops a queued wake, so it never starts after the running turn ends", async () => {
+    const started: string[] = [];
+    const gate = makeCommanderWakeGate({ start: async (id) => void started.push(id) });
+    gate.observeEvent(session("cmd", "running"));
+    gate.requestWake("cmd");
+    gate.cancelWake("cmd");
+    gate.observeEvent(session("cmd", "ready"));
+    await settle();
+    expect(started).toEqual([]);
+  });
+});
+
+describe("agentOutcomeInboxText", () => {
+  it("carries a finished agent's reply", () => {
+    expect(agentOutcomeInboxText({ threadId: "bg-1", outcome: { kind: "finished", output: "done" } })).toBe(
+      "Thread bg-1 finished:\ndone",
+    );
+  });
+
+  it("says a finished agent with no reply finished", () => {
+    expect(agentOutcomeInboxText({ threadId: "bg-1", outcome: { kind: "finished", output: "" } })).toBe(
+      "Thread bg-1 finished.",
+    );
+  });
+
+  it("cuts a long reply and marks the cut", () => {
+    const text = agentOutcomeInboxText({
+      threadId: "bg-1",
+      outcome: { kind: "finished", output: "x".repeat(5_000) },
+    });
+    expect(text).toBe(`Thread bg-1 finished:\n${"x".repeat(4_000)}... (truncated)`);
+  });
+
+  it("names a blocked or failed agent and its reason", () => {
+    expect(agentOutcomeInboxText({ threadId: "bg-1", outcome: { kind: "blocked", reason: "It is waiting for your approval." } })).toBe(
+      "Thread bg-1 is blocked: It is waiting for your approval.",
+    );
+    expect(agentOutcomeInboxText({ threadId: "bg-1", outcome: { kind: "failed", reason: "boom" } })).toBe(
+      "Thread bg-1 failed: boom",
+    );
   });
 });

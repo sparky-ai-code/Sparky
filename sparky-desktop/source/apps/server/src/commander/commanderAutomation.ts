@@ -30,7 +30,14 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { makeBackgroundRunner } from "./backgroundRunner.ts";
-import { createAgentStatusWatch, type AgentSnapshot, type AgentStatusWatch } from "./agentStatusWatch.ts";
+import {
+  INBOX_WAKE_TEXT,
+  agentOutcomeInboxText,
+  createAgentStatusWatch,
+  makeCommanderWakeGate,
+  type AgentSnapshot,
+  type AgentStatusWatch,
+} from "./agentStatusWatch.ts";
 import { makeCommanderChat } from "./commanderChat.ts";
 import { makeCommanderInboxRunner } from "./commanderInboxRunner.ts";
 import { makeCommanderReplyCapture } from "./commanderReplyCapture.ts";
@@ -85,6 +92,13 @@ export interface CommanderAutomationInput {
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
   }>;
+  /**
+   * The Commander's hidden inbox. Writes one entry. The host must wake the Commander after each
+   * write (`wakeCommander`), so every inbox writer uses the same wake path.
+   */
+  readonly agentInbox: {
+    readonly enqueue: (input: { readonly commanderId: string; readonly threadId: string; readonly text: string }) => Promise<void>;
+  };
   /** Reads a background agent's session now. Null when the thread is gone. */
   readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
   /** Whether the Commander is still commanded. False once it is un-commanded or deleted. */
@@ -95,8 +109,13 @@ export interface CommanderAutomationInput {
 }
 
 export interface CommanderAutomation {
-  /** Feed one orchestration event to the inbox and the trigger engine. */
+  /** Feed one orchestration event to the inbox, the agent watch and the trigger engine. */
   readonly handleOrchestrationEvent: (event: OrchestrationEvent) => Promise<void>;
+  /**
+   * Start a Commander turn that reads its inbox, once the Commander is idle.
+   * Call it when a message lands in the inbox from outside the automation.
+   */
+  readonly wakeCommander: (commanderId: string) => void;
   /**
    * Send one hidden turn to a Commander, after its queued messages, and resolve with its
    * reply. Rejects if the turn errors or does not finish in time.
@@ -124,6 +143,22 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
     },
     appendActivity: (commanderId, entry) => input.activityLog.appendActivity(commanderId, entry),
   });
+
+  // A wake reads the inbox in a hidden turn. It never starts while the Commander is running.
+  const wakeGate = makeCommanderWakeGate({
+    start: (commanderId) =>
+      inbox.send(commanderId, {
+        messageId: input.newId(),
+        source: "inbox",
+        summary: "Inbox wake",
+        text: INBOX_WAKE_TEXT,
+      }),
+  });
+
+  // An agent outcome goes to the Commander's hidden inbox, out of the user's chat. The host wakes the
+  // Commander after every inbox write, so the write itself does not request a wake. One path, no duplicates.
+  const writeInbox = (report: { readonly commanderId: string; readonly threadId: string; readonly text: string }) =>
+    input.agentInbox.enqueue(report);
 
   const background = makeBackgroundRunner({
     store: input.triggers,
@@ -191,7 +226,12 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
     isWatchable: async (commanderId) =>
       statusWatch.isHandingOver(commanderId) || (await input.isActiveCommander(commanderId)),
     readAgent: input.readAgent,
-    report: (report) => chat.showAgentOutcome(report),
+    report: (report) =>
+      writeInbox({
+        commanderId: report.commanderId,
+        threadId: report.threadId,
+        text: agentOutcomeInboxText({ threadId: report.threadId, outcome: report.outcome }),
+      }),
     timers: {
       set: (callback, delayMs) => setTimeout(callback, delayMs),
       clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -201,6 +241,8 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
 
   return {
     handleOrchestrationEvent: async (event) => {
+      // Gate first, so it knows whether a Commander is running before anything else reacts.
+      wakeGate.observeEvent(event);
       // Reply capture and inbox go first, so a finished Commander turn releases the next queued message before triggers react.
       if (event.type === "thread.message-sent" && event.payload.role === "assistant") {
         replies.observeAssistant(
@@ -217,11 +259,13 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
       // A failed status report must not stop the rest of the event's handling.
       await statusWatch.handleOrchestrationEvent(event).catch(() => undefined);
     },
+    wakeCommander: (commanderId) => wakeGate.requestWake(commanderId),
     hooks: {
       ...engine.hooks,
       // Un-commanding ends the Commander's status watches and drops their pending reads and posts.
       stopAutomation: async (commanderId) => {
         statusWatch.cancelOwner(commanderId);
+        wakeGate.cancelWake(commanderId);
         await engine.hooks.stopAutomation(commanderId);
       },
     },

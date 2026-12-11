@@ -22,8 +22,13 @@
  * it survives a restart of the watch. Un-commanding a Commander cancels its
  * watches and pending posts through `cancelOwner`.
  *
- * The outcome is posted to the Commander's chat by the caller. Timers, the
+ * The outcome is written to the Commander's hidden inbox by the caller, and the
+ * Commander is woken to read it. It never goes into the user's chat. Timers, the
  * owner lookup and the thread read are injected, as in memorySchedule.ts.
+ *
+ * `makeCommanderWakeGate` starts a Commander turn that reads its inbox. It never
+ * starts one while the Commander is running. A request made during a running turn
+ * is queued, and it runs once the turn ends. Repeated requests collapse into one.
  *
  * @module commander/agentStatusWatch
  */
@@ -81,6 +86,8 @@ export function outcomeFromSnapshot(snapshot: AgentSnapshot, checks: number): Ag
 
 export type WatchSignal =
   | { readonly kind: "start" }
+  /** The session began a turn. A turn with no assistant text still ends with an idle session. */
+  | { readonly kind: "turn-started" }
   /** One streamed chunk of an assistant message. Chunks are joined in order by message id. */
   | { readonly kind: "delta"; readonly messageId: string; readonly text: string }
   /**
@@ -130,6 +137,9 @@ export function watchSignalFromEvent(
       }
       if (IDLE_STATES.has(session.status) && session.activeTurnId === null) {
         return { threadId: event.payload.threadId, signal: { kind: "idle" } };
+      }
+      if ((session.status === "running" || session.status === "starting") && session.activeTurnId !== null) {
+        return { threadId: event.payload.threadId, signal: { kind: "turn-started" } };
       }
       return null;
     }
@@ -194,6 +204,8 @@ interface Watch extends Timed {
   /** Streamed text of assistant messages still in progress, keyed by message id. */
   streams: Map<string, string>;
   readFailures: number;
+  /** True once the agent's session reported a turn running. Lets an idle session with no reply finish. */
+  turnStarted: boolean;
 }
 
 /** One outcome waiting to be posted. Kept apart from polling, so a restart cannot drop it. */
@@ -207,16 +219,19 @@ function newWatch(
   commanderId: string,
   reply: string | null = null,
   streams: Map<string, string> = new Map(),
+  turnStarted = false,
 ): Watch {
-  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, streams, readFailures: 0 };
+  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, streams, readFailures: 0, turnStarted };
 }
 
-/** A reply followed by an idle session is the agent's finished turn. Null otherwise. */
+/**
+ * An idle session is the agent's finished turn once it has replied, or once a turn has run
+ * with no assistant text. An idle session before any turn ran (session setup) is not a finish. Null otherwise.
+ */
 function finishedFromSnapshot(snapshot: AgentSnapshot, watch: Watch): AgentOutcome | null {
-  if (watch.reply === null || snapshot.sessionStatus === null || !IDLE_STATES.has(snapshot.sessionStatus)) {
-    return null;
-  }
-  return { kind: "finished", output: watch.reply };
+  if (snapshot.sessionStatus === null || !IDLE_STATES.has(snapshot.sessionStatus)) return null;
+  if (watch.reply === null && !watch.turnStarted) return null;
+  return { kind: "finished", output: watch.reply ?? "" };
 }
 
 export interface AgentStatusWatch {
@@ -401,13 +416,19 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     watch.streams.delete(messageId);
   };
 
+  const onTurnStarted = (threadId: string) => {
+    const watch = watches.get(threadId);
+    if (watch) watch.turnStarted = true;
+  };
+
   const onIdle = async (threadId: string) => {
     const watch = watches.get(threadId);
-    if (!watch || watch.blocked || watch.reply === null) return;
+    // An idle session before any turn ran is session setup, not a finish.
+    if (!watch || watch.blocked || (watch.reply === null && !watch.turnStarted)) return;
     clearTimer(watch);
     watches.delete(threadId);
     await deliver({
-      report: { commanderId: watch.commanderId, threadId, outcome: { kind: "finished", output: watch.reply } },
+      report: { commanderId: watch.commanderId, threadId, outcome: { kind: "finished", output: watch.reply ?? "" } },
       attempts: 0,
       timer: undefined,
     });
@@ -417,7 +438,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     const watch = watches.get(threadId);
     if (!watch?.blocked) return;
     // Keeps the reply, which may belong to the turn that is still running.
-    install(threadId, newWatch(watch.commanderId, watch.reply, watch.streams), watch);
+    install(threadId, newWatch(watch.commanderId, watch.reply, watch.streams, watch.turnStarted), watch);
   };
 
   const onOutcome = async (threadId: string, outcome: AgentOutcome) => {
@@ -492,6 +513,9 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
         case "start":
           await onStart(threadId);
           return;
+        case "turn-started":
+          onTurnStarted(threadId);
+          return;
         case "delta":
           onDelta(threadId, signal.messageId, signal.text);
           return;
@@ -512,4 +536,99 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     isWatching: (threadId) => watches.has(threadId),
     cancelOwner,
   };
+}
+
+/** Text of the Commander turn that a wake starts. The turn reads the inbox. */
+export const INBOX_WAKE_TEXT =
+  "New messages are waiting in your hidden inbox. Call sparky_inbox_check to read them, act on them, then continue your loop.";
+
+export interface CommanderWakeGatePorts {
+  /** Starts one Commander turn for a wake. Resolves when that turn is done. */
+  readonly start: (commanderId: string) => Promise<void>;
+  /** Receives a failed start or turn, so one bad wake does not stop later ones. */
+  readonly onError?: (commanderId: string, cause: unknown) => void;
+}
+
+export interface CommanderWakeGate {
+  /** Ask for the Commander to read its inbox. Starts now if idle, otherwise after the running turn. */
+  readonly requestWake: (commanderId: string) => void;
+  /** Feed every orchestration event so the gate knows when a Commander is running. */
+  readonly observeEvent: (event: OrchestrationEvent) => void;
+  /** True while the gate believes the thread has a turn running. */
+  readonly isRunning: (threadId: string) => boolean;
+  /** Drops a wake that has not started yet. A turn that already started is not affected. */
+  readonly cancelWake: (commanderId: string) => void;
+}
+
+/** Session statuses that mean a turn is in progress. */
+function isBusyStatus(status: string): boolean {
+  return status === "running" || status === "starting";
+}
+
+export function makeCommanderWakeGate(ports: CommanderWakeGatePorts): CommanderWakeGate {
+  const running = new Set<string>();
+  // Commanders whose wake turn has started and has not finished yet.
+  const inFlight = new Set<string>();
+  // Commanders that have one wake waiting. A Set keeps repeated requests to one wake.
+  const wanted = new Set<string>();
+
+  const drain = (commanderId: string): void => {
+    if (!wanted.has(commanderId) || running.has(commanderId) || inFlight.has(commanderId)) return;
+    inFlight.add(commanderId);
+    void Promise.resolve()
+      .then(() => {
+        // Checked again here: a cancel or a running turn may have arrived since the start was scheduled.
+        if (!wanted.has(commanderId) || running.has(commanderId)) return undefined;
+        wanted.delete(commanderId);
+        return ports.start(commanderId);
+      })
+      .catch((cause: unknown) => ports.onError?.(commanderId, cause))
+      .finally(() => {
+        inFlight.delete(commanderId);
+        drain(commanderId);
+      });
+  };
+
+  return {
+    requestWake: (commanderId) => {
+      wanted.add(commanderId);
+      drain(commanderId);
+    },
+    observeEvent: (event) => {
+      if (event.type !== "thread.session-set") return;
+      const threadId = String(event.payload.session.threadId);
+      if (isBusyStatus(event.payload.session.status)) {
+        running.add(threadId);
+        return;
+      }
+      running.delete(threadId);
+      drain(threadId);
+    },
+    isRunning: (threadId) => running.has(threadId),
+    cancelWake: (commanderId) => {
+      wanted.delete(commanderId);
+    },
+  };
+}
+
+
+/** Longest agent output carried in an inbox entry. The rest is cut off with a marker. */
+const MAX_INBOX_OUTPUT_CHARS = 4_000;
+
+/** Inbox text for one agent outcome. The Commander reads it on its next wake. */
+export function agentOutcomeInboxText(input: { readonly threadId: string; readonly outcome: AgentOutcome }): string {
+  const { threadId, outcome } = input;
+  switch (outcome.kind) {
+    case "finished": {
+      const output =
+        outcome.output.length > MAX_INBOX_OUTPUT_CHARS
+          ? `${outcome.output.slice(0, MAX_INBOX_OUTPUT_CHARS)}... (truncated)`
+          : outcome.output;
+      return output.length > 0 ? `Thread ${threadId} finished:\n${output}` : `Thread ${threadId} finished.`;
+    }
+    case "blocked":
+      return `Thread ${threadId} is blocked: ${outcome.reason}`;
+    case "failed":
+      return `Thread ${threadId} failed: ${outcome.reason}`;
+  }
 }

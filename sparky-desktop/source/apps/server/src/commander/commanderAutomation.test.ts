@@ -27,6 +27,11 @@ afterEach(async () => {
   await NodeFSP.rm(dir, { recursive: true, force: true });
 });
 
+// Inbox port for tests that do not exercise the inbox itself.
+const agentInboxFake = {
+  enqueue: async () => undefined,
+};
+
 // Commander thread settings for background thread creation in tests.
 const commanderThreadFake = {
   projectId: "project-test",
@@ -103,6 +108,7 @@ describe("makeCommanderAutomation", () => {
       },
       judgeFor: () => async () => ({ matchesGoal: verdicts.shift() === '{"matches": true}' }),
       commanderThread: async () => commanderThreadFake,
+      agentInbox: agentInboxFake,
       readAgent: async () => null,
       isActiveCommander: async () => true,
       newId: () => `id-${++counter}`,
@@ -144,6 +150,7 @@ describe("makeCommanderAutomation", () => {
       dispatch: async () => undefined,
       judgeFor: () => async () => ({ matchesGoal: true }),
       commanderThread: async () => commanderThreadFake,
+      agentInbox: agentInboxFake,
       readAgent: async () => null,
       isActiveCommander: async () => true,
       newId: () => "x",
@@ -164,6 +171,7 @@ describe("makeCommanderAutomation", () => {
         dispatch: async () => undefined,
         judgeFor: () => async () => ({ matchesGoal: true }),
         commanderThread: async () => commanderThreadFake,
+        agentInbox: agentInboxFake,
         readAgent: async (threadId) => {
           reads.push(threadId);
           return { sessionStatus: "running", lastError: null };

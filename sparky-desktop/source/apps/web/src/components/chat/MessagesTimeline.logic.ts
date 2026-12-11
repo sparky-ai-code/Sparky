@@ -616,6 +616,56 @@ function deriveContinuedWorkingEntryIds(
   return ids;
 }
 
+/**
+ * Finds the Commander wake turns that resume a settled Commander when no visible
+ * agent status explains them. Agent outcomes go to the hidden inbox, so the wake
+ * turn is the only sign of the resume. A reply resumes at most once, so a run of
+ * wake turns with no visible message between them gets one divider, from its
+ * first wake.
+ */
+function deriveHiddenResumes(
+  timelineEntries: ReadonlyArray<TimelineEntry>,
+  unsettledTurnId: TurnId | null,
+  hiddenTurnStarts: ReadonlyArray<HiddenTurnStart>,
+): ReadonlyArray<{ readonly turnId: TurnId; readonly startedAt: string; readonly ms: number }> {
+  const statusMs = timelineEntries.flatMap((entry) =>
+    entry.kind === "work" && isAgentStatusWorkEntry(entry.entry)
+      ? [Date.parse(entry.createdAt)]
+      : [],
+  );
+  const starts = hiddenTurnStarts
+    .map((turn) => ({ ...turn, ms: Date.parse(turn.startedAt) }))
+    .filter((turn) => Number.isFinite(turn.ms))
+    .toSorted((a, b) => a.ms - b.ms);
+  const resumes: Array<{ turnId: TurnId; startedAt: string; ms: number }> = [];
+  const resumedReplyIds = new Set<string>();
+
+  for (const turn of starts) {
+    // The last visible message created before this wake began.
+    let reply: Extract<TimelineEntry, { kind: "message" }> | null = null;
+    for (const entry of timelineEntries) {
+      if (entry.kind === "message" && Date.parse(entry.createdAt) <= turn.ms) reply = entry;
+    }
+    if (reply === null || reply.message.role !== "assistant") continue;
+    const replyTurnId = reply.message.turnId;
+    if (
+      replyTurnId === null ||
+      replyTurnId === unsettledTurnId ||
+      reply.message.streaming ||
+      Date.parse(reply.message.updatedAt) > turn.ms ||
+      resumedReplyIds.has(reply.id)
+    ) {
+      continue;
+    }
+    // A status after that reply is explained by the status-based divider instead.
+    const replyMs = Date.parse(reply.createdAt);
+    if (statusMs.some((ms) => ms >= replyMs)) continue;
+    resumedReplyIds.add(reply.id);
+    resumes.push({ turnId: turn.turnId, startedAt: turn.startedAt, ms: turn.ms });
+  }
+  return resumes;
+}
+
 function summarizeToolGroup(entries: ReadonlyArray<WorkLogEntry>): string | null {
   const counts = new Map<string, number>();
   const changedFiles = new Set<string>();
@@ -729,14 +779,31 @@ export function deriveMessagesTimelineRows(input: {
   const completedAssistantTail =
     !input.runningTurnId && hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
   const effectiveUnsettledTurnId = completedAssistantTail ? null : unsettledTurnId;
+  const hiddenTurnStarts = input.hiddenTurnStarts ?? NO_HIDDEN_TURN_STARTS;
+  const commanderName = input.commanderName;
   const continuedWorkingEntryIds =
-    input.commanderName != null
+    commanderName != null
       ? deriveContinuedWorkingEntryIds(
           input.timelineEntries,
           effectiveUnsettledTurnId,
-          input.hiddenTurnStarts ?? NO_HIDDEN_TURN_STARTS,
+          hiddenTurnStarts,
         )
       : null;
+  // Wake turns with no visible status have no entry to anchor to, so they are placed by time.
+  const hiddenResumeDividers =
+    commanderName != null
+      ? deriveHiddenResumes(input.timelineEntries, effectiveUnsettledTurnId, hiddenTurnStarts).map(
+          (resume) => ({
+            ms: resume.ms,
+            row: {
+              kind: "continued-working" as const,
+              id: `continued-working:hidden:${resume.turnId}`,
+              createdAt: resume.startedAt,
+              commanderName,
+            },
+          }),
+        )
+      : [];
   const hasVisibleStreamingAssistant =
     effectiveUnsettledTurnId !== null &&
     input.timelineEntries.some(
@@ -904,6 +971,13 @@ export function deriveMessagesTimelineRows(input: {
           ? input.revertTurnCountByUserMessageId.get(timelineEntry.message.id)
           : undefined,
     });
+  }
+
+  // Each wake divider goes before the first row that starts at or after its wake.
+  for (const { ms, row } of hiddenResumeDividers) {
+    const at = nextRows.findIndex((existing) => Date.parse(existing.createdAt ?? "") >= ms);
+    if (at === -1) nextRows.push(row);
+    else nextRows.splice(at, 0, row);
   }
 
   if (input.isWorking && !completedAssistantTail && !hasVisibleStreamingAssistant) {

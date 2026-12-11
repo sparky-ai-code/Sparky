@@ -207,6 +207,96 @@ describe("continued-working divider", () => {
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
   });
 
+  // Agent outcomes reach the Commander through its hidden inbox, so the server writes
+  // no status entry. A wake turn is then the only sign that the Commander resumed.
+  it("divides a settled reply from a hidden wake turn with no visible status", () => {
+    const rows = derive(
+      [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1")],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+      },
+    );
+    const dividerIndex = rows.findIndex((row) => row.kind === "continued-working");
+    const lastReplyIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === "assistant-1",
+    );
+    expect(dividerIndex).toBeGreaterThan(lastReplyIndex);
+    expect(rows[dividerIndex]).toEqual({
+      kind: "continued-working",
+      id: "continued-working:hidden:turn-2",
+      createdAt: "2026-01-01T00:00:06Z",
+      commanderName: "Atlas",
+    });
+  });
+
+  it("places a wake divider before a visible message that comes after the wake", () => {
+    const rows = derive(
+      [
+        message("user-1", "user", null),
+        message("assistant-1", "assistant", "turn-1"),
+        { ...message("user-2", "user", null), createdAt: "2026-01-01T00:00:20Z" },
+      ],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:08Z" }],
+      },
+    );
+    const dividerIndex = rows.findIndex((row) => row.kind === "continued-working");
+    const userIndex = rows.findIndex(
+      (row) => row.kind === "message" && row.message.id === "user-2",
+    );
+    expect(dividerIndex).toBeGreaterThan(-1);
+    expect(dividerIndex).toBeLessThan(userIndex);
+  });
+
+  it("shows one divider for a run of wake turns with no visible message between them", () => {
+    const rows = derive(
+      [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1")],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [
+          { turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" },
+          { turnId: "turn-3" as never, startedAt: "2026-01-01T00:00:09Z" },
+        ],
+      },
+    );
+    expect(rows.filter((row) => row.kind === "continued-working")).toHaveLength(1);
+  });
+
+  it("shows no wake divider when the last reply is still running", () => {
+    const rows = derive(
+      [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1", true)],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+      },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
+  it("shows no wake divider when a visible user message came after the last reply", () => {
+    // The user's message starts its own turn, so the wake does not resume a settled reply.
+    const rows = derive(
+      [message("assistant-1", "assistant", "turn-1"), message("user-1", "user", null)],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+      },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
+  it("never shows a wake divider outside a Commander thread", () => {
+    const rows = derive(
+      [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1")],
+      {
+        hiddenTurnStarts: [{ turnId: "turn-2" as never, startedAt: "2026-01-01T00:00:06Z" }],
+      },
+    );
+    expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
+  });
+
   it("uses only theme tokens for the divider colour", () => {
     // Theme tokens resolve per light, dark and accent setting; a literal colour would not.
     expect(CONTINUED_WORKING_DIVIDER_TONE_CLASS).toMatch(

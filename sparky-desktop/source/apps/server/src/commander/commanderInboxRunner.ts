@@ -32,6 +32,12 @@ export interface CommanderInboxMessage {
   readonly summary: string;
   /** Full text sent to the Commander as the turn prompt. */
   readonly text: string;
+  /**
+   * Set for a wake-up. The wake waits for a turn it started itself: an end that belongs to an
+   * earlier turn does not finish it. Just before its turn starts, `stillNeeded` is checked, and
+   * the wake is skipped when it returns false (its messages were already read).
+   */
+  readonly wake?: { readonly stillNeeded: () => Promise<boolean> };
 }
 
 export interface CommanderInboxRunnerPorts {
@@ -75,13 +81,19 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
   const setTimer = ports.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = ports.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
 
-  const waitForTurnEnd = (commanderId: string): Promise<void> =>
+  // An own-turn wait starts with no running state, so an end that belongs to an earlier turn cannot finish it.
+  const waitForTurnEnd = (commanderId: string, ownTurn: boolean): Promise<void> =>
     new Promise<void>((resolve, reject) => {
       const timer = setTimer(() => {
         waiting.delete(commanderId);
         reject(new Error("The Commander's turn did not finish in time."));
       }, INBOX_TURN_TIMEOUT_MS);
-      waiting.set(commanderId, { resolve, reject, timer, sawRunning: runningNow.has(commanderId) });
+      waiting.set(commanderId, {
+        resolve,
+        reject,
+        timer,
+        sawRunning: ownTurn ? false : runningNow.has(commanderId),
+      });
     });
 
   const logStatus = (commanderId: string, message: CommanderInboxMessage, event: InboxEvent<CommanderInboxMessage>) => {
@@ -103,7 +115,10 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
     if (existing) return existing;
     const inbox = createCommanderInbox<CommanderInboxMessage, void>({
       handle: async (message) => {
-        const turnEnded = waitForTurnEnd(commanderId);
+        // Checked when the message reaches the front of the queue, not when it was queued. Its messages
+        // may have been read by a turn that ran in the meantime.
+        if (message.wake && !(await message.wake.stillNeeded())) return;
+        const turnEnded = waitForTurnEnd(commanderId, message.wake !== undefined);
         try {
           await ports.startCommanderTurn({ commanderId, messageId: message.messageId, text: message.text });
         } catch (error) {

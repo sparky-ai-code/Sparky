@@ -202,6 +202,46 @@ describe("commander inbox runner", () => {
   });
 });
 
+describe("commander inbox runner wake-ups", () => {
+  it("skips a queued wake-up whose messages were read by the turn ahead of it", async () => {
+    const { runner, started } = harness();
+    const p1 = runner.send("c", msg("m1"));
+    let unread = true;
+    const wake = runner.send("c", { ...msg("w1"), wake: { stillNeeded: async () => unread } });
+    await tick();
+    expect(started).toEqual(["m1"]);
+
+    // The turn ahead reads the inbox while it runs, so nothing is unread when the wake reaches the front.
+    unread = false;
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    await p1;
+    await wake;
+    expect(started).toEqual(["m1"]);
+  });
+
+  it("does not end a wake-up on an end that belongs to an earlier turn", async () => {
+    const { runner, started } = harness();
+    // An earlier turn is still marked running when the wake starts.
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    const wake = runner.send("c", { ...msg("w1"), wake: { stillNeeded: async () => true } });
+    await tick();
+    expect(started).toEqual(["w1"]);
+
+    // The earlier turn ends. The wake's own turn has not run yet, so the wake keeps waiting.
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    let done = false;
+    void wake.then(() => (done = true));
+    await tick();
+    expect(done).toBe(false);
+
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    await wake;
+    expect(done).toBe(true);
+  });
+});
+
 function sessionSet(threadId: string, status: string, activeTurnId: string | null) {
   return {
     type: "thread.session-set",

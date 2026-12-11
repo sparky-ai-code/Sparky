@@ -17,6 +17,7 @@ import {
   type ApprovalRequestId,
   type ProviderApprovalDecision,
   type ProviderInstanceId,
+  type ProviderOptionDescriptor,
   type ProviderRuntimeEvent,
   type ProviderSession,
   type RequestOpenedPayload,
@@ -97,6 +98,50 @@ export interface AcpSessionSetup {
   readonly sessionId: string;
   readonly configOptions?: ReadonlyArray<AcpConfigOption>;
   readonly modes?: AcpModes;
+}
+
+/** Result of `session/set_config_option`: the session's full config options after the change. */
+export interface AcpSetConfigResult {
+  readonly configOptions?: ReadonlyArray<AcpConfigOption>;
+}
+
+function acpSelectDescriptor(
+  option: AcpConfigOption,
+  id: string,
+  label: string,
+): ProviderOptionDescriptor | undefined {
+  const values = acpSelectValues(option).filter((entry) => entry.value.trim().length > 0);
+  if (values.length === 0) return undefined;
+  const current = values.find((entry) => entry.value === option.currentValue);
+  return {
+    id,
+    label,
+    type: "select",
+    options: values.map((entry) => ({
+      id: entry.value,
+      label: entry.name,
+      ...(entry === current ? { isDefault: true } : {}),
+    })),
+    ...(current ? { currentValue: current.value } : {}),
+  };
+}
+
+/**
+ * The option descriptors a session's config options support: the thinking level
+ * (`reasoningEffort`) and the context window (`contextWindow`), each only when the
+ * session advertises it. Values are OpenCode's own, so a choice is sent back unchanged.
+ */
+export function acpOptionDescriptors(
+  configOptions: ReadonlyArray<AcpConfigOption> | undefined,
+): ProviderOptionDescriptor[] {
+  const thinking = configOptions?.find((entry) => entry.category === ACP_THOUGHT_LEVEL_CATEGORY);
+  const context = configOptions?.find((entry) => entry.category === ACP_CONTEXT_WINDOW_CATEGORY);
+  const descriptors: ProviderOptionDescriptor[] = [];
+  const reasoning = thinking && acpSelectDescriptor(thinking, "reasoningEffort", "Reasoning");
+  if (reasoning) descriptors.push(reasoning);
+  const window = context && acpSelectDescriptor(context, "contextWindow", "Context Window");
+  if (window) descriptors.push(window);
+  return descriptors;
 }
 
 /** Flattens a select option list, including grouped entries, into value/name pairs. */
@@ -257,6 +302,8 @@ interface SessionState {
   modes: AcpModes | undefined;
   /** Mode the session is in now, so plan toggles only send set_mode when it changes. */
   currentMode: string | undefined;
+  /** Settles when the latest turn's setup requests have finished, so the next turn's requests follow them. */
+  setupSettled: Promise<void> | undefined;
   active: ActiveTurn | undefined;
   turns: Array<{ readonly id: TurnId; readonly text: string }>;
 }
@@ -394,9 +441,9 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
         text: [],
       };
       state.active = active;
+      // The model is recorded by sendTurn once OpenCode confirms it; see the switch there.
       state.session = {
         ...state.session,
-        model,
         status: "running",
         activeTurnId: id,
         updatedAt: new Date().toISOString(),
@@ -635,6 +682,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             configOptions: undefined,
             modes: undefined,
             currentMode: undefined,
+            setupSettled: undefined,
             active: undefined,
             turns: [],
           };
@@ -681,7 +729,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             return yield* requestError("sendTurn", "OpenCode is still working on the previous message.");
           }
           if (input.attachments && input.attachments.length > 0) {
-            return yield* requestError("sendTurn", "OpenCode does not accept image attachments in Sparky yet.");
+            return yield* requestError("sendTurn", "OpenCode does not accept attachments in Sparky yet.");
           }
           const text = input.input?.trim() ?? "";
           if (!text) return yield* requestError("sendTurn", "Send a prompt.");
@@ -696,41 +744,89 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           }
           const plan = input.interactionMode === "plan";
           const wantedMode = acpModeId(state.modes, plan);
+          // The confirmed model is state.session.model; switch only when the request differs.
+          const switchTarget =
+            model && state.modelConfigId && model !== state.session.model ? model : undefined;
           const active = beginTurn(state, model ?? "");
           const threadId = input.threadId;
+          // A stopped turn must not send more session settings. The next turn shares this session.
+          const stillLive = () => sessions.get(threadId)?.active === active;
+          // A stopped turn can leave setup requests in flight. This turn's requests queue behind
+          // them on the same ACP session, so it reads the mode and options they leave behind.
+          const previousSetup = state.setupSettled;
+          let settleSetup: () => void = () => undefined;
+          state.setupSettled = new Promise<void>((resolve) => {
+            settleSetup = resolve;
+          });
           yield* Effect.tryPromise({
             try: async () => {
-              if (model && state.modelConfigId && model !== state.session.model) {
-                await proc.request("session/set_config_option", {
-                  sessionId: acpSessionId,
-                  configId: state.modelConfigId,
-                  value: model,
-                });
-              }
-              const selectionOptions = input.modelSelection?.options;
-              const choices = [
-                acpConfigChoice(
-                  state.configOptions,
-                  ACP_THOUGHT_LEVEL_CATEGORY,
-                  getProviderOptionStringSelectionValue(selectionOptions, "reasoningEffort"),
-                ),
-                acpConfigChoice(
-                  state.configOptions,
-                  ACP_CONTEXT_WINDOW_CATEGORY,
-                  getProviderOptionStringSelectionValue(selectionOptions, "contextWindow"),
-                ),
-              ];
-              for (const choice of choices) {
-                if (!choice) continue;
-                await proc.request("session/set_config_option", {
-                  sessionId: acpSessionId,
-                  configId: choice.configId,
-                  value: choice.value,
-                });
-              }
-              if (wantedMode && wantedMode !== state.currentMode) {
-                await proc.request("session/set_mode", { sessionId: acpSessionId, modeId: wantedMode });
-                state.currentMode = wantedMode;
+              await previousSetup;
+              try {
+                // The turn may have been stopped while it waited. Then it sends nothing.
+                if (!stillLive()) return;
+                if (switchTarget && state.modelConfigId) {
+                  // Record the requested model before the request. ACP answers in order, so
+                  // the record follows what OpenCode applies even if this turn is stopped.
+                  const previous = state.session.model;
+                  state.session = { ...state.session, model: switchTarget };
+                  try {
+                    const switched = await proc.request<AcpSetConfigResult | null>(
+                      "session/set_config_option",
+                      {
+                        sessionId: acpSessionId,
+                        configId: state.modelConfigId,
+                        value: switchTarget,
+                      },
+                    );
+                    // The thinking level and context window depend on the model, so use the
+                    // options it reports.
+                    if (switched?.configOptions) state.configOptions = switched.configOptions;
+                  } catch (error) {
+                    // A refused switch leaves the previously confirmed model in place, unless a
+                    // later turn already recorded another model.
+                    if (state.session.model === switchTarget) {
+                      state.session = { ...state.session, model: previous };
+                    }
+                    throw error;
+                  }
+                }
+                const selectionOptions = input.modelSelection?.options;
+                const choices = [
+                  acpConfigChoice(
+                    state.configOptions,
+                    ACP_THOUGHT_LEVEL_CATEGORY,
+                    getProviderOptionStringSelectionValue(selectionOptions, "reasoningEffort"),
+                  ),
+                  acpConfigChoice(
+                    state.configOptions,
+                    ACP_CONTEXT_WINDOW_CATEGORY,
+                    getProviderOptionStringSelectionValue(selectionOptions, "contextWindow"),
+                  ),
+                ];
+                for (const choice of choices) {
+                  if (!choice) continue;
+                  if (!stillLive()) return;
+                  await proc.request("session/set_config_option", {
+                    sessionId: acpSessionId,
+                    configId: choice.configId,
+                    value: choice.value,
+                  });
+                }
+                if (wantedMode && wantedMode !== state.currentMode) {
+                  if (!stillLive()) return;
+                  await proc.request("session/set_mode", {
+                    sessionId: acpSessionId,
+                    modeId: wantedMode,
+                  });
+                  state.currentMode = wantedMode;
+                }
+              } catch (error) {
+                // A stopped turn's setup failure must not reach the reactor, which would clear
+                // the current turn's state. The stopped turn is already finished, so return.
+                if (sessions.get(threadId)?.active !== active) return;
+                throw error;
+              } finally {
+                settleSetup();
               }
             },
             catch: (error) => requestError("sendTurn", error instanceof Error ? error.message : String(error)),
@@ -739,6 +835,17 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
               Effect.sync(() => finishTurn(state, active, "failed", error.detail)),
             ),
           );
+          // Stop can end this turn while the options were being set. Don't send the prompt then.
+          // Read the live session here: state.active was narrowed to undefined above.
+          if (sessions.get(threadId)?.active !== active) {
+            // The turn already ended, so the caller must not record it as running.
+            return {
+              threadId,
+              turnId: active.id,
+              resumeCursor: state.session.resumeCursor,
+              stopped: true,
+            };
+          }
           // The prompt runs in the background; the turn ends when its response arrives.
           proc
             .request<{ stopReason?: string }>("session/prompt", {

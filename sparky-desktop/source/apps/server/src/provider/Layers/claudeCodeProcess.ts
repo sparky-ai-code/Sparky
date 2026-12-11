@@ -8,7 +8,11 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { ChatAttachment, ThreadTokenUsageSnapshot } from "@sparky/contracts";
 
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
+import {
+  appendAttachmentReferences,
+  describeReferenceAttachments,
+  resolveAttachmentPath,
+} from "../../attachmentStore.ts";
 
 export type ClaudeJson = Record<string, unknown>;
 export type ClaudeInputBlock =
@@ -133,9 +137,15 @@ export async function loadClaudeInput(
   attachmentsDir: string,
 ): Promise<ReadonlyArray<ClaudeInputBlock>> {
   const content: ClaudeInputBlock[] = [];
-  if (text.trim()) content.push({ type: "text", text });
+  // Files and folders reach Claude Code as paths in the text, which its tools can read.
+  const textWithReferences = appendAttachmentReferences(
+    text,
+    describeReferenceAttachments({ attachmentsDir, attachments }),
+  );
+  if (textWithReferences.trim()) content.push({ type: "text", text: textWithReferences });
   for (const attachment of attachments) {
-    if (attachment.type !== "image" || !/^image\/(jpeg|png|gif|webp)$/u.test(attachment.mimeType)) {
+    if (attachment.type !== "image") continue;
+    if (!/^image\/(jpeg|png|gif|webp)$/u.test(attachment.mimeType)) {
       throw new Error(`Claude Code supports PNG, JPEG, GIF and WebP images: ${attachment.name}.`);
     }
     const path = resolveAttachmentPath({ attachmentsDir, attachment });

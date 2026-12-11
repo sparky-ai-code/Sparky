@@ -5,7 +5,7 @@ import {
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
 } from "@sparky/contracts";
-import { BotIcon, ListTodoIcon, PaperclipIcon } from "../Hugeicons";
+import { BotIcon, FolderIcon, ListTodoIcon, PaperclipIcon } from "../Hugeicons";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
@@ -71,13 +71,19 @@ type ComposerCommandGroup = {
   items: ComposerCommandItem[];
 };
 
-type NativePathPickerKind = "file" | "folder" | "any";
 
-type ComposerDesktopBridge = NonNullable<typeof window.desktopBridge> & {
+/** Desktop bridge surface used by the composer to attach files and folders by path. */
+export type ComposerDesktopBridge = NonNullable<typeof window.desktopBridge> & {
   pickFileOrFolder?: (options: {
-    kind: NativePathPickerKind;
+    kind: "file" | "folder" | "any";
     initialPath?: string | null;
     targetEnvironmentId?: string;
+  }) => Promise<string | null>;
+  getPathForFile?: (file: File) => string;
+  /** Converts a local path into the form the target environment uses; null if it cannot be converted. */
+  resolveEnvironmentPath?: (input: {
+    path: string;
+    targetEnvironmentId: string;
   }) => Promise<string | null>;
 };
 
@@ -170,6 +176,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   onHighlightedItemChange: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
   onPluginSelect: (plugin: PluginDefinition) => void;
+  onUploadFiles: () => void;
+  onUploadFolder: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [pathMenuDismissed, setPathMenuDismissed] = useState(false);
@@ -230,26 +238,6 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
 
   const showWorkspaceFiles = pathPicker && (props.showWorkspaceFiles ?? true);
 
-  const pickFile = async () => {
-    const bridge = window.desktopBridge as ComposerDesktopBridge | undefined;
-    if (!bridge?.pickFileOrFolder) return;
-
-    // Select one file at a time to avoid eagerly loading a large batch. The
-    // selected path is inserted through the same real @-file context path as
-    // workspace results, so this works for any file type rather than images only.
-    const selectedPath = await bridge.pickFileOrFolder({ kind: "file" });
-    if (!selectedPath) return;
-
-    props.onSelect({
-      id: `native-path:${selectedPath}`,
-      type: "path",
-      path: selectedPath,
-      pathKind: "file",
-      label: basename(selectedPath),
-      description: selectedPath,
-    });
-  };
-
   if (pathPicker && pathMenuDismissed) {
     return null;
   }
@@ -276,7 +264,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                 type="button"
                 className={pathActionClassName}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void pickFile()}
+                onClick={() => props.onUploadFiles()}
               >
                 <PaperclipIcon className="size-[18px] shrink-0 text-foreground/85" />
                 <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -285,6 +273,22 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                   </span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground/70">
                     Add from your computer
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                className={pathActionClassName}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => props.onUploadFolder()}
+              >
+                <FolderIcon className="size-[18px] shrink-0 text-foreground/85" />
+                <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                  <span className="shrink-0 text-[14px] font-medium text-foreground">
+                    Upload folder
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground/70">
+                    Attach a folder by path
                   </span>
                 </span>
               </button>

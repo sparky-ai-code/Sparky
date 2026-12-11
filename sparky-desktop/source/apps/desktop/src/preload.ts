@@ -5,7 +5,7 @@ import type {
   DesktopPreviewTabState,
   PickFolderOptions,
 } from "@sparky/contracts";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
 
@@ -116,6 +116,13 @@ type GitHubPluginSyncResult = {
 
 type ExtendedDesktopBridge = DesktopBridge & {
   pickFileOrFolder: (options: PickFileOrFolderOptions) => Promise<string | null>;
+  /** Absolute local path for a File dropped into the renderer (Electron webUtils). */
+  getPathForFile: (file: File) => string;
+  /** Converts a local path into the form the target environment uses; null if it cannot be converted. */
+  resolveEnvironmentPath: (input: {
+    path: string;
+    targetEnvironmentId?: string;
+  }) => Promise<string | null>;
   getGitHubCliStatus: () => Promise<GitHubCliStatus>;
   installGitHubCli: () => Promise<GitHubCliStatus>;
   startGitHubCliAuth: () => Promise<GitHubCliStatus>;
@@ -265,6 +272,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   pickFolder: (options) => ipcRenderer.invoke(IpcChannels.PICK_FOLDER_CHANNEL, options),
   pickFileOrFolder: (options) =>
     ipcRenderer.invoke(IpcChannels.PICK_FILE_OR_FOLDER_CHANNEL, options),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  resolveEnvironmentPath: (input) =>
+    ipcRenderer.invoke(IpcChannels.RESOLVE_ENVIRONMENT_PATH_CHANNEL, input),
   saveTextFile: (options) => ipcRenderer.invoke(IpcChannels.SAVE_TEXT_FILE_CHANNEL, options),
   confirm: (message) => ipcRenderer.invoke(IpcChannels.CONFIRM_CHANNEL, message),
   setTheme: (theme) => ipcRenderer.invoke(IpcChannels.SET_THEME_CHANNEL, theme),

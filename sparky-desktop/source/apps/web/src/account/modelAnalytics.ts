@@ -37,6 +37,34 @@ function optionalNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+/**
+ * Identifies one settled turn without storing IDs. The same turn is re-recorded each
+ * time its thread is opened after a reload, so rows with the same completion time,
+ * model and token counts are the same turn.
+ */
+function localTurnFingerprint(event: LocalModelUsageEvent): string {
+  return JSON.stringify([
+    event.occurredAt,
+    event.provider,
+    event.model,
+    event.inputTokens ?? null,
+    event.outputTokens ?? null,
+    event.totalTokens ?? null,
+  ]);
+}
+
+function withoutDuplicateTurns(
+  events: ReadonlyArray<LocalModelUsageEvent>,
+): LocalModelUsageEvent[] {
+  const seen = new Set<string>();
+  return events.filter((event) => {
+    const fingerprint = localTurnFingerprint(event);
+    if (seen.has(fingerprint)) return false;
+    seen.add(fingerprint);
+    return true;
+  });
+}
+
 function sanitizeLocalEvent(value: unknown): LocalModelUsageEvent | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const event = value as Record<string, unknown>;
@@ -81,10 +109,13 @@ export function readLocalModelAnalyticsEvents(): ReadonlyArray<LocalModelUsageEv
     const raw = window.localStorage.getItem(LOCAL_USAGE_KEY) ?? "[]";
     const stored: unknown = JSON.parse(raw);
     if (!Array.isArray(stored)) return [];
-    const events = stored
-      .map(sanitizeLocalEvent)
-      .filter((event): event is LocalModelUsageEvent => event !== undefined);
-    // Rewrite legacy rows so old persisted event IDs are removed as soon as read.
+    // Drop repeated rows for the same turn written before duplicates were prevented.
+    const events = withoutDuplicateTurns(
+      stored
+        .map(sanitizeLocalEvent)
+        .filter((event): event is LocalModelUsageEvent => event !== undefined),
+    );
+    // Rewrite legacy rows so old event IDs and duplicate turns are removed as soon as read.
     const sanitized = JSON.stringify(events);
     if (sanitized !== raw) window.localStorage.setItem(LOCAL_USAGE_KEY, sanitized);
     return events;
@@ -114,6 +145,9 @@ function storeLocalModelAnalyticsEvent(event: ModelAnalyticsEvent): void {
       occurredAt: event.occurredAt,
     };
     const events = [...readLocalModelAnalyticsEvents()];
+    // The turn may already be stored from an earlier page load, which cleared recentEventIds.
+    const fingerprint = localTurnFingerprint(savedEvent);
+    if (events.some((stored) => localTurnFingerprint(stored) === fingerprint)) return;
     events.push(savedEvent);
     window.localStorage.setItem(LOCAL_USAGE_KEY, JSON.stringify(events.slice(-MAX_LOCAL_EVENTS)));
     recentEventIds.add(event.eventId);

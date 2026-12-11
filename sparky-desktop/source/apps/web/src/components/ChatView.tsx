@@ -224,6 +224,7 @@ import {
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
+import { RevertCheckpointDialog, type RevertCheckpointRequest } from "./RevertCheckpointDialog";
 import { MessagesTimeline, type MessageFocusRequest } from "./chat/MessagesTimeline";
 import { ThreadFindBar } from "./chat/ThreadFindBar";
 import {
@@ -1305,6 +1306,8 @@ function ChatViewContent(props: ChatViewProps) {
   const [terminalFocusRequestId, setTerminalFocusRequestId] = useState(0);
   const [pullRequestDialogState, setPullRequestDialogState] =
     useState<PullRequestDialogState | null>(null);
+  const [revertCheckpointRequest, setRevertCheckpointRequest] =
+    useState<RevertCheckpointRequest | null>(null);
   const [terminalUiLaunchContext, setTerminalUiLaunchContext] =
     useState<TerminalLaunchContext | null>(null);
   const [attachmentPreviewHandoffByMessageId, setAttachmentPreviewHandoffByMessageId] = useState<
@@ -4503,13 +4506,9 @@ function ChatViewContent(props: ChatViewProps) {
         setThreadError(activeThread.id, "Interrupt the current turn before reverting checkpoints.");
         return false;
       }
-      const confirmed = await localApi.dialogs.confirm(
-        [
-          `Revert this thread to checkpoint ${turnCount}?`,
-          "This will discard newer messages and turn diffs in this thread.",
-          "This action cannot be undone.",
-        ].join("\n"),
-      );
+      const confirmed = await new Promise<boolean>((resolve) => {
+        setRevertCheckpointRequest({ turnCount, resolve });
+      });
       if (!confirmed) {
         return false;
       }
@@ -6884,6 +6883,11 @@ function ChatViewContent(props: ChatViewProps) {
           onClose={closeExpandedImage}
         />
       )}
+
+      <RevertCheckpointDialog
+        request={revertCheckpointRequest}
+        onSettled={() => setRevertCheckpointRequest(null)}
+      />
     </div>
   );
 }

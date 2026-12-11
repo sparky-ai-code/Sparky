@@ -5,6 +5,7 @@ import { LoaderIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
+import { OpenCodeLogo } from "../chat/providerIconUtils";
 import { usePrimaryEnvironment } from "../../state/environments";
 import { primaryServerProvidersAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -120,7 +121,7 @@ export function OpenCodeProviderSettings() {
 
   return (
     <>
-      <SettingsSection title="OpenCode">
+      <SettingsSection title="OpenCode" icon={<OpenCodeLogo className="size-3.5" />}>
         <SettingsRow
           title="OpenCode CLI"
           description={

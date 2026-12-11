@@ -214,6 +214,7 @@ describe("discoverSparkyModels", () => {
       });
       expect(models.map((model) => model.id)).toEqual([
         "gpt-6.2-sol",
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
         "gpt-6.1-sol",
         "gpt-6.1-terra",
@@ -224,7 +225,8 @@ describe("discoverSparkyModels", () => {
         "gpt-5.6-terra",
         "gpt-5.6-luna",
       ]);
-      expect(models[1]).toMatchObject({ name: "GPT-6.2 Astra" });
+      expect(models[1]).toMatchObject({ name: "GPT-6.3 Astra" });
+      expect(models[2]).toMatchObject({ name: "GPT-6.2 Astra" });
       expect(models.find((model) => model.id === "gpt-6.1-terra")).toMatchObject({
         name: "GPT-6.1 Terra",
       });
@@ -289,6 +291,7 @@ describe("discoverSparkyModels", () => {
       });
       expect(models.map((model) => model.id)).toEqual([
         "gpt-6.2-sol",
+        "gpt-6.3-astra",
         "gpt-6.2-astra",
         "gpt-6.1-sol",
         "gpt-6.1-terra",

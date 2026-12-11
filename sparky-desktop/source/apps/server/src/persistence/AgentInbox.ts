@@ -96,6 +96,21 @@ export const enqueueAgentInboxMessage = (
   }).pipe(Effect.orDie);
 
 /**
+ * Number of messages still queued for a recipient, that is, unread. Reading a message
+ * with `drainAgentInbox` removes it, so a read message is never counted again.
+ */
+export const countAgentInboxMessages = (recipientThreadId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ readonly count: number }>`
+      SELECT COUNT(*) AS count
+      FROM thread_agent_inbox
+      WHERE recipient_thread_id = ${recipientThreadId}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }).pipe(Effect.orDie);
+
+/**
  * Atomically removes and returns every queued message for a recipient. A single
  * DELETE ... RETURNING statement means a message enqueued concurrently is either
  * drained now or kept for the next check; it is never dropped.

@@ -185,6 +185,9 @@ export function applyThreadDetailEvent(
         ...(event.payload.attachments !== undefined
           ? { attachments: event.payload.attachments }
           : {}),
+        // Commander-internal messages arrive live with hidden set. Keep it so the chat
+        // filters them out before a reload, the same as the server snapshot does.
+        ...(event.payload.hidden === true ? { hidden: true } : {}),
         turnId: event.payload.turnId,
         streaming: event.payload.streaming,
         createdAt: event.payload.createdAt,

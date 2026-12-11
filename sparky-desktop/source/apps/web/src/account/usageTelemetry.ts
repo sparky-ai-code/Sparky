@@ -65,6 +65,45 @@ function usageForTurn(thread: OrchestrationThread, turnId: string): NumericUsage
   };
 }
 
+type ThreadActivity = OrchestrationThread["activities"][number];
+
+function runningCostUsdOf(activity: ThreadActivity): number | undefined {
+  if (activity.kind !== "context-window.updated") return undefined;
+  if (typeof activity.payload !== "object" || activity.payload === null) return undefined;
+  return numeric((activity.payload as NumericUsage).totalCostUsd);
+}
+
+/**
+ * Claude Code's `total_cost_usd` is a running total for the whole stream-json session:
+ * every `result` frame restates it, so summing turns over-counts. A turn's cost is the
+ * increase since the latest earlier turn in this thread that reported a total. The first
+ * reported turn, or one where the total went backwards (a restarted process), keeps its value.
+ */
+export function turnCostFromRunningTotal(
+  activities: ReadonlyArray<ThreadActivity>,
+  turnId: string,
+  runningTotalUsd: number | undefined,
+): number | undefined {
+  if (runningTotalUsd === undefined) return undefined;
+  let turnIndex = -1;
+  for (let index = activities.length - 1; index >= 0; index -= 1) {
+    const activity = activities[index]!;
+    if (activity.turnId === turnId && runningCostUsdOf(activity) !== undefined) {
+      turnIndex = index;
+      break;
+    }
+  }
+  if (turnIndex < 0) return runningTotalUsd;
+  for (let index = turnIndex - 1; index >= 0; index -= 1) {
+    const activity = activities[index]!;
+    if (activity.turnId === turnId) continue;
+    const earlierTotal = runningCostUsdOf(activity);
+    if (earlierTotal === undefined) continue;
+    return runningTotalUsd >= earlierTotal ? runningTotalUsd - earlierTotal : runningTotalUsd;
+  }
+  return runningTotalUsd;
+}
+
 function modelRequestCountForTurn(thread: OrchestrationThread, turnId: string): number {
   // Each context-window update is emitted by the provider request loop. Counting
   // those events captures multi-request tool/reasoning turns instead of assuming
@@ -117,7 +156,8 @@ export async function recordCompletedTurnUsage(input: {
     totalTokens,
     toolUses: numeric(usage.toolUses),
     // Providers that report their own cost (Claude Code) win over the list-price estimate.
-    costUsd: numeric(usage.totalCostUsd),
+    // Claude reports a running session total, so this is the increase for this turn.
+    costUsd: turnCostFromRunningTotal(input.thread.activities, turnId, usage.totalCostUsd),
     occurredAt: turn.completedAt ?? input.thread.updatedAt,
   };
   recordModelAnalyticsEvent(event);

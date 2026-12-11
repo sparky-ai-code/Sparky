@@ -125,4 +125,28 @@ describe("completed-turn usage telemetry", () => {
       expect.objectContaining({ provider: "claudeAgent", totalTokens: 1000, costUsd: 0.0421 }),
     ]);
   });
+
+  it("records only the increase in Claude's running session cost for each turn", async () => {
+    const claudeActivity = (turnId: string, totalCostUsd: number) => ({
+      turnId,
+      kind: "context-window.updated",
+      payload: { lastUsedTokens: 1000, lastInputTokens: 600, lastOutputTokens: 100, totalCostUsd },
+    });
+    const thread = {
+      id: "thread-3",
+      latestTurn: { turnId: "turn-3", state: "completed", completedAt: "2026-02-03T12:00:00.000Z" },
+      modelSelection: { instanceId: "claudeAgent", model: "claude-haiku-4-5" },
+      updatedAt: "2026-02-03T12:00:00.000Z",
+      activities: [
+        claudeActivity("turn-1", 0.1),
+        claudeActivity("turn-2", 0.25),
+        claudeActivity("turn-3", 0.4),
+      ],
+    } as unknown as OrchestrationThread;
+
+    await recordCompletedTurnUsage({ environmentId: "environment-1", thread });
+
+    const [stored] = readLocalModelAnalyticsEvents();
+    expect(stored?.costUsd).toBeCloseTo(0.15);
+  });
 });

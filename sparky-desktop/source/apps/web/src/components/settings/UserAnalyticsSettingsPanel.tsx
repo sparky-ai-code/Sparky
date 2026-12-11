@@ -11,6 +11,7 @@ import { ClaudeUsageLimitsSection } from "./ClaudeUsageLimitsSection";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { getDisplayModelName, getModelProviderPresentation } from "../chat/providerIconUtils";
 import { SettingsPageContainer } from "./settingsLayout";
+import { smoothAreaPath, smoothLinePath } from "./usageChartPath";
 import { fetchPrimaryEnvironment } from "../../environments/primary/httpLayer";
 import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/target";
 
@@ -146,12 +147,7 @@ function MiniTrend({
     x: chartRows.length < 2 ? 50 : 4 + (index / (chartRows.length - 1)) * 92,
     y: 20 + (1 - value / max) * 196,
   });
-  const points = chartRows
-    .map((row, index) => {
-      const { x, y } = pointFor(index, valueFor(row));
-      return `${x},${y}`;
-    })
-    .join(" ");
+  const points = chartRows.map((row, index) => pointFor(index, valueFor(row)));
   if (chartRows.length === 0) {
     return (
       <div className="grid h-44 place-items-center text-sm text-muted-foreground">
@@ -189,12 +185,14 @@ function MiniTrend({
             vectorEffect="non-scaling-stroke"
           />
         ))}
-        <polygon points={`0,240 ${points} 100,240`} fill="url(#usage-chart-fill)" />
-        <polyline
-          points={points}
+        <path d={smoothAreaPath(points, 240)} fill="url(#usage-chart-fill)" />
+        <path
+          d={smoothLinePath(points)}
           fill="none"
           stroke="var(--color-primary)"
           strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
         {chartRows.map((row, index) => {
@@ -202,12 +200,12 @@ function MiniTrend({
           const label = `${formatFullDate(row.date)}: ${
             metric === "tokens" ? `${formatCount(row.tokens)} tokens` : formatUsd(row.costUsd)
           }`;
+          // Invisible hit target only: the curve carries the data, so no dot is drawn per day.
           return (
             <g key={row.date} tabIndex={0} role="img" aria-label={label}>
               <circle cx={x} cy={y} r="5" fill="transparent" pointerEvents="all">
                 <title>{label}</title>
               </circle>
-              <circle cx={x} cy={y} r="1.8" fill="var(--color-primary)" pointerEvents="none" />
             </g>
           );
         })}
@@ -445,6 +443,7 @@ export function UserAnalyticsSettingsPanel() {
       </header>
 
       <ClaudeUsageLimitsSection snapshot={claudeUsage} now={claudeNow} />
+      <CodexRateLimits refreshKey={refreshToken} />
 
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading usage…</p>
@@ -468,47 +467,6 @@ export function UserAnalyticsSettingsPanel() {
                     : `${formatCount(totals.turns)} turns`}
                 </span>
               </div>
-              {metric === "cost" ? <CodexRateLimits refreshKey={refreshToken} /> : null}
-
-              {modelRows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No model usage recorded yet.</p>
-              ) : (
-                modelRows.map((row) => {
-                  const value = metric === "tokens" ? row.tokens : row.costUsd;
-                  const share = metric === "tokens" ? totals.tokens : totals.cost;
-                  const modelPresentation = getModelProviderPresentation({ slug: row.model });
-                  const ModelIcon = modelPresentation?.Icon;
-                  return (
-                    <div key={`${row.provider}:${row.model}`} className="flex flex-col gap-1">
-                      <div className="flex items-baseline justify-between gap-4">
-                        <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-                          {ModelIcon ? <ModelIcon className="size-4 shrink-0" aria-hidden /> : null}
-                          <span className="truncate">
-                            {getDisplayModelName({ slug: row.model, name: row.model })}
-                          </span>
-                          <span className="shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums">
-                            {formatCount(row.turns)} turns
-                          </span>
-                        </span>
-                        <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
-                          {metric === "tokens"
-                            ? formatCount(value)
-                            : row.costEvents > 0
-                              ? formatUsd(value)
-                              : "—"}
-                        </span>
-                      </div>
-                      <span className="text-xs text-muted-foreground">
-                        {metric === "cost" && row.costEvents === 0
-                          ? "No published price available"
-                          : `${formatPercent(share > 0 ? value / share : 0)} of ${
-                              metric === "cost" ? "estimated cost" : "tokens"
-                            }`}
-                      </span>
-                    </div>
-                  );
-                })
-              )}
             </div>
 
             <div className="flex min-w-0 flex-col gap-3">
@@ -667,6 +625,51 @@ export function UserAnalyticsSettingsPanel() {
             provider billing may differ. Usage metadata is stored on this device. Prompts and
             responses are never included.
           </p>
+
+          <section className="flex flex-col gap-3">
+            <h2 className="text-sm font-medium text-foreground">
+              {metric === "tokens" ? "Tokens by model" : "Estimated cost by model"}
+            </h2>
+            {modelRows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No model usage recorded yet.</p>
+            ) : (
+              modelRows.map((row) => {
+                const value = metric === "tokens" ? row.tokens : row.costUsd;
+                const share = metric === "tokens" ? totals.tokens : totals.cost;
+                const modelPresentation = getModelProviderPresentation({ slug: row.model });
+                const ModelIcon = modelPresentation?.Icon;
+                return (
+                  <div key={`${row.provider}:${row.model}`} className="flex flex-col gap-1">
+                    <div className="flex items-baseline justify-between gap-4">
+                      <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+                        {ModelIcon ? <ModelIcon className="size-4 shrink-0" aria-hidden /> : null}
+                        <span className="truncate">
+                          {getDisplayModelName({ slug: row.model, name: row.model })}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums">
+                          {formatCount(row.turns)} turns
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-sm font-medium text-foreground tabular-nums">
+                        {metric === "tokens"
+                          ? formatCount(value)
+                          : row.costEvents > 0
+                            ? formatUsd(value)
+                            : "—"}
+                      </span>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {metric === "cost" && row.costEvents === 0
+                        ? "No published price available"
+                        : `${formatPercent(share > 0 ? value / share : 0)} of ${
+                            metric === "cost" ? "estimated cost" : "tokens"
+                          }`}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </section>
         </div>
       )}
     </SettingsPageContainer>

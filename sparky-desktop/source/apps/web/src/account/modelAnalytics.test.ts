@@ -60,6 +60,43 @@ describe("local model analytics", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("stores a turn once even when it is recorded again after a reload", () => {
+    const turn = {
+      eventId: "turn:thread-a:turn-9",
+      environmentId: "environment",
+      threadId: "thread-a",
+      turnId: "turn-9",
+      provider: "openai",
+      model: "gpt-5.6-luna",
+      inputTokens: 1_000,
+      cachedInputTokens: 0,
+      outputTokens: 100,
+      totalTokens: 1_100,
+      occurredAt: "2026-01-12T11:00:00.000Z",
+    };
+    recordModelAnalyticsEvent(turn);
+    // A reload empties the in-memory event-ID guard, so the same turn arrives under a
+    // new ID here; the stored-turn fingerprint must still reject it.
+    recordModelAnalyticsEvent({ ...turn, eventId: "turn:thread-a:turn-9:after-reload" });
+
+    expect(readLocalModelAnalyticsEvents()).toHaveLength(1);
+  });
+
+  it("removes duplicate turn rows that were saved before duplicates were prevented", () => {
+    const row = {
+      provider: "openai",
+      model: "gpt-5.6-luna",
+      inputTokens: 1_000,
+      outputTokens: 100,
+      totalTokens: 1_100,
+      occurredAt: "2026-01-12T11:00:00.000Z",
+    };
+    values.set(LOCAL_USAGE_KEY, JSON.stringify([row, row]));
+
+    expect(readLocalModelAnalyticsEvents()).toHaveLength(1);
+    expect(JSON.parse(values.get(LOCAL_USAGE_KEY) ?? "[]")).toHaveLength(1);
+  });
+
   it("applies separate Anthropic cache-read pricing", () => {
     expect(
       estimateModelApiCostUsd("claude-sonnet-4-6", {

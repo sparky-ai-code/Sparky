@@ -1328,10 +1328,21 @@ export function buildThreadFeed(
   const loadedMessages = options?.loadedMessages ?? thread.messages;
   const oldestLoadedMessageCreatedAt =
     options?.loadedMessages !== undefined ? (loadedMessages[0]?.createdAt ?? null) : null;
-  const workLogEntries = deriveWorkLogEntries(thread.activities);
+  // Commander-internal turns (inbox wakes, silent retries) stay out of the chat:
+  // their prompt, their reply and their tool activity are removed here, as the web chat does.
+  const hiddenTurnIds = new Set<string>();
+  for (const message of loadedMessages) {
+    if (message.hidden === true && message.turnId !== null) {
+      hiddenTurnIds.add(message.turnId);
+    }
+  }
+  const visibleMessages = loadedMessages.filter((message) => message.hidden !== true);
+  const workLogEntries = deriveWorkLogEntries(thread.activities).filter(
+    (entry) => entry.turnId === null || !hiddenTurnIds.has(entry.turnId),
+  );
   const entries = Arr.sortWith(
     [
-      ...loadedMessages.map<RawThreadFeedEntry>((message) => ({
+      ...visibleMessages.map<RawThreadFeedEntry>((message) => ({
         type: "message",
         id: message.id,
         createdAt: message.createdAt,

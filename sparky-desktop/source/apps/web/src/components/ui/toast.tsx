@@ -316,7 +316,9 @@ function deriveToastBodyDescriptor(toast: {
 }
 
 interface ToastBodyContentProps extends ToastBodyDescriptor {
-  readonly actionProps: { readonly children?: ReactNode; readonly className?: string } | undefined;
+  readonly actionProps:
+    | { readonly children?: ReactNode; readonly className?: string | undefined }
+    | undefined;
   readonly toastData: ThreadToastData | undefined;
   readonly toastDescription: unknown;
   readonly toastType: unknown;

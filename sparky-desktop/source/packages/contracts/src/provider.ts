@@ -90,6 +90,8 @@ export const ProviderTurnStartResult = Schema.Struct({
   threadId: ThreadId,
   turnId: TurnId,
   resumeCursor: Schema.optional(Schema.Unknown),
+  /** True when the turn was stopped during setup and has already ended, so it must not be recorded as running. */
+  stopped: Schema.optional(Schema.Boolean),
 });
 export type ProviderTurnStartResult = typeof ProviderTurnStartResult.Type;
 

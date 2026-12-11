@@ -2582,10 +2582,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 // the typed lookup.
                 const instanceKey = provider as ProviderInstanceId;
                 const current = nextMap[instanceKey];
-                nextMap[instanceKey] = {
-                  ...selection,
-                  model: current?.model ?? selection.model,
-                };
+                const model = current?.model ?? selection.model;
+                // Sticky options belong to the sticky model. Drop them on another model.
+                nextMap[instanceKey] =
+                  model === selection.model
+                    ? { ...selection, model }
+                    : createModelSelection(instanceKey, model);
               }
             }
             if (
@@ -2717,12 +2719,15 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 // Explicit options provided → use them
                 nextMap[normalized.instanceId] = normalized as ModelSelection;
               } else {
-                // No options in selection → preserve existing options, update provider+model,
-                // unless the caller asked to replace inherited options.
+                // No options in selection → keep the options only for the same model. Another
+                // model has its own options, so the previous model's values must not carry over.
+                // A caller can also ask to drop the inherited options outright (replaceOptions).
                 nextMap[normalized.instanceId] = createModelSelection(
                   normalized.instanceId,
                   normalized.model,
-                  setOptions?.replaceOptions === true ? undefined : current?.options,
+                  setOptions?.replaceOptions === true || current?.model !== normalized.model
+                    ? undefined
+                    : current.options,
                 );
               }
             }

@@ -295,45 +295,6 @@ const make = Effect.gen(function* () {
       );
     if (!captured) return;
 
-    // Refresh the workspace entry index so the @-mention file picker
-    // reflects files created or deleted during this turn.
-    yield* workspaceEntries.refresh(input.cwd);
-
-    const files = yield* checkpointStore
-      .diffCheckpoints({
-        cwd: input.cwd,
-        fromCheckpointRef,
-        toCheckpointRef: targetCheckpointRef,
-        fallbackFromToHead: false,
-        ignoreWhitespace: false,
-      })
-      .pipe(
-        Effect.map((diff) =>
-          parseTurnDiffFilesFromUnifiedDiff(diff).map((file) => ({
-            path: file.path,
-            kind: "modified" as const,
-            additions: file.additions,
-            deletions: file.deletions,
-          })),
-        ),
-        Effect.tapError((error) =>
-          appendCaptureFailureActivity({
-            threadId: input.threadId,
-            turnId: input.turnId,
-            detail: `Checkpoint captured, but turn diff summary is unavailable: ${error.message}`,
-            createdAt: input.createdAt,
-          }),
-        ),
-        Effect.catch((error) =>
-          Effect.logWarning("failed to derive checkpoint file summary", {
-            threadId: input.threadId,
-            turnId: input.turnId,
-            turnCount: input.turnCount,
-            detail: error.message,
-          }).pipe(Effect.as([])),
-        ),
-      );
-
     const assistantMessageId =
       input.assistantMessageId ??
       input.thread.messages
@@ -341,35 +302,39 @@ const make = Effect.gen(function* () {
         .find((entry) => entry.role === "assistant" && entry.turnId === input.turnId)?.id ??
       MessageId.make(`assistant:${input.turnId}`);
 
-    yield* orchestrationEngine.dispatch({
-      type: "thread.turn.diff.complete",
-      commandId: yield* serverCommandId("checkpoint-turn-diff-complete"),
-      threadId: input.threadId,
-      turnId: input.turnId,
-      completedAt: input.createdAt,
-      checkpointRef: targetCheckpointRef,
-      status: input.status,
-      files,
-      assistantMessageId,
-      checkpointTurnCount: input.turnCount,
-      createdAt: input.createdAt,
-    });
-    yield* receiptBus.publish({
-      type: "checkpoint.diff.finalized",
-      threadId: input.threadId,
-      turnId: input.turnId,
-      checkpointTurnCount: input.turnCount,
-      checkpointRef: targetCheckpointRef,
-      status: input.status,
-      createdAt: input.createdAt,
-    });
-    yield* receiptBus.publish({
-      type: "turn.processing.quiesced",
-      threadId: input.threadId,
-      turnId: input.turnId,
-      checkpointTurnCount: input.turnCount,
-      createdAt: input.createdAt,
-    });
+    // Settle the turn as soon as the checkpoint ref exists. Completion
+    // notifications key off this event, so it must not wait for the diff.
+    // The file summary is derived in the background below and re-dispatched
+    // for the same checkpoint ref; until then `files` is empty and the
+    // timeline hides its changed-files block instead of showing a wrong count.
+    const dispatchTurnDiffComplete = (
+      files: ReadonlyArray<{
+        readonly path: string;
+        readonly kind: "modified";
+        readonly additions: number;
+        readonly deletions: number;
+      }>,
+      commandTag: string,
+    ) =>
+      serverCommandId(commandTag).pipe(
+        Effect.flatMap((commandId) =>
+          orchestrationEngine.dispatch({
+            type: "thread.turn.diff.complete",
+            commandId,
+            threadId: input.threadId,
+            turnId: input.turnId,
+            completedAt: input.createdAt,
+            checkpointRef: targetCheckpointRef,
+            status: input.status,
+            files,
+            assistantMessageId,
+            checkpointTurnCount: input.turnCount,
+            createdAt: input.createdAt,
+          }),
+        ),
+      );
+
+    yield* dispatchTurnDiffComplete([], "checkpoint-turn-diff-complete");
 
     yield* orchestrationEngine.dispatch({
       type: "thread.activity.append",
@@ -389,6 +354,78 @@ const make = Effect.gen(function* () {
       },
       createdAt: input.createdAt,
     });
+
+    // Derive the changed-file summary off the completion path. A slow or failed
+    // diff only leaves the summary empty; the turn is already settled above.
+    yield* Effect.forkDetach(
+      Effect.gen(function* () {
+        // Refresh the workspace entry index so the @-mention file picker
+        // reflects files created or deleted during this turn.
+        yield* workspaceEntries.refresh(input.cwd);
+
+        const files = yield* checkpointStore
+          .diffCheckpoints({
+            cwd: input.cwd,
+            fromCheckpointRef,
+            toCheckpointRef: targetCheckpointRef,
+            fallbackFromToHead: false,
+            ignoreWhitespace: false,
+          })
+          .pipe(
+            Effect.map((diff) =>
+              parseTurnDiffFilesFromUnifiedDiff(diff).map((file) => ({
+                path: file.path,
+                kind: "modified" as const,
+                additions: file.additions,
+                deletions: file.deletions,
+              })),
+            ),
+            Effect.tapError((error) =>
+              appendCaptureFailureActivity({
+                threadId: input.threadId,
+                turnId: input.turnId,
+                detail: `Checkpoint captured, but turn diff summary is unavailable: ${error.message}`,
+                createdAt: input.createdAt,
+              }),
+            ),
+            Effect.catch((error) =>
+              Effect.logWarning("failed to derive checkpoint file summary", {
+                threadId: input.threadId,
+                turnId: input.turnId,
+                turnCount: input.turnCount,
+                detail: error.message,
+              }).pipe(Effect.as([])),
+            ),
+          );
+
+        yield* dispatchTurnDiffComplete(files, "checkpoint-turn-diff-files");
+        yield* receiptBus.publish({
+          type: "checkpoint.diff.finalized",
+          threadId: input.threadId,
+          turnId: input.turnId,
+          checkpointTurnCount: input.turnCount,
+          checkpointRef: targetCheckpointRef,
+          status: input.status,
+          createdAt: input.createdAt,
+        });
+        yield* receiptBus.publish({
+          type: "turn.processing.quiesced",
+          threadId: input.threadId,
+          turnId: input.turnId,
+          checkpointTurnCount: input.turnCount,
+          createdAt: input.createdAt,
+        });
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("checkpoint turn diff summary finalize failed", {
+            threadId: input.threadId,
+            turnId: input.turnId,
+            turnCount: input.turnCount,
+            cause: Cause.pretty(cause),
+          }),
+        ),
+      ),
+    );
   });
 
   // Captures a real git checkpoint when a turn completes via a runtime event.

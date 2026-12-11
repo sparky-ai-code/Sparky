@@ -280,6 +280,8 @@ describe("CheckpointReactor", () => {
     readonly providerSessionCwd?: string;
     readonly providerName?: ProviderDriverKind;
     readonly gitStatusRefreshCalls?: Array<string>;
+    readonly diffNeverResolves?: boolean;
+    readonly diffRequests?: Array<string>;
   }) {
     const cwd = createGitRepository();
     tempDirs.push(cwd);
@@ -330,7 +332,24 @@ describe("CheckpointReactor", () => {
       Layer.provideMerge(RuntimeReceiptBusLive),
       Layer.provideMerge(Layer.succeed(ProviderService, provider.service)),
       Layer.provideMerge(vcsStatusBroadcasterLayer),
-      Layer.provideMerge(CheckpointStore.layer.pipe(Layer.provide(VcsDriverRegistry.layer))),
+      Layer.provideMerge(
+        options?.diffNeverResolves
+          ? // Stub only the diff: it records the request and never resolves, so
+            // the turn's file summary stays in flight for the whole test.
+            Layer.effect(
+              CheckpointStore.CheckpointStore,
+              CheckpointStore.make.pipe(
+                Effect.map((store) => ({
+                  ...store,
+                  diffCheckpoints: (input: { readonly toCheckpointRef: string }) =>
+                    Effect.sync(() => {
+                      options?.diffRequests?.push(input.toCheckpointRef);
+                    }).pipe(Effect.andThen(Effect.never)),
+                })),
+              ),
+            ).pipe(Layer.provide(VcsDriverRegistry.layer))
+          : CheckpointStore.layer.pipe(Layer.provide(VcsDriverRegistry.layer)),
+      ),
       Layer.provideMerge(
         WorkspaceEntries.layer.pipe(
           Layer.provide(WorkspacePaths.layer),
@@ -696,6 +715,63 @@ describe("CheckpointReactor", () => {
     expect(
       thread.activities.some((activity) => activity.kind === "checkpoint.capture.failed"),
     ).toBe(true);
+  });
+
+  it("settles the turn before its turn diff finishes", async () => {
+    const diffRequests: Array<string> = [];
+    const harness = await createHarness({
+      seedFilesystemCheckpoints: false,
+      diffNeverResolves: true,
+      diffRequests,
+    });
+    const createdAt = "2026-01-01T00:00:00.000Z";
+
+    await Effect.runPromise(
+      harness.engine.dispatch({
+        type: "thread.session.set",
+        commandId: CommandId.make("cmd-session-set-diff-pending"),
+        threadId: ThreadId.make("thread-1"),
+        session: {
+          threadId: ThreadId.make("thread-1"),
+          status: "ready",
+          providerName: "codex",
+          runtimeMode: "approval-required",
+          activeTurnId: null,
+          lastError: null,
+          updatedAt: createdAt,
+        },
+        createdAt,
+      }),
+    );
+
+    harness.provider.emit({
+      type: "turn.completed",
+      eventId: EventId.make("evt-turn-completed-diff-pending"),
+      provider: ProviderDriverKind.make("codex"),
+      createdAt,
+      threadId: ThreadId.make("thread-1"),
+      turnId: asTurnId("turn-diff-pending"),
+      payload: { state: "completed" },
+    });
+
+    // The turn is settled (what completion notifications key off) even though
+    // the diff has been requested and never returns.
+    const thread = await waitForThread(
+      harness.readModel,
+      (entry) =>
+        entry.latestTurn?.state === "completed" &&
+        entry.checkpoints.some((checkpoint) => checkpoint.status === "ready"),
+    );
+    expect(thread.latestTurn?.turnId).toBe("turn-diff-pending");
+    // Until the summary lands the checkpoint reports no files, so the UI can
+    // hide the changed-files block rather than show a wrong count.
+    expect(thread.checkpoints[0]?.files).toEqual([]);
+    // The summary runs in the background, so the request may land a tick later.
+    const deadline = Date.now() + 15_000;
+    while (diffRequests.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(diffRequests).toHaveLength(1);
   });
 
   it("captures pre-turn baseline from project workspace root when thread worktree is unset", async () => {

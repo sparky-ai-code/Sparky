@@ -26,6 +26,7 @@ import {
 } from "../components/ui/toast";
 import { resolveAndPersistPreferredEditor } from "../editorPreferences";
 import { preloadReadAloud } from "../lib/readAloud/readAloudClient";
+import { startReadAloudPreload } from "../lib/readAloud/readAloudPreload";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -100,11 +101,11 @@ function RootRouteView() {
 
   useEffect(() => {
     if (!primaryEnvironmentAuthenticated) {
-      return;
+      return undefined;
     }
     // Load the read-aloud speech model in the background so the first click is fast.
-    // Failures are ignored here; the button retries when clicked.
-    void preloadReadAloud().catch(() => undefined);
+    // A failed load is retried in the background; the button shows the cause when clicked.
+    return startReadAloudPreload(preloadReadAloud);
   }, [primaryEnvironmentAuthenticated]);
 
   if (authGateState.status !== "authenticated" && authGateState.status !== "hosted-static") {

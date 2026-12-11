@@ -302,6 +302,8 @@ interface SessionState {
   modes: AcpModes | undefined;
   /** Mode the session is in now, so plan toggles only send set_mode when it changes. */
   currentMode: string | undefined;
+  /** Settles when the latest turn's setup requests have finished, so the next turn's requests follow them. */
+  setupSettled: Promise<void> | undefined;
   active: ActiveTurn | undefined;
   turns: Array<{ readonly id: TurnId; readonly text: string }>;
 }
@@ -680,6 +682,7 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
             configOptions: undefined,
             modes: undefined,
             currentMode: undefined,
+            setupSettled: undefined,
             active: undefined,
             turns: [],
           };
@@ -748,9 +751,19 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           const threadId = input.threadId;
           // A stopped turn must not send more session settings. The next turn shares this session.
           const stillLive = () => sessions.get(threadId)?.active === active;
+          // A stopped turn can leave setup requests in flight. This turn's requests queue behind
+          // them on the same ACP session, so it reads the mode and options they leave behind.
+          const previousSetup = state.setupSettled;
+          let settleSetup: () => void = () => undefined;
+          state.setupSettled = new Promise<void>((resolve) => {
+            settleSetup = resolve;
+          });
           yield* Effect.tryPromise({
             try: async () => {
+              await previousSetup;
               try {
+                // The turn may have been stopped while it waited. Then it sends nothing.
+                if (!stillLive()) return;
                 if (switchTarget && state.modelConfigId) {
                   // Record the requested model before the request. ACP answers in order, so
                   // the record follows what OpenCode applies even if this turn is stopped.
@@ -812,6 +825,8 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
                 // the current turn's state. The stopped turn is already finished, so return.
                 if (sessions.get(threadId)?.active !== active) return;
                 throw error;
+              } finally {
+                settleSetup();
               }
             },
             catch: (error) => requestError("sendTurn", error instanceof Error ? error.message : String(error)),
@@ -823,7 +838,13 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           // Stop can end this turn while the options were being set. Don't send the prompt then.
           // Read the live session here: state.active was narrowed to undefined above.
           if (sessions.get(threadId)?.active !== active) {
-            return { threadId, turnId: active.id, resumeCursor: state.session.resumeCursor };
+            // The turn already ended, so the caller must not record it as running.
+            return {
+              threadId,
+              turnId: active.id,
+              resumeCursor: state.session.resumeCursor,
+              stopped: true,
+            };
           }
           // The prompt runs in the background; the turn ends when its response arrives.
           proc

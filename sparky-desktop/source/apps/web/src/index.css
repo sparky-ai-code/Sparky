@@ -136,6 +136,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @theme inline {
+  /* Fixed brand accent (the "Electric Blue" appearance theme). Independent of the
+     active theme's --primary so it stays blue in every theme and color mode. */
+  --color-electric-blue: #175bff;
   --animate-skeleton: skeleton 2s -1s infinite linear;
   /* Duty-cycled indicator animations: long opacity holds with short stepped
      ramps, so the compositor only produces frames while the value changes

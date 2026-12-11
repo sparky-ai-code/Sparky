@@ -157,7 +157,7 @@ export async function recordCompletedTurnUsage(input: {
     toolUses: numeric(usage.toolUses),
     // Providers that report their own cost (Claude Code) win over the list-price estimate.
     // Claude reports a running session total, so this is the increase for this turn.
-    costUsd: turnCostFromRunningTotal(input.thread.activities, turnId, usage.totalCostUsd),
+    costUsd: turnCostFromRunningTotal(input.thread.activities, turnId, numeric(usage.totalCostUsd)),
     occurredAt: turn.completedAt ?? input.thread.updatedAt,
   };
   recordModelAnalyticsEvent(event);

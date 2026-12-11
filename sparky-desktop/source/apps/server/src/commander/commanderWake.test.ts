@@ -270,6 +270,57 @@ describe("Commander wake-up needs an unread message", () => {
   });
 });
 
+describe("Commander wake-up is not doubled", () => {
+  it("sends exactly one wake-up when one message is written twice in quick succession", async () => {
+    const { automation, agentInbox, readInbox, starts } = setup();
+    await agentInbox.enqueue({ commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 finished" });
+    await agentInbox.enqueue({ commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 finished" });
+    await flush();
+    expect(starts()).toHaveLength(1);
+
+    // The wake turn runs, reads the inbox, and ends. No second wake follows.
+    await automation.handleOrchestrationEvent(session("cmd", "running"));
+    readInbox("cmd");
+    await automation.handleOrchestrationEvent(session("cmd", "ready"));
+    await flush();
+    expect(starts()).toHaveLength(1);
+  });
+
+  it("sends exactly one wake-up for two messages that arrive in one burst", async () => {
+    const { automation, agentInbox, readInbox, starts } = setup();
+    await agentInbox.enqueue({ commanderId: "cmd", threadId: "bg-1", text: "first" });
+    await agentInbox.enqueue({ commanderId: "cmd", threadId: "bg-2", text: "second" });
+    await flush();
+    expect(starts()).toHaveLength(1);
+
+    await automation.handleOrchestrationEvent(session("cmd", "running"));
+    readInbox("cmd");
+    await automation.handleOrchestrationEvent(session("cmd", "ready"));
+    await flush();
+    expect(starts()).toHaveLength(1);
+  });
+
+  it("does not send a queued wake-up whose messages the turn ahead of it already read", async () => {
+    const { automation, agentInbox, readInbox, starts } = setup();
+    // A Commander turn is already in the inbox queue when the report arrives.
+    void automation.askCommander("cmd", "What is open?").catch(() => undefined);
+    await flush();
+    expect(starts()).toHaveLength(1);
+
+    // The report arrives and queues a wake behind that turn.
+    await agentInbox.enqueue({ commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 finished" });
+    await flush();
+    expect(starts()).toHaveLength(1);
+
+    // The turn ahead reads the inbox and ends. The queued wake finds nothing unread and starts no turn.
+    await automation.handleOrchestrationEvent(session("cmd", "running"));
+    readInbox("cmd");
+    await automation.handleOrchestrationEvent(session("cmd", "ready"));
+    await flush();
+    expect(starts()).toHaveLength(1);
+  });
+});
+
 describe("Commander turn port", () => {
   it("writes inbox-driven turns as hidden messages", async () => {
     const commands: OrchestrationCommand[] = [];

@@ -233,7 +233,10 @@ import {
   formatThreadFindCounter,
   stepThreadFindIndex,
 } from "./chat/threadFind.logic";
-import { hasCompletedAssistantTail } from "./chat/MessagesTimeline.logic";
+import {
+  deriveHiddenTurnStarts,
+  hasCompletedAssistantTail,
+} from "./chat/MessagesTimeline.logic";
 import { prependOlderMessages, useOlderThreadMessages } from "./chat/useOlderThreadMessages";
 import { useThreadNotificationStore } from "../threadNotificationStore";
 import { ChatHeader } from "./chat/ChatHeader";
@@ -1521,24 +1524,16 @@ function ChatViewContent(props: ChatViewProps) {
   }, [focusTargetMessageId, olderThreadMessages, visibleServerThread]);
   // Hidden Commander turns and when each began. The divider needs these, since
   // their messages are absent from the visible thread.
-  const hiddenTurnStarts = useMemo(() => {
-    if (serverThread === null) return [];
-    const startedAtByTurnId = new Map<TurnId, number>();
-    for (const message of prependOlderMessages(
-      olderThreadMessages.olderMessages,
-      serverThread.messages,
-    )) {
-      if (message.hidden !== true || message.turnId === null) continue;
-      const createdAt = Date.parse(message.createdAt);
-      const existing = startedAtByTurnId.get(message.turnId);
-      if (!Number.isFinite(createdAt) || (existing !== undefined && existing <= createdAt)) continue;
-      startedAtByTurnId.set(message.turnId, createdAt);
-    }
-    return Array.from(startedAtByTurnId, ([turnId, ms]) => ({
-      turnId,
-      startedAt: new Date(ms).toISOString(),
-    }));
-  }, [olderThreadMessages.olderMessages, serverThread]);
+  // Read from every loaded message before the hidden filter above removes them.
+  const hiddenTurnStarts = useMemo(
+    () =>
+      serverThread === null
+        ? []
+        : deriveHiddenTurnStarts(
+            prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages),
+          ),
+    [olderThreadMessages.olderMessages, serverThread],
+  );
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? visibleServerThread : localDraftThread;
   const { commanderThreadIds } = useCommanderActions();

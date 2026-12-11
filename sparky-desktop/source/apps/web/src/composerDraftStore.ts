@@ -34,6 +34,7 @@ import { useMemo } from "react";
 import { getLocalStorageItem } from "./hooks/useLocalStorage";
 import { resolveAppModelSelection, resolveAppModelSelectionForInstance } from "./modelSelection";
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type ChatImageAttachment } from "./types";
+import type { ChatFileAttachment, ChatFolderAttachment } from "@sparky/contracts";
 import {
   type TerminalContextDraft,
   ensureInlineTerminalContextPlaceholders,
@@ -90,6 +91,24 @@ export type PersistedComposerImageAttachment = typeof PersistedComposerImageAtta
 export interface ComposerImageAttachment extends Omit<ChatImageAttachment, "previewUrl"> {
   previewUrl: string;
   file: File;
+}
+
+/** Non-image file picked or dropped into the composer. Bytes are uploaded with the turn. */
+export interface ComposerFileAttachment extends ChatFileAttachment {
+  readonly file: File;
+}
+
+/** Folder dropped or picked in the composer. Only its absolute path is sent. */
+export type ComposerFolderAttachment = ChatFolderAttachment;
+
+/** Anything shown as a chip or thumbnail in the composer draft. */
+export type ComposerAttachment =
+  | ComposerImageAttachment
+  | ComposerFileAttachment
+  | ComposerFolderAttachment;
+
+function composerAttachmentPreviewUrl(attachment: ComposerAttachment): string | null {
+  return attachment.type === "image" ? attachment.previewUrl : null;
 }
 
 const PersistedTerminalContextDraft = Schema.Struct({
@@ -249,7 +268,7 @@ const PersistedComposerDraftStoreStorage = Schema.Struct({
  */
 export interface ComposerThreadDraftState {
   prompt: string;
-  images: ComposerImageAttachment[];
+  images: ComposerAttachment[];
   nonPersistedImageIds: string[];
   persistedAttachments: PersistedComposerImageAttachment[];
   terminalContexts: TerminalContextDraft[];
@@ -443,8 +462,8 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     interactionMode: ProviderInteractionMode | null | undefined,
   ) => void;
-  addImage: (threadRef: ComposerThreadTarget, image: ComposerImageAttachment) => void;
-  addImages: (threadRef: ComposerThreadTarget, images: ComposerImageAttachment[]) => void;
+  addImage: (threadRef: ComposerThreadTarget, image: ComposerAttachment) => void;
+  addImages: (threadRef: ComposerThreadTarget, images: ComposerAttachment[]) => void;
   removeImage: (threadRef: ComposerThreadTarget, imageId: string) => void;
   insertTerminalContext: (
     threadRef: ComposerThreadTarget,
@@ -560,7 +579,7 @@ const EMPTY_PERSISTED_DRAFT_STORE_STATE = Object.freeze<PersistedComposerDraftSt
   stickyActiveProvider: null,
 });
 
-const EMPTY_IMAGES: ComposerImageAttachment[] = [];
+const EMPTY_IMAGES: ComposerAttachment[] = [];
 const EMPTY_IDS: string[] = [];
 const EMPTY_PERSISTED_ATTACHMENTS: PersistedComposerImageAttachment[] = [];
 const EMPTY_TERMINAL_CONTEXTS: TerminalContextDraft[] = [];
@@ -618,7 +637,16 @@ export function createEmptyThreadDraft(): ComposerThreadDraftState {
   };
 }
 
-function composerImageDedupKey(image: ComposerImageAttachment): string {
+/** Key that makes two composer attachments the same draft. Shared with the composer's budget check. */
+export function composerImageDedupKey(image: ComposerAttachment): string {
+  if (image.type === "folder") {
+    return `folder\u0000${image.path}`;
+  }
+  if (image.type === "file") {
+    // Files are not deduplicated by metadata: two different files can share a MIME type and
+    // size. Ids are unique per pick, so each pick is kept.
+    return `file\u0000${image.id}`;
+  }
   // Keep this independent from File.lastModified so dedupe is stable for hydrated
   // images reconstructed from localStorage (which get a fresh lastModified value).
   return `${image.mimeType}\u0000${image.sizeBytes}\u0000${image.name}`;
@@ -1064,7 +1092,8 @@ function revokeDraftThreadPreviewUrls(draft: ComposerThreadDraftState | undefine
     return;
   }
   for (const image of draft.images) {
-    revokeObjectPreviewUrl(image.previewUrl);
+    const previewUrl = composerAttachmentPreviewUrl(image);
+    if (previewUrl) revokeObjectPreviewUrl(previewUrl);
   }
 }
 
@@ -2553,10 +2582,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 // the typed lookup.
                 const instanceKey = provider as ProviderInstanceId;
                 const current = nextMap[instanceKey];
-                nextMap[instanceKey] = {
-                  ...selection,
-                  model: current?.model ?? selection.model,
-                };
+                const model = current?.model ?? selection.model;
+                // Sticky options belong to the sticky model. Drop them on another model.
+                nextMap[instanceKey] =
+                  model === selection.model
+                    ? { ...selection, model }
+                    : createModelSelection(instanceKey, model);
               }
             }
             if (
@@ -2615,7 +2646,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           set((state) => {
             const existing = state.draftsByThreadKey[threadKey] ?? createEmptyThreadDraft();
             const existingIds = new Set(existing.images.map((image) => image.id));
-            const acceptedPreviewUrls = new Set(existing.images.map((image) => image.previewUrl));
+            const acceptedPreviewUrls = new Set(
+              existing.images.flatMap((image) => composerAttachmentPreviewUrl(image) ?? []),
+            );
             const incoming: ComposerImageAttachment[] = [];
             for (const image of draft.images) {
               if (existingIds.has(image.id)) {
@@ -2686,12 +2719,15 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 // Explicit options provided → use them
                 nextMap[normalized.instanceId] = normalized as ModelSelection;
               } else {
-                // No options in selection → preserve existing options, update provider+model,
-                // unless the caller asked to replace inherited options.
+                // No options in selection → keep the options only for the same model. Another
+                // model has its own options, so the previous model's values must not carry over.
+                // A caller can also ask to drop the inherited options outright (replaceOptions).
                 nextMap[normalized.instanceId] = createModelSelection(
                   normalized.instanceId,
                   normalized.model,
-                  setOptions?.replaceOptions === true ? undefined : current?.options,
+                  setOptions?.replaceOptions === true || current?.model !== normalized.model
+                    ? undefined
+                    : current.options,
                 );
               }
             }
@@ -2937,21 +2973,24 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const existingDedupKeys = new Set(
               existing.images.map((image) => composerImageDedupKey(image)),
             );
-            const acceptedPreviewUrls = new Set(existing.images.map((image) => image.previewUrl));
-            const dedupedIncoming: ComposerImageAttachment[] = [];
+            const acceptedPreviewUrls = new Set(
+              existing.images.flatMap((image) => composerAttachmentPreviewUrl(image) ?? []),
+            );
+            const dedupedIncoming: ComposerAttachment[] = [];
             for (const image of images) {
               const dedupKey = composerImageDedupKey(image);
+              const previewUrl = composerAttachmentPreviewUrl(image);
               if (existingIds.has(image.id) || existingDedupKeys.has(dedupKey)) {
                 // Avoid revoking a blob URL that's still referenced by an accepted image.
-                if (!acceptedPreviewUrls.has(image.previewUrl)) {
-                  revokeObjectPreviewUrl(image.previewUrl);
+                if (previewUrl && !acceptedPreviewUrls.has(previewUrl)) {
+                  revokeObjectPreviewUrl(previewUrl);
                 }
                 continue;
               }
               dedupedIncoming.push(image);
               existingIds.add(image.id);
               existingDedupKeys.add(dedupKey);
-              acceptedPreviewUrls.add(image.previewUrl);
+              if (previewUrl) acceptedPreviewUrls.add(previewUrl);
             }
             if (dedupedIncoming.length === 0) {
               return state;
@@ -2977,8 +3016,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return;
           }
           const removedImage = existing.images.find((image) => image.id === imageId);
-          if (removedImage) {
-            revokeObjectPreviewUrl(removedImage.previewUrl);
+          const removedPreviewUrl = removedImage
+            ? composerAttachmentPreviewUrl(removedImage)
+            : null;
+          if (removedPreviewUrl) {
+            revokeObjectPreviewUrl(removedPreviewUrl);
           }
           set((state) => {
             const current = state.draftsByThreadKey[threadKey];

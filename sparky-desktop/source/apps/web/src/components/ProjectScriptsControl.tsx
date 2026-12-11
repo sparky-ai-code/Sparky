@@ -10,7 +10,6 @@ import {
 } from "@sparky/client-runtime/state/runtime";
 import {
   BugIcon,
-  ChevronDownIcon,
   FlaskConicalIcon,
   HammerIcon,
   ListChecksIcon,
@@ -19,7 +18,14 @@ import {
   SettingsIcon,
   WrenchIcon,
 } from "lucide-react";
-import React, { type FormEvent, type KeyboardEvent, useCallback, useMemo, useState } from "react";
+import React, {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
 
 import {
   keybindingValueForCommand,
@@ -51,10 +57,10 @@ import {
   DialogPopup,
   DialogTitle,
 } from "./ui/dialog";
-import { Group, GroupSeparator } from "./ui/group";
+import { Group } from "./ui/group";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import { Menu, MenuItem, MenuPopup, MenuShortcut, MenuTrigger } from "./ui/menu";
+import { MenuItem, MenuShortcut } from "./ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
 import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
@@ -99,7 +105,10 @@ export interface NewProjectScriptInput {
 export type ProjectScriptActionResult = AtomCommandResult<void, unknown>;
 
 interface ProjectScriptsControlProps {
-  scripts: ReadonlyArray<ProjectScript>;
+  /** `undefined` means the project has no script list, so nothing is rendered. */
+  scripts: ReadonlyArray<ProjectScript> | undefined;
+  /** Identifies the project that owns `scripts`. A change discards any open edit or dialog. */
+  scopeKey?: string | null;
   keybindings: ResolvedKeybindingsConfig;
   preferredScriptId?: string | null;
   onRunScript: (script: ProjectScript) => void;
@@ -111,15 +120,26 @@ interface ProjectScriptsControlProps {
   onDeleteScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
 }
 
-export default function ProjectScriptsControl({
-  scripts,
+export interface ProjectScriptsControlParts {
+  /** Run button, or the "Add action" button while the project has no scripts. */
+  primary: ReactNode;
+  /** Script items and "Add action" for the shared top-bar menu. */
+  menuItems: ReactNode;
+}
+
+const NO_SCRIPTS: ReadonlyArray<ProjectScript> = [];
+
+export function useProjectScriptsControl({
+  scripts: scriptsProp,
+  scopeKey = null,
   keybindings,
   preferredScriptId = null,
   onRunScript,
   onAddScript,
   onUpdateScript,
   onDeleteScript,
-}: ProjectScriptsControlProps) {
+}: ProjectScriptsControlProps): ProjectScriptsControlParts {
+  const scripts = scriptsProp ?? NO_SCRIPTS;
   const addScriptFormId = React.useId();
   const [editingScriptId, setEditingScriptId] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -133,6 +153,15 @@ export default function ProjectScriptsControl({
   const [autoOpenPreview, setAutoOpenPreview] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  // The hook outlives the project it was opened for, so an edit started in one project must not
+  // be saved into another project's script that shares the same id.
+  const [editScopeKey, setEditScopeKey] = useState(scopeKey);
+  if (editScopeKey !== scopeKey) {
+    setEditScopeKey(scopeKey);
+    setEditingScriptId(null);
+    setDialogOpen(false);
+    setDeleteConfirmOpen(false);
+  }
 
   const primaryScript = useMemo(() => {
     if (preferredScriptId) {
@@ -247,7 +276,11 @@ export default function ProjectScriptsControl({
     void onDeleteScript(editingScriptId);
   }, [editingScriptId, onDeleteScript]);
 
-  return (
+  if (!scriptsProp) {
+    return { primary: null, menuItems: null };
+  }
+
+  const primary = (
     <>
       {primaryScript ? (
         <Group aria-label="Project scripts">
@@ -269,63 +302,6 @@ export default function ProjectScriptsControl({
             </TooltipTrigger>
             <TooltipPopup side="top">Run {primaryScript.name}</TooltipPopup>
           </Tooltip>
-          <GroupSeparator className="hidden @3xl/header-actions:block" />
-          <Menu highlightItemOnHover={false}>
-            <MenuTrigger
-              render={<Button size="icon-xs" variant="outline" aria-label="Script actions" />}
-            >
-              <ChevronDownIcon className="size-4" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {scripts.map((script) => {
-                const shortcutLabel = shortcutLabelForCommand(
-                  keybindings,
-                  commandForProjectScript(script.id),
-                );
-                return (
-                  <MenuItem
-                    key={script.id}
-                    className={`group ${dropdownItemClassName}`}
-                    onClick={() => onRunScript(script)}
-                  >
-                    <ScriptIcon icon={script.icon} className="size-4" />
-                    <span className="truncate">
-                      {script.runOnWorktreeCreate ? `${script.name} (setup)` : script.name}
-                    </span>
-                    <span className="relative ms-auto flex h-6 min-w-6 items-center justify-end">
-                      {shortcutLabel && (
-                        <MenuShortcut className="ms-0 transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">
-                          {shortcutLabel}
-                        </MenuShortcut>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="absolute right-0 top-1/2 size-6 -translate-y-1/2 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-visible:opacity-100 group-focus-visible:pointer-events-auto"
-                        aria-label={`Edit ${script.name}`}
-                        onPointerDown={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                        }}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          openEditDialog(script);
-                        }}
-                      >
-                        <SettingsIcon className="size-3.5" />
-                      </Button>
-                    </span>
-                  </MenuItem>
-                );
-              })}
-              <MenuItem className={dropdownItemClassName} onClick={openAddDialog}>
-                <PlusIcon className="size-4" />
-                Add action
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
         </Group>
       ) : (
         <Tooltip>
@@ -523,4 +499,58 @@ export default function ProjectScriptsControl({
       </AlertDialog>
     </>
   );
+
+  const menuItems = (
+    <>
+      {scripts.map((script) => {
+        const shortcutLabel = shortcutLabelForCommand(
+          keybindings,
+          commandForProjectScript(script.id),
+        );
+        return (
+          <MenuItem
+            key={script.id}
+            className={`group ${dropdownItemClassName}`}
+            onClick={() => onRunScript(script)}
+          >
+            <ScriptIcon icon={script.icon} className="size-4" />
+            <span className="truncate">
+              {script.runOnWorktreeCreate ? `${script.name} (setup)` : script.name}
+            </span>
+            <span className="relative ms-auto flex h-6 min-w-6 items-center justify-end">
+              {shortcutLabel && (
+                <MenuShortcut className="ms-0 transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">
+                  {shortcutLabel}
+                </MenuShortcut>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="absolute right-0 top-1/2 size-6 -translate-y-1/2 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-visible:opacity-100 group-focus-visible:pointer-events-auto"
+                aria-label={`Edit ${script.name}`}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+                onClick={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  openEditDialog(script);
+                }}
+              >
+                <SettingsIcon className="size-3.5" />
+              </Button>
+            </span>
+          </MenuItem>
+        );
+      })}
+      <MenuItem className={dropdownItemClassName} onClick={openAddDialog}>
+        <PlusIcon className="size-4" />
+        Add action
+      </MenuItem>
+    </>
+  );
+
+  return { primary, menuItems };
 }

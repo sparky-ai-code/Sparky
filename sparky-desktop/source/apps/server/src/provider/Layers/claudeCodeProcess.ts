@@ -10,9 +10,9 @@ import type { ChatAttachment, ThreadTokenUsageSnapshot } from "@sparky/contracts
 
 import {
   appendAttachmentReferences,
-  describeAttachmentReference,
-} from "../../attachmentReferences.ts";
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
+  describeReferenceAttachments,
+  resolveAttachmentPath,
+} from "../../attachmentStore.ts";
 
 export type ClaudeJson = Record<string, unknown>;
 export type ClaudeInputBlock =
@@ -137,8 +137,8 @@ export async function loadClaudeInput(
   attachmentsDir: string,
 ): Promise<ReadonlyArray<ClaudeInputBlock>> {
   const content: ClaudeInputBlock[] = [];
-  // Files and folders reach the agent as paths it reads with its own tools.
-  const references: string[] = [];
+  // Files and folders reach Claude Code as paths in the text, which its tools can read.
+  // A missing one fails the turn before Claude Code starts.
   for (const attachment of attachments) {
     if (attachment.type === "image") continue;
     const location =
@@ -147,11 +147,12 @@ export async function loadClaudeInput(
         : resolveAttachmentPath({ attachmentsDir, attachment });
     const exists = location ? await stat(location).then(() => true, () => false) : false;
     if (!location || !exists) throw new Error(`Could not load attachment '${attachment.name}'.`);
-    const reference = describeAttachmentReference(attachment, location);
-    if (reference) references.push(reference);
   }
-  const prompt = appendAttachmentReferences(text, references);
-  if (prompt.trim()) content.push({ type: "text", text: prompt });
+  const textWithReferences = appendAttachmentReferences(
+    text,
+    describeReferenceAttachments({ attachmentsDir, attachments }),
+  );
+  if (textWithReferences.trim()) content.push({ type: "text", text: textWithReferences });
   for (const attachment of attachments) {
     if (attachment.type !== "image") continue;
     if (!/^image\/(jpeg|png|gif|webp)$/u.test(attachment.mimeType)) {

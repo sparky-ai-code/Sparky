@@ -37,9 +37,9 @@ import {
 
 import {
   appendAttachmentReferences,
-  describeAttachmentReference,
-} from "../../attachmentReferences.ts";
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
+  describeReferenceAttachments,
+  resolveAttachmentPath,
+} from "../../attachmentStore.ts";
 import {
   ProviderAdapterProcessError,
   ProviderAdapterRequestError,
@@ -1991,8 +1991,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               issue: "Sparky requires a text prompt or an attachment.",
             });
           }
+          // Only images go to the model as inputs. Files and folders are referenced by path in the prompt.
           const images = yield* Effect.forEach(
-            attachments.filter(
+            (input.attachments ?? []).filter(
               (attachment): attachment is Extract<ChatAttachment, { type: "image" }> =>
                 attachment.type === "image",
             ),
@@ -2013,7 +2014,8 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
               }),
           );
           // Files and folders are not sent as model parts; the agent gets their paths in the prompt.
-          const references = yield* Effect.forEach(
+          // A file or folder that cannot be found fails the turn before the agent starts.
+          yield* Effect.forEach(
             attachments.filter((attachment) => attachment.type !== "image"),
             (attachment: ChatAttachment) =>
               Effect.gen(function* () {
@@ -2031,18 +2033,15 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                     detail: `Attachment '${attachment.name}' could not be loaded by Sparky.`,
                   });
                 }
-                return describeAttachmentReference(attachment, location) ?? "";
               }),
           );
           const promptWithReferences = appendAttachmentReferences(
             typedText,
-            references.filter((reference) => reference.length > 0),
+            describeReferenceAttachments({ attachmentsDir: options.attachmentsDir, attachments }),
           );
           // An image-only turn has no text, and the Sparky CLI rejects an empty prompt.
           const prompt =
-            promptWithReferences.length > 0
-              ? promptWithReferences
-              : "Describe the attached images.";
+            promptWithReferences.length > 0 ? promptWithReferences : "Describe the attached images.";
           const model = input.modelSelection?.model ?? state.session.model ?? "GPT-5.6 Sol";
           const reasoningEffort = input.modelSelection
             ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")

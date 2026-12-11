@@ -339,7 +339,7 @@ function collectThreadAttachmentRelativePaths(
   const relativePaths = new Set<string>();
   for (const message of messages) {
     for (const attachment of message.attachments ?? []) {
-      // Folders have no stored bytes, so they have no relative path to keep.
+      // Folders store nothing, so they have no relative path to keep.
       const relativePath = attachmentRelativePath(attachment);
       if (relativePath === null) {
         continue;

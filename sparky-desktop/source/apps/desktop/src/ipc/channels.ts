@@ -1,5 +1,6 @@
 export const PICK_FOLDER_CHANNEL = "desktop:pick-folder";
 export const PICK_FILE_OR_FOLDER_CHANNEL = "desktop:pick-file-or-folder";
+export const RESOLVE_ENVIRONMENT_PATH_CHANNEL = "desktop:resolve-environment-path";
 export const SAVE_TEXT_FILE_CHANNEL = "desktop:save-text-file";
 export const CONFIRM_CHANNEL = "desktop:confirm";
 export const SET_THEME_CHANNEL = "desktop:set-theme";

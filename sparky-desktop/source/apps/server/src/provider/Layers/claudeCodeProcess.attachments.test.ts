@@ -24,7 +24,7 @@ describe("loadClaudeInput attachments", () => {
   it("passes a file of any type to the agent as a readable stored path", async () => {
     await withTempDirs(async ({ attachmentsDir }) => {
       const id = "thread-1-00000000-0000-4000-8000-000000000001";
-      NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${id}.zip`), "zip-bytes");
+      NodeFS.writeFileSync(NodePath.join(attachmentsDir, `${id}.bin`), "zip-bytes");
       const attachment: ChatAttachment = {
         type: "file",
         id,
@@ -39,7 +39,7 @@ describe("loadClaudeInput attachments", () => {
         {
           type: "text",
           text: expect.stringContaining(
-            `File "bundle.zip" (application/zip, 9 bytes) is saved at ${NodePath.join(attachmentsDir, `${id}.zip`)}`,
+            `- File "bundle.zip" (application/zip, 9 bytes): ${NodePath.join(attachmentsDir, `${id}.bin`)}`,
           ),
         },
       ]);
@@ -60,7 +60,7 @@ describe("loadClaudeInput attachments", () => {
       expect(content).toEqual([
         {
           type: "text",
-          text: expect.stringContaining(`Folder "project" is at ${folder}`),
+          text: expect.stringContaining(`- Folder "project": ${folder}`),
         },
       ]);
       expect(NodeFS.readdirSync(attachmentsDir)).toEqual([]);

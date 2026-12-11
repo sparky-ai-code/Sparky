@@ -109,7 +109,6 @@ import {
   DEFAULT_RUNTIME_MODE,
   DEFAULT_THREAD_TERMINAL_ID,
   MAX_TERMINALS_PER_GROUP,
-  isImageChatAttachment,
   type ChatMessage,
   type SessionPhase,
   type Thread,
@@ -177,6 +176,7 @@ import {
 } from "../logicalProject";
 import { buildDraftThreadRouteParams } from "../threadRoutes";
 import {
+  type ComposerAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
   useComposerDraftStore,
@@ -1249,7 +1249,7 @@ function ChatViewContent(props: ChatViewProps) {
         : null,
   );
   const promptRef = useRef("");
-  const composerImagesRef = useRef<ComposerImageAttachment[]>([]);
+  const composerImagesRef = useRef<ComposerAttachment[]>([]);
   const composerTerminalContextsRef = useRef<TerminalContextDraft[]>([]);
   const composerElementContextsRef = useRef<ElementContextDraft[]>([]);
   const localComposerRef = useRef<ChatComposerHandle | null>(null);
@@ -4564,6 +4564,16 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const sendCtx = composerRef.current?.getSendContext();
     if (!sendCtx) return;
+    if (sendCtx.attachmentsPending) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: "Still preparing dropped folders.",
+          description: "Send again once they appear in the composer.",
+        }),
+      );
+      return;
+    }
     const {
       prompt: promptForSend,
       images: composerImages,
@@ -4754,22 +4764,51 @@ function ChatViewContent(props: ChatViewProps) {
       effort: ctxSelectedPromptEffort,
     });
     const turnAttachmentsPromise = Promise.all(
-      composerImagesSnapshot.map(async (image) => ({
-        type: "image" as const,
-        name: image.name,
-        mimeType: image.mimeType,
-        sizeBytes: image.sizeBytes,
-        dataUrl: await readFileAsDataUrl(image.file),
-      })),
+      composerImagesSnapshot.map(async (attachment) => {
+        if (attachment.type === "folder") {
+          // Folders are referenced by path; their contents are not uploaded.
+          return {
+            type: "folder" as const,
+            name: attachment.name,
+            path: attachment.path,
+          };
+        }
+        return {
+          type: attachment.type,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          dataUrl: await readFileAsDataUrl(attachment.file),
+        };
+      }),
     );
-    const optimisticAttachments = composerImagesSnapshot.map((image) => ({
-      type: "image" as const,
-      id: image.id,
-      name: image.name,
-      mimeType: image.mimeType,
-      sizeBytes: image.sizeBytes,
-      previewUrl: image.previewUrl,
-    }));
+    const optimisticAttachments = composerImagesSnapshot.map((attachment) => {
+      if (attachment.type === "image") {
+        return {
+          type: "image" as const,
+          id: attachment.id,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+          previewUrl: attachment.previewUrl,
+        };
+      }
+      if (attachment.type === "file") {
+        return {
+          type: "file" as const,
+          id: attachment.id,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          sizeBytes: attachment.sizeBytes,
+        };
+      }
+      return {
+        type: "folder" as const,
+        id: attachment.id,
+        name: attachment.name,
+        path: attachment.path,
+      };
+    });
     // Sending always returns to the live edge. The new row becomes the
     // anchored end-space target so it lands near the top while the response
     // streams into the reserved space below it.
@@ -5012,20 +5051,6 @@ function ChatViewContent(props: ChatViewProps) {
       );
       return;
     }
-    // Retry re-uploads only images. Stop before sending text alone, which would drop the files.
-    const unsupportedAttachments = retryableTurn.attachments.filter(
-      (attachment) => attachment.type !== "image",
-    );
-    if (unsupportedAttachments.length > 0) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: "Cannot retry this message",
-          description: `Retry cannot re-send ${unsupportedAttachments.length === 1 ? "an attachment" : `${unsupportedAttachments.length} attachments`} yet: ${unsupportedAttachments.map((attachment) => attachment.name).join(", ")}. Send the message again with the files attached.`,
-        }),
-      );
-      return;
-    }
     const threadId = activeThread.id;
     const failedTurnKey = `${threadId}:${retryableTurn.turnId}`;
     // The composer handle is shared across split panes, so trust its model only
@@ -5222,6 +5247,27 @@ function ChatViewContent(props: ChatViewProps) {
     }
     const sendCtx = composerRef.current?.getSendContext();
     if (!sendCtx) return;
+    if (sendCtx.attachmentsPending) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: "Still preparing dropped folders.",
+          description: "Queue the message again once they appear in the composer.",
+        }),
+      );
+      return;
+    }
+    // A queued turn carries only images for now. Files and folders would be lost.
+    if (sendCtx.images.some((attachment) => attachment.type !== "image")) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: "Files and folders can't be queued yet.",
+          description: "Send the message now, or remove them from the composer.",
+        }),
+      );
+      return;
+    }
     const composerTerminalContexts = workspaceContextEnabled ? sendCtx.terminalContexts : [];
     const composerElementContexts = workspaceContextEnabled ? sendCtx.elementContexts : [];
     const composerPreviewAnnotations = workspaceContextEnabled ? sendCtx.previewAnnotations : [];
@@ -5238,7 +5284,7 @@ function ChatViewContent(props: ChatViewProps) {
       });
     if (!hasSendableContent) return;
 
-    const images = [...sendCtx.images];
+    const images = sendCtx.images.flatMap((image) => (image.type === "image" ? [image] : []));
     const terminalContexts = [...sendableTerminalContexts];
     const elementContexts = [...composerElementContexts];
     const previewAnnotations = [...composerPreviewAnnotations];
@@ -5269,6 +5315,8 @@ function ChatViewContent(props: ChatViewProps) {
     const latest = composerRef.current?.getSendContext();
     const sameDraft =
       latest !== undefined &&
+      // A folder still converting would join the draft after this queue takes it.
+      !latest.attachmentsPending &&
       latest.prompt === sendCtx.prompt &&
       latest.images.map((image) => image.id).join("|") === images.map((image) => image.id).join("|") &&
       JSON.stringify(latest.terminalContexts) === JSON.stringify(sendCtx.terminalContexts) &&
@@ -6170,12 +6218,15 @@ function ChatViewContent(props: ChatViewProps) {
         // Read the attachment previews before reverting: the revert may drop the
         // message and release its preview URLs.
         const allAttachments = message.attachments ?? [];
-        const attachments = allAttachments.filter(isImageChatAttachment);
-        // Files cannot be restored into the composer yet, so reverting would drop them.
-        if (attachments.length !== allAttachments.length) {
-          setThreadError(activeThread.id, "Messages with files cannot be edited yet.");
+        // Files and folders are not put back into the composer yet. A revert would
+        // drop them for good, so refuse before reverting.
+        if (allAttachments.some((attachment) => attachment.type !== "image")) {
+          setThreadError(activeThread.id, "Messages with files or folders can't be edited yet.");
           return;
         }
+        const attachments = allAttachments.flatMap((attachment) =>
+          attachment.type === "image" ? [attachment] : [],
+        );
         const images = await restoreComposerImagesFromAttachments(attachments);
         // Never revert when an attachment could not be restored: the revert would
         // remove the original message and its image with it.

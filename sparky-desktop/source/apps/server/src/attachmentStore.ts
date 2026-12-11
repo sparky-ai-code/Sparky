@@ -11,7 +11,6 @@ import {
 import { inferImageExtension, SAFE_IMAGE_FILE_EXTENSIONS } from "./imageMime.ts";
 
 const ATTACHMENT_FILENAME_EXTENSIONS = [...SAFE_IMAGE_FILE_EXTENSIONS, ".bin"];
-const ATTACHMENT_FILE_EXTENSION_SUFFIX_PATTERN = /^\.[a-z0-9]{1,16}$/i;
 const ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS = 80;
 const ATTACHMENT_ID_THREAD_SEGMENT_PATTERN = "[a-z0-9_]+(?:-[a-z0-9_]+)*";
 const ATTACHMENT_ID_UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -55,21 +54,9 @@ export function parseThreadSegmentFromAttachmentId(attachmentId: string): string
   return match[1]?.toLowerCase() ?? null;
 }
 
-const FILE_NAME_EXTENSION_PATTERN = /\.([a-z0-9]{1,16})$/i;
-
 /**
- * Extension for a stored file, taken from its name. Anything that does not look
- * like a plain alphanumeric extension is stored as `.bin`, so the name can never
- * inject a path segment.
- */
-export function fileAttachmentExtension(fileName: string): string {
-  const match = FILE_NAME_EXTENSION_PATTERN.exec(fileName.trim());
-  return match ? `.${match[1]!.toLowerCase()}` : ".bin";
-}
-
-/**
- * Path of the stored bytes under the attachments dir. Folders have no stored
- * bytes, so they return null.
+ * Path of an attachment's bytes inside the attachments directory, or null when
+ * nothing is stored for it. Folders are only references to a directory on disk.
  */
 export function attachmentRelativePath(attachment: ChatAttachment): string | null {
   switch (attachment.type) {
@@ -81,7 +68,9 @@ export function attachmentRelativePath(attachment: ChatAttachment): string | nul
       return `${attachment.id}${extension}`;
     }
     case "file":
-      return `${attachment.id}${fileAttachmentExtension(attachment.name)}`;
+      // The name and MIME type stay on the message record, so the stored bytes use
+      // the generic extension that resolveAttachmentPathById already searches.
+      return `${attachment.id}.bin`;
     case "folder":
       return null;
   }
@@ -92,13 +81,42 @@ export function resolveAttachmentPath(input: {
   readonly attachment: ChatAttachment;
 }): string | null {
   const relativePath = attachmentRelativePath(input.attachment);
-  if (relativePath === null) {
-    return null;
-  }
+  if (relativePath === null) return null;
   return resolveAttachmentRelativePath({
     attachmentsDir: input.attachmentsDir,
     relativePath,
   });
+}
+
+/** Adds reference lines (see describeReferenceAttachments) to the end of a prompt. */
+export function appendAttachmentReferences(text: string, lines: ReadonlyArray<string>): string {
+  if (lines.length === 0) return text;
+  const listing = `Attached files and folders:\n${lines.join("\n")}`;
+  return text.trim().length > 0 ? `${text}\n\n${listing}` : listing;
+}
+
+/**
+ * Lines that point an agent at the non-image attachments of a message: stored
+ * files by their on-disk path, folders by the path the user attached.
+ */
+export function describeReferenceAttachments(input: {
+  readonly attachmentsDir: string;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
+}): Array<string> {
+  const lines: Array<string> = [];
+  for (const attachment of input.attachments) {
+    if (attachment.type === "image") continue;
+    if (attachment.type === "folder") {
+      // Names are JSON-quoted so a hostile name cannot break out of its line.
+      lines.push(`- Folder ${JSON.stringify(attachment.name)}: ${attachment.path}`);
+      continue;
+    }
+    const path = resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment });
+    lines.push(
+      `- File ${JSON.stringify(attachment.name)} (${attachment.mimeType}, ${attachment.sizeBytes} bytes): ${path ?? "unavailable"}`,
+    );
+  }
+  return lines;
 }
 
 export function resolveAttachmentPathById(input: {
@@ -113,28 +131,6 @@ export function resolveAttachmentPathById(input: {
     const maybePath = resolveAttachmentRelativePath({
       attachmentsDir: input.attachmentsDir,
       relativePath: `${normalizedId}${extension}`,
-    });
-    if (maybePath && NodeFS.existsSync(maybePath)) {
-      return maybePath;
-    }
-  }
-  // Uploaded files keep their own extension (see fileAttachmentExtension), so scan for it.
-  // Only ids in the server's format can name a stored file, so other misses skip the scan.
-  if (!ATTACHMENT_ID_PATTERN.test(normalizedId)) {
-    return null;
-  }
-  let entries: ReadonlyArray<string>;
-  try {
-    entries = NodeFS.readdirSync(input.attachmentsDir);
-  } catch {
-    return null;
-  }
-  for (const entry of entries) {
-    if (!entry.startsWith(`${normalizedId}.`)) continue;
-    if (!ATTACHMENT_FILE_EXTENSION_SUFFIX_PATTERN.test(entry.slice(normalizedId.length))) continue;
-    const maybePath = resolveAttachmentRelativePath({
-      attachmentsDir: input.attachmentsDir,
-      relativePath: entry,
     });
     if (maybePath && NodeFS.existsSync(maybePath)) {
       return maybePath;

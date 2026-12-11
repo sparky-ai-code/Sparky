@@ -80,7 +80,7 @@ describe("normalizeDispatchCommand attachments", () => {
         sizeBytes: bytes.byteLength,
       });
       expect(String(stored?.id)).toMatch(/^thread-attachments-/);
-      const onDisk = NodePath.join(config.attachmentsDir, `${String(stored?.id)}.zip`);
+      const onDisk = NodePath.join(config.attachmentsDir, `${String(stored?.id)}.bin`);
       expect(NodeFS.readFileSync(onDisk).equals(bytes)).toBe(true);
     }).pipe(Effect.provide(testLayer)),
   );

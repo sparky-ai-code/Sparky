@@ -91,6 +91,11 @@ export interface TriggerRunnerPorts {
     readonly resolution: TriggerResolution;
     readonly output: string;
   }) => Promise<void>;
+  /**
+   * The Commander that owns the trigger now. Read when the outcome is delivered, because a
+   * re-command can move the trigger while it is being judged. Defaults to the trigger's own owner.
+   */
+  readonly currentCommanderId?: (trigger: Trigger) => Promise<string>;
   /** Current time as an ISO-8601 string. */
   readonly now: () => string;
 }
@@ -144,12 +149,15 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       return;
     }
 
-    // Terminal outcome: record, then decide what the user sees.
+    // Terminal outcome: record, then decide what the user sees. A re-command can move the trigger
+    // at any point, so the owner is read right before each delivery, not once.
     retryState.delete(key);
+    const ownerNow = async (): Promise<string> =>
+      ports.currentCommanderId ? ports.currentCommanderId(trigger) : trigger.commanderId;
     const resolution = resolutionFor(decision);
     const shownInChat = shouldShowInChat(trigger.displayMode, resolution);
     await ports.appendActivity({
-      commanderId: trigger.commanderId,
+      commanderId: await ownerNow(),
       triggerId: trigger.id,
       triggerName: trigger.name,
       threadId: event.threadId,
@@ -160,7 +168,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       shownInChat,
     });
     await ports.reportToInbox({
-      commanderId: trigger.commanderId,
+      commanderId: await ownerNow(),
       message: describeOutcome({
         triggerName: trigger.name,
         threadId: event.threadId,
@@ -171,7 +179,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
     });
     if (shownInChat) {
       await ports.showInChat({
-        commanderId: trigger.commanderId,
+        commanderId: await ownerNow(),
         threadId: event.threadId,
         triggerName: trigger.name,
         resolution,

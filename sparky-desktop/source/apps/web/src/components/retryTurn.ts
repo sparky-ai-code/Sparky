@@ -104,18 +104,32 @@ export function canRetryLastTurn(input: {
   return input.sessionStatus !== "running" && input.sessionStatus !== "starting";
 }
 
-export interface RetryUploadAttachment {
-  readonly type: "image";
-  readonly name: string;
-  readonly mimeType: string;
-  readonly sizeBytes: number;
-  readonly dataUrl: string;
+export type RetryUploadAttachment =
+  | {
+      readonly type: "image" | "file";
+      readonly name: string;
+      readonly mimeType: string;
+      readonly sizeBytes: number;
+      readonly dataUrl: string;
+    }
+  | {
+      readonly type: "folder";
+      readonly name: string;
+      readonly path: string;
+    };
+
+/** Replaces the MIME type of a base64 data URL, keeping its payload. */
+function withDataUrlMimeType(dataUrl: string, mimeType: string): string {
+  const commaIndex = dataUrl.indexOf(",");
+  if (commaIndex === -1) return dataUrl;
+  return `data:${mimeType};base64,${dataUrl.slice(commaIndex + 1)}`;
 }
 
 /**
- * Re-reads every image of the failed message so it can be uploaded again.
- * Images that cannot be fetched are dropped and counted, so the caller can
- * retry with text only and tell the user.
+ * Re-reads every image and file of the failed message so it can be uploaded
+ * again. Folders carry only a path, so they are re-sent as they are. Stored
+ * attachments that cannot be fetched are dropped and counted, so the caller can
+ * retry with the rest and tell the user.
  */
 export async function rebuildRetryAttachments(input: {
   attachments: ReadonlyArray<ChatAttachment>;
@@ -123,21 +137,23 @@ export async function rebuildRetryAttachments(input: {
   readDataUrl: (url: string) => Promise<string>;
 }): Promise<{ uploads: RetryUploadAttachment[]; droppedCount: number }> {
   const results = await Promise.all(
-    input.attachments.map(async (attachment) => {
+    input.attachments.map(async (attachment): Promise<RetryUploadAttachment | null> => {
+      if (attachment.type === "folder") {
+        return { type: "folder", name: attachment.name, path: attachment.path };
+      }
       try {
-        // Only images can be rebuilt for a retry; files and folders are not re-uploaded yet.
-        if (attachment.type !== "image") return null;
         const url = input.resolveUrl(attachment.id);
         if (url === undefined) return null;
-        const dataUrl = await input.readDataUrl(url);
-        const upload: RetryUploadAttachment = {
-          type: "image",
+        const fetched = await input.readDataUrl(url);
+        return {
+          type: attachment.type,
           name: attachment.name,
           mimeType: attachment.mimeType,
           sizeBytes: attachment.sizeBytes,
-          dataUrl,
+          // Stored files are served as application/octet-stream, so the recorded type wins.
+          dataUrl:
+            attachment.type === "file" ? withDataUrlMimeType(fetched, attachment.mimeType) : fetched,
         };
-        return upload;
       } catch {
         return null;
       }

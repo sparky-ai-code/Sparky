@@ -8,13 +8,13 @@ import {
 } from "../Hugeicons";
 import type { ReactNode } from "react";
 
-import type { ComposerImageAttachment } from "~/composerDraftStore";
+import type { ComposerAttachment } from "~/composerDraftStore";
 import { formatElementContextLabel, normalizeElementContextSelection } from "~/lib/elementContext";
 import { cn } from "~/lib/utils";
 
 interface ComposerPreviewAnnotationCardsProps {
   annotations: ReadonlyArray<PreviewAnnotationPayload>;
-  images: ReadonlyArray<ComposerImageAttachment>;
+  images: ReadonlyArray<ComposerAttachment>;
   onRemove: (annotationId: string) => void;
   onExpandImage: (imageId: string) => void;
   className?: string;
@@ -55,7 +55,7 @@ export function ComposerPreviewAnnotationCards({
             key={annotation.id}
             className="group/preview-annotation relative flex min-w-0 max-w-full items-center overflow-hidden rounded-lg border border-border/80 bg-background/72"
           >
-            {image?.previewUrl ? (
+            {image?.type === "image" && image.previewUrl ? (
               <button
                 type="button"
                 aria-label={`Preview ${image.name}`}

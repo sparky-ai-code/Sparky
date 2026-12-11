@@ -1565,6 +1565,64 @@ describe("composerDraftStore setModelSelection", () => {
   });
 });
 
+describe("composerDraftStore OpenCode per-model options", () => {
+  const threadId = ThreadId.make("thread-opencode-options");
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+  const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
+  const OPENCODE_INSTANCE_KEY = ProviderInstanceId.make("opencode");
+  // One OpenCode model offers a reasoning effort; the other does not.
+  const WITH_REASONING = "anthropic/claude-sonnet";
+  const WITHOUT_REASONING = "openai/gpt-5-mini";
+  const HIGH = { reasoningEffort: "high" };
+
+  const draftSelection = () =>
+    draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[OPENCODE_INSTANCE_KEY];
+
+  beforeEach(() => {
+    resetComposerDraftStore();
+  });
+
+  it("keeps the reasoning effort when the same model is selected again", () => {
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(threadRef, modelSelection(OPENCODE_DRIVER_KIND, WITH_REASONING, HIGH));
+
+    store.setModelSelection(threadRef, modelSelection(OPENCODE_DRIVER_KIND, WITH_REASONING));
+
+    expect(draftSelection()).toEqual(modelSelection(OPENCODE_DRIVER_KIND, WITH_REASONING, HIGH));
+  });
+
+  it("drops the reasoning effort when switching from a model with it to one without it", () => {
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(threadRef, modelSelection(OPENCODE_DRIVER_KIND, WITH_REASONING, HIGH));
+
+    store.setModelSelection(threadRef, modelSelection(OPENCODE_DRIVER_KIND, WITHOUT_REASONING));
+
+    expect(draftSelection()).toEqual(modelSelection(OPENCODE_DRIVER_KIND, WITHOUT_REASONING));
+    expect(draftSelection()?.options).toBeUndefined();
+  });
+
+  it("does not carry the previous reasoning effort into another model that has one", () => {
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(threadRef, modelSelection(OPENCODE_DRIVER_KIND, WITH_REASONING, HIGH));
+
+    store.setModelSelection(threadRef, modelSelection(OPENCODE_DRIVER_KIND, "openai/gpt-5"));
+
+    expect(draftSelection()?.model).toBe("openai/gpt-5");
+    expect(draftSelection()?.options).toBeUndefined();
+  });
+
+  it("does not apply sticky reasoning effort to a draft that is on another model", () => {
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(threadRef, modelSelection(OPENCODE_DRIVER_KIND, WITHOUT_REASONING));
+    store.setStickyModelSelection(modelSelection(OPENCODE_DRIVER_KIND, WITH_REASONING, HIGH));
+
+    store.applyStickyState(threadRef);
+
+    expect(draftSelection()?.model).toBe(WITHOUT_REASONING);
+    expect(draftSelection()?.options).toBeUndefined();
+  });
+});
+
 describe("composerDraftStore sticky composer settings", () => {
   beforeEach(() => {
     resetComposerDraftStore();

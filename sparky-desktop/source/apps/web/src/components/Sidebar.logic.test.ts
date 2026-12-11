@@ -12,6 +12,7 @@ import {
   hasUnseenCompletion,
   hasUnseenError,
   isContextMenuPointerDown,
+  isLocalRunFinished,
   isProjectFreeChatThread,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
@@ -1325,5 +1326,109 @@ describe("sortScopedProjectsForSidebar", () => {
       "Visible project",
       "Archived-only project",
     ]);
+  });
+});
+
+describe("local thread run timing", () => {
+  const SENT_AT = "2026-03-09T10:00:00.000Z";
+  const idleSession = { status: "ready", activeTurnId: null, updatedAt: SENT_AT } as never;
+  const runningSession = { status: "running", activeTurnId: "turn-1" as never } as never;
+
+  it("counts from the client send before the backend has responded", () => {
+    const thread = { latestTurn: null, session: idleSession };
+    const run = { startedAt: SENT_AT, baselineTurnId: null };
+    expect(formatThreadRunDuration(thread, Date.parse("2026-03-09T10:00:07.000Z"), run)).toBe("7s");
+  });
+
+  it("shows the Working pill from the client send until the backend acknowledges", () => {
+    const pill = resolveThreadStatusPill({
+      thread: {
+        hasActionableProposedPlan: false,
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        interactionMode: "default",
+        latestTurn: null,
+        session: idleSession,
+        localRun: { startedAt: SENT_AT, baselineTurnId: null },
+      },
+    });
+    expect(pill?.label).toBe("Working");
+  });
+
+  it("does not reset when the backend's first turn event arrives later than the send", () => {
+    const run = { startedAt: SENT_AT, baselineTurnId: null };
+    const backendEvent = {
+      latestTurn: {
+        ...makeLatestTurn({ startedAt: "2026-03-09T10:00:09.000Z", completedAt: null }),
+        turnId: "turn-1" as never,
+      },
+      session: runningSession,
+    };
+    expect(formatThreadRunDuration(backendEvent, Date.parse("2026-03-09T10:00:09.000Z"), run)).toBe(
+      "9s",
+    );
+    expect(formatThreadRunDuration(backendEvent, Date.parse("2026-03-09T10:00:10.000Z"), run)).toBe(
+      "10s",
+    );
+  });
+
+  it("keeps the earlier start when the backend's turn started before the client send", () => {
+    const run = { startedAt: "2026-03-09T10:00:05.000Z", baselineTurnId: null };
+    const backendEvent = {
+      latestTurn: {
+        ...makeLatestTurn({ startedAt: "2026-03-09T10:00:02.000Z", completedAt: null }),
+        turnId: "turn-1" as never,
+      },
+      session: runningSession,
+    };
+    expect(formatThreadRunDuration(backendEvent, Date.parse("2026-03-09T10:00:08.000Z"), run)).toBe(
+      "6s",
+    );
+  });
+
+  it("ignores the previous turn's timing while waiting for the backend", () => {
+    const previousTurn = {
+      ...makeLatestTurn({
+        startedAt: "2026-03-09T09:50:00.000Z",
+        completedAt: "2026-03-09T09:51:00.000Z",
+      }),
+      turnId: "turn-0" as never,
+    };
+    const run = { startedAt: SENT_AT, baselineTurnId: "turn-0" as never };
+    expect(
+      formatThreadRunDuration(
+        { latestTurn: previousTurn, session: idleSession },
+        Date.parse("2026-03-09T10:00:07.000Z"),
+        run,
+      ),
+    ).toBe("7s");
+  });
+
+  it("uses the backend's settled timing once the run has finished", () => {
+    const finishedTurn = {
+      ...makeLatestTurn({ startedAt: SENT_AT, completedAt: "2026-03-09T10:01:12.000Z" }),
+      turnId: "turn-1" as never,
+    };
+    const run = { startedAt: "2026-03-09T09:59:59.000Z", baselineTurnId: "turn-0" as never };
+    const thread = { latestTurn: finishedTurn, session: idleSession };
+    expect(isLocalRunFinished(thread, run)).toBe(true);
+    expect(formatThreadRunDuration(thread, Date.parse("2026-03-09T10:05:00.000Z"), run)).toBe(
+      "1m 12s",
+    );
+  });
+
+  it("does not show Working for a send the provider rejected with an error session", () => {
+    const pill = resolveThreadStatusPill({
+      thread: {
+        hasActionableProposedPlan: false,
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        interactionMode: "default",
+        latestTurn: null,
+        session: { ...idleSession, status: "error" },
+        localRun: { startedAt: SENT_AT, baselineTurnId: null },
+      },
+    });
+    expect(pill?.label).not.toBe("Working");
   });
 });

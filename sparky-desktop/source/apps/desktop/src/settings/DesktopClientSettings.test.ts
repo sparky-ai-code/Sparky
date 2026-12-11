@@ -45,6 +45,9 @@ const clientSettings: ClientSettings = {
   pullRequestReviewFocus: "all",
   pullRequestReviewEffort: "thorough",
   wordWrap: true,
+  readAloudVoice: "F2",
+  readAloudSpeed: 1,
+  readAloudWordPauseMs: 0,
   projectIcons: {},
 };
 

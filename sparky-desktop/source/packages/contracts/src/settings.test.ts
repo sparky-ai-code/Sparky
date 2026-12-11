@@ -345,3 +345,31 @@ describe("ProjectIcon letters", () => {
     expect(() => decodeProjectIcon({ kind: "letters", text: "𐐀𐐀A" })).toThrow();
   });
 });
+
+describe("ClientSettings read-aloud voice", () => {
+  it("defaults to the F2 voice, normal speed, and no extra word spacing", () => {
+    const settings = decodeClientSettings({});
+    expect(settings.readAloudVoice).toBe("F2");
+    expect(settings.readAloudSpeed).toBe(1);
+    expect(settings.readAloudWordPauseMs).toBe(0);
+  });
+
+  it("accepts speed and pause values within bounds", () => {
+    const patch = decodeClientSettingsPatch({
+      readAloudVoice: "M2",
+      readAloudSpeed: 1.5,
+      readAloudWordPauseMs: 120,
+    });
+    expect(patch.readAloudVoice).toBe("M2");
+    expect(patch.readAloudSpeed).toBe(1.5);
+    expect(patch.readAloudWordPauseMs).toBe(120);
+  });
+
+  it("rejects speed and pause values outside bounds", () => {
+    expect(() => decodeClientSettingsPatch({ readAloudSpeed: 0.1 })).toThrow();
+    expect(() => decodeClientSettingsPatch({ readAloudSpeed: 3 })).toThrow();
+    expect(() => decodeClientSettingsPatch({ readAloudWordPauseMs: -1 })).toThrow();
+    expect(() => decodeClientSettingsPatch({ readAloudWordPauseMs: 501 })).toThrow();
+    expect(() => decodeClientSettingsPatch({ readAloudWordPauseMs: 1.5 })).toThrow();
+  });
+});

@@ -3,21 +3,42 @@
  *
  * Messages:
  * - `load`: parse the model file bytes and build the phonemizer and the voice model.
- * - `speak`: turn text into one WAV file (24 kHz mono, 16-bit).
+ *   Replies with the voice names the model offers.
+ * - `speak`: turn text into one WAV file (24 kHz mono, 16-bit) using the given voice,
+ *   speed, and extra pause between words.
  */
 import { fromGGUF } from "./tinyVoca/dizione/engine.js";
 import { utterancesOf, limited, wav } from "./tinyVoca/text.js";
 import { readGGUF, TinyVoca } from "./tinyVoca/tiny-voca.js";
+import { insertSilenceAt, wordBoundarySamples } from "./voiceOptions";
 
-export const READ_ALOUD_VOICE = "F2";
 const TOKEN_SLACK = 12;
+const WORD_SPACE_SYMBOL = "<sp>";
+
+export type ReadAloudVoiceOptions = {
+  readonly voice: string;
+  readonly speed: number;
+  readonly wordPauseMs: number;
+};
 
 export type ReadAloudRequest =
   | { readonly type: "load"; readonly id: number; readonly model: ArrayBuffer }
-  | { readonly type: "speak"; readonly id: number; readonly text: string };
+  | {
+      readonly type: "speak";
+      readonly id: number;
+      readonly text: string;
+      readonly options: ReadAloudVoiceOptions;
+    };
+
+export type ReadAloudSuccess = {
+  readonly id: number;
+  readonly ok: true;
+  readonly wav?: ArrayBuffer;
+  readonly voices?: readonly string[];
+};
 
 export type ReadAloudResponse =
-  | { readonly id: number; readonly ok: true; readonly wav?: ArrayBuffer }
+  | ReadAloudSuccess
   | { readonly id: number; readonly ok: false; readonly error: string };
 
 type Engine = { readonly voca: TinyVoca; readonly phonemizer: Awaited<ReturnType<typeof fromGGUF>> };
@@ -36,21 +57,35 @@ async function loadEngine(model: ArrayBuffer): Promise<Engine> {
   return { voca, phonemizer };
 }
 
-async function speak(text: string): Promise<ArrayBuffer> {
+async function speak(text: string, options: ReadAloudVoiceOptions): Promise<ArrayBuffer> {
   if (!engine) {
     throw new Error("The speech model is not loaded.");
   }
   const { voca, phonemizer } = await engine;
+  const voices: readonly string[] = voca.voices;
+  const voiceIndex = voices.indexOf(options.voice);
+  if (voiceIndex < 0) {
+    throw new Error(`The speech model does not offer the voice "${options.voice}".`);
+  }
+
   const utterances = utterancesOf(text, phonemizer, voca.config.max_tokens - TOKEN_SLACK);
   if (utterances.length === 0) {
     throw new Error("There is nothing to read in this message.");
   }
 
-  const chunks = utterances.map(
-    // tiny-voca.js is untyped JS (allowJs infers `voice: number` from its default); it accepts voice names at runtime.
-    ({ ids, stress }, seed) =>
-      voca.synthesize(ids, stress, { voice: READ_ALOUD_VOICE as unknown as number, seed }).audio,
-  );
+  const gapSamples = Math.round((voca.config.sample_rate * options.wordPauseMs) / 1000);
+  const spaceId: number = voca.symbols.indexOf(WORD_SPACE_SYMBOL);
+  const chunks = utterances.map(({ ids, stress }, seed) => {
+    const { audio, durations } = voca.synthesize(ids, stress, {
+      voice: voiceIndex,
+      speed: options.speed,
+      seed,
+    });
+    // Each word boundary is a <sp> token. Its audio offset comes from the predicted
+    // frame durations, so the extra pause lands exactly between the two words.
+    const offsets = wordBoundarySamples(ids, durations, spaceId, voca.config.hop, audio.length);
+    return insertSilenceAt(audio, offsets, gapSamples);
+  });
   const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const whole = new Float32Array(total);
   let at = 0;
@@ -71,7 +106,7 @@ scope.addEventListener("message", (event) => {
   if (request.type === "load") {
     engine = loadEngine(request.model);
     engine.then(
-      () => scope.postMessage({ id: request.id, ok: true }),
+      ({ voca }) => scope.postMessage({ id: request.id, ok: true, voices: voca.voices }),
       (error: unknown) => {
         engine = null;
         scope.postMessage({ id: request.id, ok: false, error: errorMessage(error) });
@@ -80,7 +115,7 @@ scope.addEventListener("message", (event) => {
     return;
   }
 
-  speak(request.text).then(
+  speak(request.text, request.options).then(
     (bytes) => scope.postMessage({ id: request.id, ok: true, wav: bytes }),
     (error: unknown) => scope.postMessage({ id: request.id, ok: false, error: errorMessage(error) }),
   );

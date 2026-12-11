@@ -96,6 +96,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   traitsMenuContent?: ReactNode;
   traitsSliderContent?: ReactNode;
   sliderValueLabel?: string | null;
+  /**
+   * Effort label shown after the model name. Controlled composers pass the
+   * label computed from their effective selection so the chip matches the menu.
+   */
+  primaryTraitLabel?: string | null;
   fastModeSupported?: boolean;
   fastModeEnabled?: boolean;
   fastModeTriggerControl?: ReactNode;
@@ -161,9 +166,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const primaryTraitLabel =
     props.sliderValueLabel !== undefined
       ? props.sliderValueLabel
-      : bridgedTraitsInput
-        ? getProviderTraitsPrimaryLabel(bridgedTraitsInput)
-        : null;
+      : props.primaryTraitLabel !== undefined
+        ? props.primaryTraitLabel
+        : bridgedTraitsInput
+          ? getProviderTraitsPrimaryLabel(bridgedTraitsInput)
+          : null;
   const bridgedFastModeState = bridgedTraitsInput
     ? getProviderFastModeState(bridgedTraitsInput)
     : { supported: false, enabled: false };

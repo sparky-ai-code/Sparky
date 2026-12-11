@@ -6,7 +6,11 @@ import {
 } from "@sparky/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import {
+  DraftId,
+  selectComposerModelOptions,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
 import { getComposerProviderState } from "./composerProviderState";
 import { getPrimaryTraitLabel } from "./TraitsPicker";
 
@@ -141,5 +145,65 @@ describe("live reasoning selector state", () => {
         modelOptions: selection?.options,
       }).modelOptionsForDispatch,
     ).toEqual([{ id: "reasoningEffort", value: "none" }]);
+  });
+});
+
+describe("composer effort label after a model switch", () => {
+  const provider = ProviderDriverKind.make("claudeAgent");
+  const instanceId = ProviderInstanceId.make("claude_work");
+  const HAIKU = "claude-haiku-5-5";
+  const SONNET = "claude-sonnet-4";
+  const models = [
+    model(
+      HAIKU,
+      reasoningDescriptor([
+        { id: "low", label: "Low", isDefault: true },
+        { id: "medium", label: "Medium" },
+        { id: "high", label: "High" },
+      ]),
+    ),
+  ];
+
+  function effortLabelFor(modelOptions: ReturnType<typeof selectComposerModelOptions>) {
+    return getPrimaryTraitLabel({
+      provider,
+      models,
+      model: HAIKU,
+      prompt: "",
+      modelOptions: modelOptions?.[instanceId],
+    });
+  }
+
+  it("does not carry the previous model's effort into the newly selected model", () => {
+    // The thread was saved on Sonnet at Medium. The user switched to Haiku,
+    // which saved no options, so the composer must show Haiku's default.
+    const modelOptions = selectComposerModelOptions({
+      draftSelections: { [instanceId]: { instanceId, model: HAIKU } },
+      threadModelSelection: {
+        instanceId,
+        model: SONNET,
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      },
+      projectModelSelection: null,
+      isSelectedModel: (candidate) => candidate === HAIKU,
+    });
+
+    expect(modelOptions).toBeNull();
+    expect(effortLabelFor(modelOptions)).toBe("Low");
+  });
+
+  it("uses the saved effort when it was saved for the selected model", () => {
+    const modelOptions = selectComposerModelOptions({
+      draftSelections: null,
+      threadModelSelection: {
+        instanceId,
+        model: HAIKU,
+        options: [{ id: "reasoningEffort", value: "medium" }],
+      },
+      projectModelSelection: null,
+      isSelectedModel: (candidate) => candidate === HAIKU,
+    });
+
+    expect(effortLabelFor(modelOptions)).toBe("Medium");
   });
 });

@@ -298,11 +298,8 @@ describe("continued-working divider", () => {
     expect(rows.some((row) => row.kind === "continued-working")).toBe(false);
   });
 
-  it("uses only theme tokens for the divider colour", () => {
-    // Theme tokens resolve per light, dark and accent setting; a literal colour would not.
-    expect(CONTINUED_WORKING_DIVIDER_TONE_CLASS).toMatch(
-      /^text-(muted-foreground|foreground)(\/\d+)?$/,
-    );
+  it("uses pure black in light mode and a theme token in dark mode", () => {
+    expect(CONTINUED_WORKING_DIVIDER_TONE_CLASS).toBe("text-black dark:text-foreground");
   });
 
   describe("real wake-up runs", () => {

@@ -12,6 +12,11 @@ const docsPages = readdirSync(docsRoot)
   .filter((name) => name.endsWith(".html"))
   .map((name) => [`docs-${basename(name, ".html")}`, resolve(docsRoot, name)]);
 
+const blogRoot = resolve(root, "blog");
+const blogPages = readdirSync(blogRoot)
+  .filter((name) => name.endsWith(".html"))
+  .map((name) => [`blog-${basename(name, ".html")}`, resolve(blogRoot, name)]);
+
 const siteUrl = "https://sparky.llc";
 const googleVerificationContent = "mYlfTvYpay5cARIQYu8KWcQfQELLQ0C-mAfcwX_nR9w";
 const defaultDescription =
@@ -42,6 +47,14 @@ const pageSeo = {
   "licenses.html": {
     title: "Sparky Legal & licenses",
     description: "Sparky's third-party software licenses and notices.",
+  },
+  "blog/index.html": {
+    title: "Sparky Blog - Product news and guides",
+    description: "Product news and practical notes on working with Sparky and your agents.",
+  },
+  "blog/introducing-sparky-v2.html": {
+    title: "Introducing Sparky V2 - Sparky Blog",
+    description: "Sparky V2 brings Commanders that run your background agents, and a simpler, calmer workspace.",
   },
   "docs.html": {
     title: "Sparky Docs - Desktop coding agent guide",
@@ -300,7 +313,7 @@ export default defineConfig(({ mode }) => {
     ],
     build: {
       rollupOptions: {
-        input: Object.fromEntries([...rootPages, ...docsPages]),
+        input: Object.fromEntries([...rootPages, ...docsPages, ...blogPages]),
       },
     },
   };

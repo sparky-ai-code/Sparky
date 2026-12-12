@@ -149,8 +149,9 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
   // A wake reads the inbox in a hidden turn. It never starts while the Commander is running.
   // It starts only when the inbox still has unread messages. A wake queued during a running turn
   // can outlive the messages it was for: that turn's sparky_inbox_check reads and clears them.
-  // The same check runs again when the wake reaches the front of the Commander's queue, and the
-  // wake waits for its own turn, so one unread message cannot start a second wake.
+  // The inbox runner checks again when the wake reaches the front of the Commander's queue, waits
+  // for the Commander to be idle, and checks once more right before its turn starts. The wake then
+  // waits for its own turn, so one unread message cannot start a second wake, or a wake with nothing to read.
   const wakeGate = makeCommanderWakeGate({
     start: async (commanderId) => {
       const stillNeeded = async () => (await input.agentInbox.pendingCount(commanderId)) > 0;

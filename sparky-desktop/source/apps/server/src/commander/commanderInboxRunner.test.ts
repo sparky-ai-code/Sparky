@@ -220,18 +220,23 @@ describe("commander inbox runner wake-ups", () => {
     expect(started).toEqual(["m1"]);
   });
 
-  it("does not end a wake-up on an end that belongs to an earlier turn", async () => {
+  it("waits for a running turn to end before it starts, then ignores a stray end of the earlier turn", async () => {
     const { runner, started } = harness();
-    // An earlier turn is still marked running when the wake starts.
+    // An earlier turn is still running when the wake is queued. The wake must not start on top of it.
     runner.handleOrchestrationEvent(turnRunning("c"));
     const wake = runner.send("c", { ...msg("w1"), wake: { stillNeeded: async () => true } });
     await tick();
+    expect(started).toEqual([]);
+
+    // The earlier turn ends, and the wake starts its own turn.
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    await tick();
     expect(started).toEqual(["w1"]);
 
-    // The earlier turn ends. The wake's own turn has not run yet, so the wake keeps waiting.
-    runner.handleOrchestrationEvent(turnEnded("c"));
+    // An end with no running state before it does not finish the wake's own turn.
     let done = false;
     void wake.then(() => (done = true));
+    runner.handleOrchestrationEvent(turnEnded("c"));
     await tick();
     expect(done).toBe(false);
 
@@ -239,6 +244,21 @@ describe("commander inbox runner wake-ups", () => {
     runner.handleOrchestrationEvent(turnEnded("c"));
     await wake;
     expect(done).toBe(true);
+  });
+
+  it("starts no wake-up when the running turn read the messages it was for", async () => {
+    const { runner, started } = harness();
+    runner.handleOrchestrationEvent(turnRunning("c"));
+    let unread = true;
+    const wake = runner.send("c", { ...msg("w1"), wake: { stillNeeded: async () => unread } });
+    await tick();
+
+    // The running turn's sparky_inbox_check clears the inbox, then the turn ends.
+    unread = false;
+    runner.handleOrchestrationEvent(turnEnded("c"));
+    await wake;
+    // No turn is dispatched, so the chat gets no "continued working" divider for it.
+    expect(started).toEqual([]);
   });
 });
 

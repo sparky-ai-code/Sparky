@@ -1681,15 +1681,11 @@ function AgentStatusTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "ag
   );
 }
 
-// System handwriting faces only; the app loads no web fonts. Falls back to cursive.
-const CONTINUED_WORKING_HANDWRITING_FONT =
-  '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
-
 /**
- * Hand-drawn divider between a Commander's settled turn and the turn an agent
+ * Divider between a Commander's settled turn and the turn an agent
  * notification restarted. The box has a fixed height, and only transform and
  * opacity animate, so its appearance never reflows the streaming text above it.
- * Colour comes from the theme token, so light, dark and accent settings apply.
+ * The label uses the chat's body font; colour comes from CONTINUED_WORKING_DIVIDER_TONE_CLASS.
  */
 function ContinuedWorkingTimelineRow({
   row,
@@ -1708,7 +1704,6 @@ function ContinuedWorkingTimelineRow({
       {/* The name truncates on its own so the "continued working" suffix always stays visible. */}
       <span
         className="flex min-w-0 max-w-[70%] items-baseline whitespace-nowrap text-[15px] leading-none motion-safe:animate-continued-working-label"
-        style={{ fontFamily: CONTINUED_WORKING_HANDWRITING_FONT }}
         aria-hidden="true"
       >
         <span className="min-w-0 truncate">{row.commanderName}</span>

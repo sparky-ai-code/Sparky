@@ -238,10 +238,10 @@ export type MessagesTimelineRow =
   | { kind: "working"; id: string; createdAt: string | null };
 
 /**
- * Text colour for the divider. It uses a theme token, so light, dark and
- * accent appearance settings all apply without any hard-coded colour.
+ * Colour for the divider's line and label. Light mode uses pure black. Dark mode
+ * uses the theme's strongest text token, because black would vanish on the dark background.
  */
-export const CONTINUED_WORKING_DIVIDER_TONE_CLASS = "text-muted-foreground";
+export const CONTINUED_WORKING_DIVIDER_TONE_CLASS = "text-black dark:text-foreground";
 
 export interface StableMessagesTimelineRowsState {
   byId: Map<string, MessagesTimelineRow>;

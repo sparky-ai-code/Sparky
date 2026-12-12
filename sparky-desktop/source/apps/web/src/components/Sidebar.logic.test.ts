@@ -1417,6 +1417,65 @@ describe("local thread run timing", () => {
     );
   });
 
+  it("stops the timer when the turn completes and only restarts on a new send", () => {
+    const completedTurn = {
+      ...makeLatestTurn({ startedAt: SENT_AT, completedAt: "2026-03-09T10:01:12.000Z" }),
+      turnId: "turn-1" as never,
+    };
+    const thread = { latestTurn: completedTurn, session: idleSession };
+    const sentRun = { startedAt: SENT_AT, baselineTurnId: "turn-0" as never };
+    expect(isLocalRunFinished(thread, sentRun)).toBe(true);
+    // The row keeps the turn's own duration and does not keep counting after the turn ended.
+    expect(formatThreadRunDuration(thread, Date.parse("2026-03-09T10:01:20.000Z"), sentRun)).toBe(
+      "1m 12s",
+    );
+    expect(formatThreadRunDuration(thread, Date.parse("2026-03-09T10:30:00.000Z"), sentRun)).toBe(
+      "1m 12s",
+    );
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          hasActionableProposedPlan: false,
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          interactionMode: "default",
+          latestTurn: completedTurn,
+          session: idleSession,
+          localRun: sentRun,
+        },
+      })?.label,
+    ).not.toBe("Working");
+
+    // A new send is a new run: its timer starts at the new send, and only then.
+    const nextSendAt = "2026-03-09T10:20:00.000Z";
+    const nextRun = { startedAt: nextSendAt, baselineTurnId: "turn-1" as never };
+    expect(isLocalRunFinished(thread, nextRun)).toBe(false);
+    expect(formatThreadRunDuration(thread, Date.parse("2026-03-09T10:20:07.000Z"), nextRun)).toBe(
+      "7s",
+    );
+  });
+
+  it("stops the timer once the turn reports interrupted", () => {
+    const interruptedTurn = {
+      ...makeLatestTurn({ startedAt: SENT_AT, completedAt: "2026-03-09T10:00:40.000Z" }),
+      turnId: "turn-1" as never,
+      state: "interrupted" as const,
+    };
+    const thread = {
+      latestTurn: interruptedTurn,
+      session: {
+        status: "interrupted",
+        activeTurnId: null,
+        updatedAt: "2026-03-09T10:00:40.000Z",
+      } as never,
+    };
+    const run = { startedAt: SENT_AT, baselineTurnId: "turn-0" as never };
+    expect(isLocalRunFinished(thread, run)).toBe(true);
+    expect(formatThreadRunDuration(thread, Date.parse("2026-03-09T10:05:00.000Z"), run)).toBe(
+      "40s",
+    );
+  });
+
   it("does not show Working for a send the provider rejected with an error session", () => {
     const pill = resolveThreadStatusPill({
       thread: {

@@ -27,11 +27,29 @@ export interface AcpJsonRpcError {
   readonly data?: unknown;
 }
 
+/**
+ * The provider's own detail from a JSON-RPC error's `data`, when it has one. Returns
+ * undefined when the error carries no text beyond its generic message.
+ */
+export function acpErrorDetail(error: AcpJsonRpcError): string | undefined {
+  const data: unknown = error.data;
+  const record = data && typeof data === "object" ? (data as Record<string, unknown>) : undefined;
+  const candidates: unknown[] =
+    typeof data === "string" ? [data] : [record?.message, record?.details, record?.detail];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim() && candidate.trim() !== error.message) {
+      return candidate.trim();
+    }
+  }
+  return undefined;
+}
+
 export class AcpRequestError extends Error {
   readonly rpcError: AcpJsonRpcError;
   readonly method: string;
   constructor(method: string, rpcError: AcpJsonRpcError) {
-    super(`${method} failed: ${rpcError.message}`);
+    const detail = acpErrorDetail(rpcError);
+    super(`${method} failed: ${rpcError.message}${detail ? ` (${detail})` : ""}`);
     this.method = method;
     this.rpcError = rpcError;
   }

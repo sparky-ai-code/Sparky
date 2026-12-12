@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { acpAdvertisedCommands, acpModelOption, acpOptionDescriptors } from "./OpenCodeAdapter.ts";
+import {
+  acpAdvertisedCommands,
+  acpModelOption,
+  acpModelSwitchTarget,
+  acpOptionDescriptors,
+} from "./OpenCodeAdapter.ts";
 
 describe("acpAdvertisedCommands", () => {
   it("keeps named commands with their description and input hint", () => {
@@ -126,5 +131,53 @@ describe("acpOptionDescriptors", () => {
 
     expect(afterFirst.map((descriptor) => descriptor.id)).toEqual(["reasoningEffort"]);
     expect(afterSecond).toEqual([]);
+  });
+});
+
+describe("acpModelSwitchTarget", () => {
+  it("sends the provider-prefixed id OpenCode advertised, unchanged", () => {
+    // OpenCode's CLI accepts `opencode/big-pickle` (`-m opencode/big-pickle`), so that exact
+    // string must reach session/set_config_option. A bare id is not a model OpenCode accepts.
+    expect(
+      acpModelSwitchTarget({
+        requested: "opencode/big-pickle",
+        confirmed: undefined,
+        configId: "model",
+      }),
+    ).toBe("opencode/big-pickle");
+  });
+
+  it("switches on the first turn when the session still runs OpenCode's default model", () => {
+    // The session was created on the default, so the requested model must be applied even
+    // though Sparky asked for it at session start.
+    expect(
+      acpModelSwitchTarget({
+        requested: "opencode/big-pickle",
+        confirmed: "opencode/default-model",
+        configId: "model",
+      }),
+    ).toBe("opencode/big-pickle");
+  });
+
+  it("sends nothing when OpenCode already reports the requested model", () => {
+    expect(
+      acpModelSwitchTarget({
+        requested: "opencode/big-pickle",
+        confirmed: "opencode/big-pickle",
+        configId: "model",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("sends nothing without a requested model, or without a model option", () => {
+    expect(
+      acpModelSwitchTarget({ requested: undefined, confirmed: "opencode/a", configId: "model" }),
+    ).toBeUndefined();
+    expect(
+      acpModelSwitchTarget({ requested: "  ", confirmed: "opencode/a", configId: "model" }),
+    ).toBeUndefined();
+    expect(
+      acpModelSwitchTarget({ requested: "opencode/big-pickle", confirmed: undefined, configId: undefined }),
+    ).toBeUndefined();
   });
 });

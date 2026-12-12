@@ -2160,6 +2160,12 @@ function ChatViewContent(props: ChatViewProps) {
     if (activeThreadKey === null || !threadError) return;
     clearThreadLocalRun(activeThreadKey);
   }, [activeThreadKey, clearThreadLocalRun, threadError]);
+  // A dispatch that ends without a thread error (for example a Stop pressed during dispatch)
+  // never gets a backend turn to settle, so its record is dropped here or the row keeps counting.
+  const abandonLocalDispatch = useCallback(() => {
+    resetLocalDispatch();
+    if (activeThreadKey !== null) clearThreadLocalRun(activeThreadKey);
+  }, [activeThreadKey, clearThreadLocalRun, resetLocalDispatch]);
   const isWorking = phase === "running" || isSendBusy || isConnecting || isRevertingCheckpoint;
   const activeWorkStartedAt =
     phase === "running" && steeringStartedAt !== null
@@ -5046,7 +5052,7 @@ function ChatViewContent(props: ChatViewProps) {
       setDockedDraftHeroThreadKey((currentThreadKey) =>
         currentThreadKey === activeThreadKey ? null : currentThreadKey,
       );
-      resetLocalDispatch();
+      abandonLocalDispatch();
     }
   };
 
@@ -5155,7 +5161,7 @@ function ChatViewContent(props: ChatViewProps) {
         },
       });
       if (startResult._tag === "Failure") {
-        resetLocalDispatch();
+        abandonLocalDispatch();
         if (!isAtomCommandInterrupted(startResult)) {
           const error = squashAtomCommandFailure(startResult);
           setThreadError(
@@ -5814,17 +5820,17 @@ function ChatViewContent(props: ChatViewProps) {
         );
       }
       sendInFlightRef.current = false;
-      resetLocalDispatch();
+      abandonLocalDispatch();
     },
     [
       activeThread,
       activeProposedPlan,
+      abandonLocalDispatch,
       beginLocalDispatch,
       isConnecting,
       isSendBusy,
       isServerThread,
       persistThreadSettingsForNextTurn,
-      resetLocalDispatch,
       runtimeMode,
       setComposerDraftInteractionMode,
       setThreadError,

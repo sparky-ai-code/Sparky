@@ -30,7 +30,7 @@
 .post-body a:hover{color:var(--accent)}
 .post-list{list-style:none;margin:28px 0 0;padding:0;border-top:1px solid var(--line)}
 .post-list li{padding:18px 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:16px;line-height:1.6}
-.post-try{margin-top:110px}
+.post-try{margin-top:110px;grid-template-columns:1fr;min-height:0}
 
 @media(max-width:760px){
   .blog-index{width:calc(100% - 44px)}

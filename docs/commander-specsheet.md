@@ -1,11 +1,12 @@
 # Commanders: spec sheet
 
-Status: agreed in interview with the product owner. Implementation not started.
-Shared branch: `commander/shared`. All contributing threads work in this one worktree.
+Status: agreed in interview with the product owner, and implemented on `main`. This sheet describes the behaviour on `main` for Sparky V2. Lines marked **TODO (owner)** could not be confirmed from the code and need the product owner.
 
 ## 1. Summary
 
 A **Commander** is a regular Sparky thread the user promotes from the thread's three-dot menu. A Commander keeps its history, gets a custom icon instead of the provider icon, and is pinned to the top of the sidebar. Its special abilities are that it can run background threads, manage triggers, change settings, and keep its own memory.
+
+One Commander chat works across many projects. It can start and manage threads in any project the user has, and in project-free chats (`sparky_thread_create` with a `projectId`, or no `projectId` for the Commander's own project). One limit applies: `sparky_threads_list` with `includeHidden` and `sparky_thread_read` on a hidden thread only reach hidden threads in the Commander's own project.
 
 Commanders are for **public users**. The feature must be production-ready and must not depend on anything specific to the developer's machine: no hardcoded paths, accounts, installed tools, or local setup. A fresh install must work with no manual steps beyond what any user does.
 
@@ -22,24 +23,39 @@ Commanders are for **public users**. The feature must be production-ready and mu
   - the activity log, and
   - the background threads it started.
   Each of these is a separate choice. Background threads are only deleted if the user confirms.
+- **Re-command** (three-dot menu of a Commander) starts a fresh Commander thread. The old Commander writes a handover summary in a hidden turn. The new thread gets that summary and the recent messages, then takes over the memory file, activity log, icon, and triggers. The old thread stays in the thread list as an inactive backup. If the handover fails, the old Commander stays active. The menu item shows "done" for a moment when it finishes.
 
 ## 3. Background threads
 
 - A Commander can summon any number of background threads.
+- **Hidden by default.** A thread a Commander starts with `sparky_thread_create` is hidden when `hidden` is omitted or `true`. A visible thread (`hidden: false`) is allowed only when the user's latest chat message (not an inbox message) contains the word "visible". Otherwise the call is rejected. Threads started by anyone other than a Commander are not affected.
 - Background threads never send "done" or other notifications.
-- Background threads never appear in the sidebar or the chat. They are visible only in the Commander's activity log.
+- Background threads never appear in the sidebar or the chat. The user sees them only in the Commander's activity log. The Commander can find them with `sparky_threads_list` (`includeHidden: true`) and read them with `sparky_thread_read`, within its own project (see section 1).
 - The Commander is the only party that receives their results.
+- **Status is automatic.** The Commander watches every background thread it starts or messages. When one finishes, is blocked (waiting for approval or an answer), or fails (session error or stop, or still running after one hour of 5-minute checks), a report goes to the Commander's inbox (section 3a). A finished thread also gets a `Thread <id> finished` entry unless it already messaged the Commander in that turn.
 - Requests from a background thread that do **not** need the user are handled by the Commander, with no UI change.
-- Requests that need the user (see section 5) are shown to the user directly.
+- Requests that need the user (see section 5) are passed on to the user by the Commander. **TODO (owner):** the operating rules tell the Commander that the user is told about blocked and failed agents in chat "automatically", but on `main` these reports go to the hidden inbox and the Commander decides what to post. Confirm which is intended.
 
 ## 3a. Commander inbox
 
-- Each Commander has an **inbox**. Any agent that wants to reply to the Commander or send it a message sends it to the inbox, not directly to the Commander's turn.
-- Messages are processed **in arrival order (first in, first out)**.
-- The Commander handles **one message at a time**. It finishes the current message before it starts the next one.
-- A message arriving while the Commander is busy is **queued, not interrupting**. The current message is never cut off to make room for a newer one.
-- Queued messages are visible in the activity log with their status (queued, handling, done).
+- Each Commander has a hidden **inbox**. An agent that replies to the Commander or sends it a message (`sparky_thread_message`, `sparky_thread_steer`) writes to the inbox. The message does not start a turn and does not appear in the Commander's chat.
+- The Commander reads and clears its inbox with `sparky_inbox_check`. The messages go only to the model. They are not shown to the user.
+- **Wake-ups.** Each inbox write asks for a wake-up. A wake-up is a hidden turn that tells the Commander to call `sparky_inbox_check`. The rules:
+  - **One wake per message.** Repeated requests for the same unread messages collapse into one wake-up. A message that has already been read never causes another one.
+  - **No wake for an empty inbox.** The unread count is checked when the wake is requested, again when it reaches the front of the queue, and once more right before its turn starts. If nothing is unread, no turn starts.
+  - **Wakes wait until the Commander is free.** A wake never starts while a Commander turn is running. It waits until that turn ends. If the Commander stays busy for more than 10 minutes, the wake fails with an error and starts no turn.
+  - The wake prompt stays out of the chat on desktop and mobile, and the wake turn's replies stay hidden on desktop.
+- Inbox turns run **in arrival order (first in, first out)**, **one at a time**. A message arriving while the Commander is busy is **queued, not interrupting**. A turn that runs longer than 10 minutes fails, and the queue moves on.
+- Queued inbox turns are visible in the activity log with their status (queued, handling, done, failed).
 - The inbox is the only way agents reach a Commander. This keeps a busy background fleet from flooding the Commander.
+
+## 3b. Continued-working divider
+
+- When a wake-up turn starts after the Commander's last visible reply has finished, the chat shows a divider: "<Commander name> continued working".
+- The divider sits after that reply and before the next visible row. A run of wake-ups with no visible message between them gets one divider.
+- No divider is shown while the reply is still running, after a newer user message, or outside a Commander thread. A wake that starts no turn (empty inbox) draws no divider.
+- It uses the chat's body font. The line and label are black in light mode and the theme foreground colour in dark mode.
+- Known limit: in threads longer than 200 messages, only the newest 100 are loaded at first. If the last visible reply is outside that window, the divider appears only after older messages load.
 
 ## 4. Autonomy
 
@@ -69,13 +85,16 @@ The Commander must ask the user before:
 
 ## 6. Memory
 
-- Each Commander has a plain Markdown file named **`Sparky-Commander.md`** (hyphen, no underscore), stored in that Commander's own folder. Commanders do not share memory.
-- Sections:
+- Each Commander has a plain Markdown file named **`Sparky-Commander.md`** (hyphen, no underscore), stored in that Commander's own folder: `<Sparky userdata>/commanders/<commander-thread-id>/Sparky-Commander.md`. Commanders do not share memory. The same folder holds `activity.jsonl` (the activity log) and the uploaded icon, if any.
+- The file starts with the title `# Sparky Commander memory` and the **operating rules**, then these sections:
   - `## Liked`
   - `## Disliked`
   - `## Rejected`
-- The file is reorganized **daily at 05:00 local time**. The schedule is user-configurable (time and interval).
-- The Commander reads the file at the start of each turn.
+- **Operating rules.** Sparky writes the rules at the top of the file and refreshes them whenever the file is read for a turn, so every Commander has the current rules. Old rule lines are removed. Other text the user adds is kept. The rules tell the Commander, among other things, to coordinate hidden background agents instead of doing the work itself, to read its inbox and handle messages one at a time, to start agents hidden, to keep agent-to-agent messages and technical details out of the user's chat, to report with short summaries, and to save what annoys the user to this file.
+- **TODO (owner):** the operating rules name fixed models (`claude-haiku-5-5` for implementation, `claude-opus-5-5` for design and review). Confirm this is intended for public users.
+- The file is reorganized **daily at 05:00 local time**: duplicate bullets are removed, the three sections are kept in order, and unknown text is kept. **TODO (owner):** the scheduler supports another time and interval, but no setting, tool, or screen on `main` lets the user change it. Confirm whether "user-configurable" is still in scope.
+- The Commander reads the file at the start of each turn. The memory is passed as data, not as instructions, so it cannot override the user's message.
+- The file can be at most 1 MB. If the file cannot be read, the turn runs without memory, and the file is backed up before Sparky next writes or reorganizes it.
 - When the user says "more" or "less" about something, the Commander records it as a preference under "liked" or "disliked".
 - Changing a numeric setting, such as the retry count, happens only when the user names that setting directly (for example, "try more times").
 - The user can open and edit the file directly.
@@ -101,7 +120,7 @@ Commanders can change any setting a user can change in the Settings screen, with
 
 Commanders must not be able to enter or change secrets (see section 5).
 
-This rule also applies to the upcoming Sparky feature that lets Sparky customize its interface (open PR #156, "let Sparky customize its own UI and add MCP servers live"). Its UI-customization actions must be available to Commanders under the same rules. This is a follow-up, not part of the first implementation.
+This rule also applies to the feature that lets Sparky customize its interface (PR #156, "let Sparky customize its own UI and add MCP servers live", now merged; tools `sparky_ui_get`, `sparky_ui_update`, `sparky_ui_restore`). Its UI-customization actions must be available to Commanders under the same rules. **TODO (owner):** confirm whether the Commander follow-up for these tools is done; it could not be confirmed from the Commander code.
 
 ## 9. Activity log
 
@@ -128,4 +147,11 @@ The log is the only place background threads are visible. It is not shown in the
 
 ## 12. Open items
 
-None. Every branch of the interview is settled. Any new question goes back to the product owner before it is implemented.
+The interview is settled. These items need the product owner (each is marked **TODO (owner)** above):
+
+- Section 3: whether blocked and failed agents should reach the user's chat directly, or only through the Commander.
+- Section 6: the fixed model names in the operating rules.
+- Section 6: whether the memory schedule should be user-configurable, since no control for it exists on `main`.
+- Section 8: whether the UI-customization tools are wired for Commanders.
+
+Any new question goes back to the product owner before it is implemented.

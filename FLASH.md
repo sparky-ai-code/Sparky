@@ -29,7 +29,8 @@ same codebase built with one flag.
 - Browser extras: recording, automation broker, computer use.
 - Analytics, telemetry, and usage pages (Settings > Usage).
 - Skills menu and plugins (sidebar entry, composer dock, settings page).
-- Schedules, pull-request page, MCP settings, memory, personalize, language.
+- Schedules, pull-request page, MCP settings, memory, personalize, language,
+  customization, and voice (read-aloud settings).
 - Docs links, whiteboards, and spreadsheets.
 
 Dropped routes redirect to `/` in Flash; dropped settings are hidden from the

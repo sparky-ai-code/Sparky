@@ -15,6 +15,28 @@ import {
 type AutomationStreamResult<E> = AsyncResult.AsyncResult<PreviewAutomationStreamEvent, E>;
 
 const MAX_HANDLED_REQUESTS = 1024;
+// The server times a call out at `timeoutMs`. The host answers a little earlier
+// so the agent gets a specific "did not finish" error instead of a bare timeout.
+const HOST_RESPONSE_MARGIN_MS = 2_000;
+const MIN_HOST_DEADLINE_MS = 1_000;
+
+/**
+ * Rejects if a host handler does not settle in time. The handler itself cannot
+ * be cancelled, but the host stops waiting for it and frees the request slot.
+ */
+export function withPreviewHostDeadline<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  operation: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Preview host did not finish ${operation} within ${timeoutMs}ms.`));
+    }, timeoutMs);
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
 
 export function serializePreviewAutomationError(
   error: unknown,
@@ -77,9 +99,15 @@ export function createPreviewAutomationRequestConsumerAtom<E>(options: {
         const oldest = processedRequestIds.values().next().value;
         if (oldest !== undefined) processedRequestIds.delete(oldest);
       }
-      void get
-        .once(options.requestHandlerAtom)
-        .handle(request)
+      const deadlineMs = Math.max(
+        MIN_HOST_DEADLINE_MS,
+        request.timeoutMs - HOST_RESPONSE_MARGIN_MS,
+      );
+      void withPreviewHostDeadline(
+        get.once(options.requestHandlerAtom).handle(request),
+        deadlineMs,
+        request.operation,
+      )
         .then(
           (value) =>
             options.respond({
@@ -103,7 +131,12 @@ export function createPreviewAutomationRequestConsumerAtom<E>(options: {
                 tabId: request.tabId ?? null,
               }),
             }),
-        );
+        )
+        .catch((error: unknown) => {
+          // A failed response RPC must not surface as an unhandled rejection.
+          // The server's own timeout still settles the agent's call.
+          console.warn("Preview automation response could not be delivered.", error);
+        });
     };
 
     get.addFinalizer(() => {

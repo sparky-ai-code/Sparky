@@ -107,7 +107,7 @@ export const PreviewNavigateTool = browserTool(
 export const PreviewResizeTool = browserTool(
   Tool.make("preview_resize", {
     description: describe(
-      "Resize a collaborative browser tab with {mode:'fill'}, {mode:'freeform',width:1024,height:768}, or {mode:'preset',preset:'iphone-12-pro',orientation:'portrait'}. This changes CSS layout breakpoints without changing the desktop browser user agent.",
+      "Resize a collaborative browser tab with {mode:'fill'}, {mode:'freeform',width:1024,height:768}, or {mode:'preset',preset:'iphone-16-pro',orientation:'portrait'}. This changes CSS layout breakpoints without changing the desktop browser user agent.",
     ),
     parameters: PreviewAutomationResizeInput,
     success: PreviewAutomationResizeResult,

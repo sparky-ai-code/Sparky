@@ -116,6 +116,40 @@ describe("previewAutomationRequestConsumer", () => {
     registry.dispose();
   });
 
+  it("answers with an error when a host handler never settles", async () => {
+    const requestsAtom = Atom.make(
+      AsyncResult.success<PreviewAutomationStreamEvent, Error>({
+        type: "connected",
+        connectionId,
+      }),
+    );
+    const handleRequest = vi.fn(() => new Promise<unknown>(() => undefined));
+    const respond = vi.fn(async (_response: PreviewAutomationResponse) => undefined);
+    const state = consumerState(handleRequest);
+    const consumerAtom = createPreviewAutomationRequestConsumerAtom({
+      requestsAtom,
+      clientId,
+      connectionAtom: state.connectionAtom,
+      environmentId,
+      requestHandlerAtom: state.requestHandlerAtom,
+      respond,
+      label: "test:preview-automation-hung-handler",
+    });
+    const registry = AtomRegistry.make();
+
+    registry.mount(consumerAtom);
+    registry.set(
+      requestsAtom,
+      AsyncResult.success(requestEvent("request-hung", { timeoutMs: 1_000 })),
+    );
+
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1), { timeout: 3_000 });
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "request-hung", connectionId, ok: false }),
+    );
+    registry.dispose();
+  });
+
   it("consumes every request emitted before React can render", async () => {
     const requestsAtom = Atom.make<AsyncResult.AsyncResult<PreviewAutomationStreamEvent, Error>>(
       AsyncResult.initial<PreviewAutomationStreamEvent, Error>(false),

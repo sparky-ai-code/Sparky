@@ -52,6 +52,36 @@ export const PreviewRenderedViewportSize = Schema.Struct({
 export type PreviewRenderedViewportSize = typeof PreviewRenderedViewportSize.Type;
 
 export const PREVIEW_VIEWPORT_PRESET_IDS = [
+  "iphone-16",
+  "iphone-16-pro",
+  "iphone-17",
+  "iphone-17-pro-max",
+  "pixel-9",
+  "samsung-galaxy-s25",
+  "samsung-galaxy-z-fold-6",
+  "google-pixel-fold",
+  "ipad-air-m3",
+  "ipad-pro-m5",
+  "surface-pro-11",
+  "asus-zenbook-fold",
+] as const;
+
+export const PreviewViewportPresetId = Schema.Literals(PREVIEW_VIEWPORT_PRESET_IDS);
+export type PreviewViewportPresetId = typeof PreviewViewportPresetId.Type;
+
+/**
+ * Preset IDs no longer offered for new resize requests. Stored sessions that
+ * still reference them must keep decoding, so they stay accepted on read.
+ */
+const LEGACY_PREVIEW_VIEWPORT_PRESET_IDS = [
+  "desktop-1920x1080",
+  "desktop-1440x900",
+  "laptop-1366x768",
+  "laptop-1280x800",
+  "ipad-pro-11",
+  "iphone-15-pro",
+  "pixel-8",
+  "galaxy-s24",
   "iphone-se",
   "iphone-xr",
   "iphone-12-pro",
@@ -65,29 +95,9 @@ export const PREVIEW_VIEWPORT_PRESET_IDS = [
   "surface-pro-7",
   "surface-duo",
   "galaxy-z-fold-5",
-  "asus-zenbook-fold",
   "samsung-galaxy-a51-71",
   "nest-hub",
   "nest-hub-max",
-] as const;
-
-export const PreviewViewportPresetId = Schema.Literals(PREVIEW_VIEWPORT_PRESET_IDS);
-export type PreviewViewportPresetId = typeof PreviewViewportPresetId.Type;
-
-/**
- * Preset IDs shipped before the Chrome-compatible catalog. Existing sessions
- * can still reconnect with these values, but new resize requests only expose
- * PREVIEW_VIEWPORT_PRESET_IDS.
- */
-const LEGACY_PREVIEW_VIEWPORT_PRESET_IDS = [
-  "desktop-1920x1080",
-  "desktop-1440x900",
-  "laptop-1366x768",
-  "laptop-1280x800",
-  "ipad-pro-11",
-  "iphone-15-pro",
-  "pixel-8",
-  "galaxy-s24",
 ] as const;
 
 const StoredPreviewViewportPresetId = Schema.Literals([

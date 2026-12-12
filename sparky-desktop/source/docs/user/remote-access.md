@@ -20,6 +20,8 @@ There are two ways to expose your server for remote connections: from the deskto
 
 If you are already running the desktop app and want to make it reachable from other devices:
 
+> TODO(owner): The labels in these steps (**Connections**, **Manage Local Backend**, **Network access**, **Create Link**) were not found in the source tree (`apps/` and `packages/`) on main. The Settings sidebar on main has no Connections entry. Confirm the current Settings path and labels before V2 ships.
+
 1. Open **Settings** → **Connections**.
 2. Under **Manage Local Backend**, toggle **Network access** on. This will restart the app and run the backend on all network interfaces.
 3. The settings panel will show the default reachable endpoint, with a `+N` control when more endpoints are available. Expand it to inspect alternatives such as loopback, LAN, private-network, or HTTPS endpoints.

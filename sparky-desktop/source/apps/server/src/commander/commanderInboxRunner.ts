@@ -33,9 +33,11 @@ export interface CommanderInboxMessage {
   /** Full text sent to the Commander as the turn prompt. */
   readonly text: string;
   /**
-   * Set for a wake-up. The wake waits for a turn it started itself: an end that belongs to an
-   * earlier turn does not finish it. Just before its turn starts, `stillNeeded` is checked, and
-   * the wake is skipped when it returns false (its messages were already read).
+   * Set for a wake-up. A wake never starts while another turn runs, because that turn may read
+   * the messages first. Once the Commander is idle, `stillNeeded` is checked right before the
+   * wake's own turn starts, and the wake is skipped when it returns false (its messages were
+   * already read, so no turn and no divider). The wake waits for its own turn: an end that
+   * belongs to an earlier turn does not finish it.
    */
   readonly wake?: { readonly stillNeeded: () => Promise<boolean> };
 }
@@ -78,8 +80,29 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
   // Commanders whose session is running now. A message can join a turn that is already running,
   // and that turn then never reports running again, so the wait must start out knowing it.
   const runningNow = new Set<string>();
+  // Wakes waiting for a Commander to go idle. Each one is called with true when the Commander goes idle,
+  // or with false when the wait times out.
+  const idleWaiters = new Map<string, Set<(idle: boolean) => void>>();
   const setTimer = ports.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = ports.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+
+  // Resolves true once the Commander is not running, or false when it stays busy past the turn timeout.
+  const waitUntilIdle = (commanderId: string): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      const waiters = idleWaiters.get(commanderId) ?? new Set<(idle: boolean) => void>();
+      idleWaiters.set(commanderId, waiters);
+      let timer: unknown;
+      let settled = false;
+      const finish = (idle: boolean) => {
+        if (settled) return;
+        settled = true;
+        waiters.delete(finish);
+        clearTimer(timer);
+        resolve(idle);
+      };
+      waiters.add(finish);
+      timer = setTimer(() => finish(false), INBOX_TURN_TIMEOUT_MS);
+    });
 
   // An own-turn wait starts with no running state, so an end that belongs to an earlier turn cannot finish it.
   const waitForTurnEnd = (commanderId: string, ownTurn: boolean): Promise<void> =>
@@ -115,9 +138,22 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
     if (existing) return existing;
     const inbox = createCommanderInbox<CommanderInboxMessage, void>({
       handle: async (message) => {
-        // Checked when the message reaches the front of the queue, not when it was queued. Its messages
-        // may have been read by a turn that ran in the meantime.
-        if (message.wake && !(await message.wake.stillNeeded())) return;
+        if (message.wake) {
+          const { stillNeeded } = message.wake;
+          // A wake never starts while another turn runs: that turn can read the messages first, and the
+          // wake would then start with nothing to read. Wait for idle, then check unread messages again.
+          for (;;) {
+            if (runningNow.has(commanderId)) {
+              if (!(await waitUntilIdle(commanderId))) {
+                throw new Error("The Commander stayed busy, so the wake-up was not sent.");
+              }
+              continue;
+            }
+            if (!(await stillNeeded())) return;
+            // The check is async, so a turn may have started while it ran. Dispatch only when still idle.
+            if (!runningNow.has(commanderId)) break;
+          }
+        }
         const turnEnded = waitForTurnEnd(commanderId, message.wake !== undefined);
         try {
           await ports.startCommanderTurn({ commanderId, messageId: message.messageId, text: message.text });
@@ -146,8 +182,16 @@ export function makeCommanderInboxRunner(ports: CommanderInboxRunnerPorts): Comm
       const matched = turnSignalFromOrchestration(event);
       if (!matched) return;
       const { signal } = matched;
-      if (signal.kind === "running") runningNow.add(matched.threadId);
-      else runningNow.delete(matched.threadId);
+      if (signal.kind === "running") {
+        runningNow.add(matched.threadId);
+      } else {
+        runningNow.delete(matched.threadId);
+        const waiters = idleWaiters.get(matched.threadId);
+        if (waiters) {
+          idleWaiters.delete(matched.threadId);
+          for (const finish of [...waiters]) finish(true);
+        }
+      }
       const pending = waiting.get(matched.threadId);
       if (!pending) return;
       if (signal.kind === "running") {

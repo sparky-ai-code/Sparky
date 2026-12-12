@@ -239,6 +239,22 @@ describe("Commander wake-up needs an unread message", () => {
     expect(turn?.type === "thread.turn.start" && turn.message.text).toBe(INBOX_WAKE_TEXT);
   });
 
+  it("does not send a second wake-up for a message its own turn already read", async () => {
+    const { automation, agentInbox, readInbox, starts } = setup();
+    await agentInbox.enqueue({ commanderId: "cmd", threadId: "bg-1", text: "Thread bg-1 finished:\ndone" });
+    await flush();
+    expect(starts()).toHaveLength(1);
+
+    // The wake's turn starts, its sparky_inbox_check reads the message, and a second request for
+    // that same message arrives during the turn. When the turn ends, nothing is unread, so no turn starts.
+    await automation.handleOrchestrationEvent(session("cmd", "running"));
+    readInbox("cmd");
+    automation.wakeCommander("cmd");
+    await automation.handleOrchestrationEvent(session("cmd", "ready"));
+    await flush();
+    expect(starts()).toHaveLength(1);
+  });
+
   it("sends no wake-up for a queued wake whose message the running turn already read", async () => {
     const { automation, readInbox, starts } = setup();
     await automation.handleOrchestrationEvent(session("cmd", "running"));

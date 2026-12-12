@@ -14,6 +14,7 @@ import type {
 } from "@sparky/contracts";
 
 import { previewAnnotationStyles } from "./AnnotationStyles.generated.ts";
+import { selectMarqueeTargets } from "./PickMarquee.ts";
 import {
   ANNOTATION_CAPTURED_CHANNEL,
   ANNOTATION_THEME_CHANNEL,
@@ -38,6 +39,8 @@ interface SelectedElement {
   outline: HTMLDivElement;
   label: HTMLDivElement;
   baselineStyles: Map<string, string>;
+  // Re-measures the box when the element's size changes after it was selected.
+  resizeObserver: ResizeObserver | null;
 }
 
 interface AnnotationSession {
@@ -495,6 +498,7 @@ function startAnnotation(): void {
         else target.element.style.removeProperty(property);
       }
     }
+    target.resizeObserver?.disconnect();
     selected.delete(target.element);
     target.outline.remove();
     target.label.remove();
@@ -512,7 +516,12 @@ function startAnnotation(): void {
       outline: createBox(PRIMARY, PRIMARY_FILL),
       label: createLabel(),
       baselineStyles: new Map(),
+      resizeObserver: null,
     };
+    // The box was measured once before, so a layout change would leave it behind. Watch the
+    // element and re-measure whenever its size changes.
+    target.resizeObserver = new ResizeObserver(() => updateSelectedVisual(target));
+    target.resizeObserver.observe(element);
     selected.set(element, target);
     root.append(target.outline, target.label);
     updateSelectedVisual(target);
@@ -977,38 +986,17 @@ function startAnnotation(): void {
   };
 
   const selectElementsInRect = (rect: PreviewAnnotationRect): number => {
-    const candidates = Array.from(document.querySelectorAll("body *"))
-      .filter((element) => !isAnnotationNode(element))
-      .map((element) => ({ element, rect: element.getBoundingClientRect() }))
-      .filter(({ rect: candidate }) => {
-        if (candidate.width < 2 || candidate.height < 2) return false;
-        return !(
-          candidate.right < rect.x ||
-          candidate.left > rect.x + rect.width ||
-          candidate.bottom < rect.y ||
-          candidate.top > rect.y + rect.height
-        );
-      })
-      .filter(({ element, rect: candidate }) => {
-        const centerX = candidate.left + candidate.width / 2;
-        const centerY = candidate.top + candidate.height / 2;
-        return (
-          centerX >= rect.x &&
-          centerX <= rect.x + rect.width &&
-          centerY >= rect.y &&
-          centerY <= rect.y + rect.height &&
-          (element.children.length === 0 ||
-            element instanceof HTMLButtonElement ||
-            element instanceof HTMLAnchorElement ||
-            element.getAttribute("role") === "button")
-        );
-      })
-      .sort(
-        (left, right) => left.rect.width * left.rect.height - right.rect.width * right.rect.height,
-      )
-      .slice(0, MAX_MARQUEE_ELEMENTS);
-    for (const candidate of candidates) addSelected(candidate.element);
-    return candidates.length;
+    // Any element that overlaps the marquee counts, containers included. See PickMarquee.ts.
+    const elements = selectMarqueeTargets(
+      Array.from(document.querySelectorAll("body *"))
+        .filter((element) => !isAnnotationNode(element))
+        .map((element) => ({ item: element, box: element.getBoundingClientRect() })),
+      rect,
+      MAX_MARQUEE_ELEMENTS,
+      (element) => element.parentElement,
+    );
+    for (const element of elements) addSelected(element);
+    return elements.length;
   };
 
   const clearHoverOutline = (): void => {
@@ -1141,6 +1129,8 @@ function startAnnotation(): void {
     if (finished) return;
     finished = true;
     restoreStyles();
+    for (const target of selected.values()) target.resizeObserver?.disconnect();
+    window.removeEventListener("load", repaint);
     window.removeEventListener("pointermove", onPointerMove, true);
     window.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("pointerup", onPointerUp, true);
@@ -1241,6 +1231,8 @@ function startAnnotation(): void {
   window.addEventListener("keydown", onKeyDown, { capture: true });
   window.addEventListener("scroll", repaint, { capture: true, passive: true });
   window.addEventListener("resize", repaint, { passive: true });
+  // Layout can settle after the pick starts, so re-measure selected boxes once the page loads.
+  window.addEventListener("load", repaint, { once: true });
   ipcRenderer.on(CANCEL_PICK_CHANNEL, onCancel);
   ipcRenderer.on(ANNOTATION_CAPTURED_CHANNEL, onCaptured);
   document.documentElement.appendChild(host);

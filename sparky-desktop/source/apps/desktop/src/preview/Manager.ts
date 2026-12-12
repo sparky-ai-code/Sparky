@@ -61,6 +61,7 @@ import {
   HUMAN_INPUT_CHANNEL,
   START_PICK_CHANNEL,
 } from "./GuestProtocol.ts";
+import { toCapturePageRect } from "./PickCaptureRect.ts";
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { playwrightInjectedRuntimeInstallExpression } from "./PlaywrightInjectedRuntime.ts";
 import { makePreviewAutomationKeySequence } from "./PreviewKeyboard.ts";
@@ -238,16 +239,9 @@ const captureAnnotationScreenshot = (
 ): Effect.Effect<PreviewAnnotationPayload["screenshot"], PreviewManagerError> =>
   Effect.tryPromise({
     try: () =>
-      wc.capturePage(
-        cropRect
-          ? {
-              x: cropRect.x,
-              y: cropRect.y,
-              width: cropRect.width,
-              height: cropRect.height,
-            }
-          : undefined,
-      ),
+      // The crop rect is in guest CSS pixels, but capturePage takes DIPs. Scale by the
+      // guest zoom factor so the crop matches the selection at any zoom level.
+      wc.capturePage(cropRect ? toCapturePageRect(cropRect, wc.getZoomFactor()) : undefined),
     catch: (cause) =>
       new PreviewOperationError({
         operation: "captureAnnotationScreenshot",
@@ -1575,6 +1569,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             wc.ipc.removeListener(ELEMENT_PICKED_CHANNEL, onMessage);
             wc.off("destroyed", onDestroyed);
             wc.off("did-start-navigation", onNavigated);
+            wc.off("did-finish-load", onLoaded);
           }).pipe(Effect.ignore);
           yield* Ref.update(pickSessionsRef, (sessions) =>
             replaceMap(sessions, (copy) => {
@@ -1646,13 +1641,19 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         ) => {
           if (isMainFrame) settle(null);
         };
+        const onLoaded = () => {
+          if (!wc.isDestroyed()) wc.send(START_PICK_CHANNEL, annotationTheme);
+        };
         const registerPickElement = Effect.fn("PreviewManager.registerPickElement")(function* () {
           yield* attempt({ operation: "pickElement.register", tabId, webContentsId: wc.id }, () => {
             wc.ipc.on(ELEMENT_PICKED_CHANNEL, onMessage);
             wc.once("destroyed", onDestroyed);
             wc.once("did-start-navigation", onNavigated);
             if (!wc.isFocused()) wc.focus();
-            wc.send(START_PICK_CHANNEL, annotationTheme);
+            // The guest preload only listens for START_PICK once it has run. While the page
+            // is still loading, send it on did-finish-load so the message is not dropped.
+            if (wc.isLoading()) wc.once("did-finish-load", onLoaded);
+            else wc.send(START_PICK_CHANNEL, annotationTheme);
           });
           yield* Ref.update(pickSessionsRef, (sessions) =>
             replaceMap(sessions, (copy) => {

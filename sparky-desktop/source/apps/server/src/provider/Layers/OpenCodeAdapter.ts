@@ -161,6 +161,22 @@ export function acpSelectValues(option: AcpConfigOption | undefined): AcpSelectV
   return values;
 }
 
+/**
+ * The model id to send with `session/set_config_option`, or undefined when no switch
+ * is needed. The id is sent exactly as OpenCode advertised it (for example
+ * `opencode/big-pickle`), because that is the form OpenCode accepts. `confirmed` is the
+ * model OpenCode last reported as applied to the session, not the model Sparky asked for.
+ */
+export function acpModelSwitchTarget(input: {
+  readonly requested: string | undefined;
+  readonly confirmed: string | undefined;
+  readonly configId: string | undefined;
+}): string | undefined {
+  const requested = input.requested?.trim();
+  if (!requested || !input.configId) return undefined;
+  return requested === input.confirmed ? undefined : requested;
+}
+
 /** The model config option of an ACP session, with its id and selectable models. */
 export function acpModelOption(
   configOptions: ReadonlyArray<AcpConfigOption> | undefined,
@@ -670,7 +686,8 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
               runtimeMode: input.runtimeMode,
               workspaceContext,
               ...(workspaceContext === "project" ? { cwd } : {}),
-              ...(input.modelSelection?.model ? { model: input.modelSelection.model } : {}),
+              // The model is recorded only once OpenCode reports it (below). The session starts
+              // on OpenCode's own default, so the requested model must still be switched to.
               threadId: input.threadId,
               createdAt: now,
               updatedAt: now,
@@ -713,10 +730,13 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           state.acpSessionId = connected.setup.sessionId;
           state.modes = connected.setup.modes;
           state.currentMode = connected.setup.modes?.currentModeId;
-          state.modelConfigId = acpModelOption(connected.setup.configOptions)?.configId;
+          const modelOption = acpModelOption(connected.setup.configOptions);
+          state.modelConfigId = modelOption?.configId;
           state.configOptions = connected.setup.configOptions;
           state.session = {
             ...state.session,
+            // What OpenCode says is applied now, so the first turn switches when it differs.
+            ...(modelOption?.current ? { model: modelOption.current } : {}),
             resumeCursor: { acpSessionId: connected.setup.sessionId, threadId: input.threadId, cwd },
           };
           return state.session;
@@ -745,8 +765,11 @@ export const makeOpenCodeAdapter = (options: OpenCodeAdapterOptions) =>
           const plan = input.interactionMode === "plan";
           const wantedMode = acpModeId(state.modes, plan);
           // The confirmed model is state.session.model; switch only when the request differs.
-          const switchTarget =
-            model && state.modelConfigId && model !== state.session.model ? model : undefined;
+          const switchTarget = acpModelSwitchTarget({
+            requested: model,
+            confirmed: state.session.model,
+            configId: state.modelConfigId,
+          });
           const active = beginTurn(state, model ?? "");
           const threadId = input.threadId;
           // A stopped turn must not send more session settings. The next turn shares this session.

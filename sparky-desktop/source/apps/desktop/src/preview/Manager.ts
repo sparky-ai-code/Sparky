@@ -100,6 +100,9 @@ const MAX_VISIBLE_TEXT_LENGTH = 20_000;
 const MAX_INTERACTIVE_ELEMENTS = 200;
 const MAX_SCREENSHOT_WIDTH = 1280;
 const DIAGNOSTIC_BUFFER_LIMIT = 200;
+// A DevTools command to a hung or detached page never settles on its own. Bound
+// it so the per-page action lock is released and the agent gets a failure.
+const CDP_COMMAND_TIMEOUT_MS = 15_000;
 const MAX_ARTIFACT_SITE_SLUG_LENGTH = 80;
 const AGENT_CURSOR_MOVE_MS = 160;
 const AGENT_CURSOR_CLICK_LEAD_MS = 40;
@@ -428,6 +431,27 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       try: evaluate,
       catch: (cause) => new PreviewOperationError({ ...errorContext, cause }),
     });
+  const attemptDebuggerCommand = <A>(
+    errorContext: PreviewOperationContext,
+    evaluate: () => PromiseLike<A>,
+  ) =>
+    attemptPromise(errorContext, evaluate).pipe(
+      Effect.timeoutOption(CDP_COMMAND_TIMEOUT_MS),
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
+              new PreviewOperationError({
+                ...errorContext,
+                cause: new Error(
+                  `Debugger command did not respond within ${CDP_COMMAND_TIMEOUT_MS}ms.`,
+                ),
+              }),
+            ),
+          onSome: (value) => Effect.succeed(value),
+        }),
+      ),
+    );
   const currentIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const currentMillis = Clock.currentTimeMillis;
   const encodeJson = (errorContext: PreviewOperationContext, value: unknown) =>
@@ -621,6 +645,14 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
                 url: String(request["url"] ?? ""),
                 method: String(request["method"] ?? "GET"),
               });
+              // Requests that never report completion (aborted, or cut short by a
+              // navigation) would otherwise grow this map for the page's lifetime,
+              // and every network event copies the whole map.
+              while (copy.size > DIAGNOSTIC_BUFFER_LIMIT) {
+                const oldest = copy.keys().next().value;
+                if (oldest === undefined) break;
+                copy.delete(oldest);
+              }
             }),
           };
         }
@@ -771,6 +803,18 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           const onMessage: BrowserControlSession["onMessage"] = (_event, method, params) => {
             runFork(handleDebuggerMessage(method, params));
           };
+          // Chromium detaches the debugger when the target goes away (renderer
+          // crash, DevTools handoff, another client). Drop this cached session
+          // so the next action attaches again instead of failing on a dead channel.
+          const onDetach = (_event: Electron.Event, _reason: string) => {
+            runFork(
+              Effect.gen(function* () {
+                const current = yield* SynchronizedRef.get(controlSessionsRef);
+                if (current.get(wc.id)?.scope !== scope) return;
+                yield* detachControlSession(wc.id);
+              }).pipe(Effect.ignore),
+            );
+          };
           yield* Scope.addFinalizer(
             scope,
             Effect.all(
@@ -782,6 +826,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
                 ),
                 attempt({ operation: "detachControlSession", webContentsId: wc.id }, () => {
                   wc.debugger.off("message", onMessage);
+                  wc.debugger.off("detach", onDetach);
                   if (wc.debugger.isAttached()) wc.debugger.detach();
                 }).pipe(Effect.ignore),
               ],
@@ -806,12 +851,13 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
             );
             yield* attempt({ operation: "attachDebuggerListeners", webContentsId: wc.id }, () => {
               wc.debugger.on("message", onMessage);
+              wc.debugger.on("detach", onDetach);
               wc.debugger.attach("1.3");
             });
             yield* Effect.all(
               ["Runtime.enable", "Accessibility.enable", "Network.enable", "Log.enable"].map(
                 (method) =>
-                  attemptPromise(
+                  attemptDebuggerCommand(
                     { operation: `initializeDebugger.${method}`, webContentsId: wc.id },
                     () => wc.debugger.sendCommand(method),
                   ),
@@ -900,7 +946,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
               webContentsId: wc.id,
             });
           }
-          const result = yield* attemptPromise(
+          const result = yield* attemptDebuggerCommand(
             { operation: `${action}.${method}`, tabId, webContentsId: wc.id },
             () => wc.debugger.sendCommand(method, commandParams),
           );
@@ -920,7 +966,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       // with a held key or focus emulation enabled for subsequent actions.
       const sendCleanup: SendCommand = Effect.fn("PreviewManager.sendCleanupCommand")(
         function* (method, commandParams) {
-          return yield* attemptPromise(
+          return yield* attemptDebuggerCommand(
             {
               operation: `${action}.cleanup.${method}`,
               tabId,
@@ -930,7 +976,15 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           );
         },
       );
-      return yield* use(send, sendCleanup);
+      // A failed DevTools command often means the channel is dead. Drop the cached
+      // session so the next agent action re-attaches rather than failing again.
+      return yield* use(send, sendCleanup).pipe(
+        Effect.tapError((error) =>
+          error._tag === "PreviewOperationError"
+            ? detachControlSession(wc.id).pipe(Effect.ignore)
+            : Effect.void,
+        ),
+      );
     });
     const finalize = Effect.fn("PreviewManager.finalizeControlAction")(function* (
       exit: Exit.Exit<A, PreviewManagerError>,
@@ -1229,11 +1283,31 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     const beforeInput = (event: Electron.Event, input: Electron.Input): void => {
       runFork(forwardShortcut(event, input));
     };
+    // Network requests still in flight belong to the previous document. Clear them
+    // on a main-frame navigation so the agent's diagnostics describe the new page.
+    const onMainFrameNavigation = (
+      _event: Electron.Event,
+      _url: string,
+      _isInPlace: boolean,
+      isMainFrame: boolean,
+    ): void => {
+      if (!isMainFrame) return;
+      runFork(
+        Ref.update(diagnosticsRef, (diagnostics) => {
+          const current = diagnostics.get(wc.id);
+          if (current === undefined) return diagnostics;
+          return replaceMap(diagnostics, (copy) => {
+            copy.set(wc.id, { ...current, requests: new Map() });
+          });
+        }),
+      );
+    };
     yield* Scope.addFinalizer(
       scope,
       attempt({ operation: "detachListeners", tabId, webContentsId: wc.id }, () => {
         wc.off("did-navigate", syncNavigation);
         wc.off("did-navigate-in-page", syncNavigation);
+        wc.off("did-start-navigation", onMainFrameNavigation);
         wc.off("page-title-updated", sync);
         wc.off("did-start-loading", sync);
         wc.off("did-stop-loading", sync);
@@ -1246,6 +1320,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       yield* attempt({ operation: "attachListeners", tabId, webContentsId: wc.id }, () => {
         wc.on("did-navigate", syncNavigation);
         wc.on("did-navigate-in-page", syncNavigation);
+        wc.on("did-start-navigation", onMainFrameNavigation);
         wc.on("page-title-updated", sync);
         wc.on("did-start-loading", sync);
         wc.on("did-stop-loading", sync);

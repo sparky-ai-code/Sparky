@@ -2,6 +2,7 @@ import { WS_METHODS } from "@sparky/contracts";
 import { Atom } from "effect/unstable/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { TransportRetryOptions } from "../rpc/client.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -16,6 +17,16 @@ export const previewAutomationHostFocusConcurrencyKey = (value: {
     readonly connectionId: string;
   };
 }): string => JSON.stringify([value.environmentId, value.input.clientId, value.input.connectionId]);
+
+/**
+ * Bounded in-session reconnect for preview streams. Five attempts one second
+ * apart cover brief transport blips; a longer outage is recovered by the
+ * supervisor's full socket reconnect, which restarts these streams.
+ */
+export const previewSubscriptionTransportRetry = {
+  retryTransportFailureAfter: "1 second",
+  maxTransportRetries: 5,
+} as const satisfies TransportRetryOptions;
 
 export function createPreviewEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
@@ -37,6 +48,7 @@ export function createPreviewEnvironmentAtoms<R, E>(
     events: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:preview:events",
       tag: WS_METHODS.subscribePreviewEvents,
+      transportRetry: previewSubscriptionTransportRetry,
     }),
     discoveredServers: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:preview:discovered-servers",
@@ -49,6 +61,10 @@ export function createPreviewEnvironmentAtoms<R, E>(
       // stream immediately with its owner so stale requests cannot replay when
       // a thread remounts and the server can clear disconnected hosts promptly.
       idleTtlMs: 0,
+      // Without a reconnect, one failed stream leaves the desktop host off the
+      // server's roster until the whole socket reconnects, so agent calls fail
+      // with "no available host".
+      transportRetry: previewSubscriptionTransportRetry,
     }),
     open: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:open",

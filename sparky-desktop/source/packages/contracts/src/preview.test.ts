@@ -107,6 +107,10 @@ describe("PreviewViewportSetting", () => {
         height: 852,
       }),
     ).toMatchObject({ _tag: "preset", presetId: "iphone-15-pro" });
+    // Devices removed from the catalog still decode when a session stored them.
+    expect(
+      decodeViewport({ _tag: "preset", presetId: "pixel-7", width: 412, height: 915 }),
+    ).toMatchObject({ _tag: "preset", presetId: "pixel-7" });
   });
 
   it("rejects unsafe dimensions and oversized render areas", () => {
@@ -119,9 +123,10 @@ describe("PreviewAutomationResizeInput", () => {
   it("requires fields that match the selected mode", () => {
     expect(decodeResizeInput({ mode: "fill" })).toEqual({ mode: "fill" });
     expect(
-      decodeResizeInput({ mode: "preset", preset: "pixel-7", orientation: "landscape" }),
-    ).toMatchObject({ mode: "preset", preset: "pixel-7" });
+      decodeResizeInput({ mode: "preset", preset: "pixel-9", orientation: "landscape" }),
+    ).toMatchObject({ mode: "preset", preset: "pixel-9" });
     expect(() => decodeResizeInput({ mode: "preset", preset: "pixel-8" })).toThrow();
+    expect(() => decodeResizeInput({ mode: "preset", preset: "pixel-7" })).toThrow();
     expect(() => decodeResizeInput({ mode: "freeform", width: 1024 })).toThrow();
     expect(() => decodeResizeInput({ mode: "fill", width: 1024, height: 768 })).toThrow();
   });

@@ -205,6 +205,17 @@ export function runStream<TTag extends EnvironmentStreamCommandRpcTag>(
   );
 }
 
+/**
+ * Bounded in-session reconnect for a subscription whose shared RPC session can
+ * stay up while one stream fails. After `maxTransportRetries` consecutive
+ * attempts that deliver nothing, the subscription stops retrying and waits for
+ * the session itself to change (a full socket reconnect).
+ */
+export interface TransportRetryOptions {
+  readonly retryTransportFailureAfter: Duration.Input;
+  readonly maxTransportRetries: number;
+}
+
 interface SubscriptionOptions<TTag extends EnvironmentSubscriptionRpcTag> {
   readonly onExpectedFailure?: (
     cause: Cause.Cause<EnvironmentRpcStreamFailure<TTag>>,
@@ -212,6 +223,11 @@ interface SubscriptionOptions<TTag extends EnvironmentSubscriptionRpcTag> {
   readonly retryExpectedFailureAfter?: Duration.Input;
   /** A failed subscription need not mean its shared session was closed. */
   readonly retryTransportFailureAfter?: Duration.Input;
+  /**
+   * Caps consecutive transport-failure retries that deliver no value. Requires
+   * `retryTransportFailureAfter`; unset keeps retrying indefinitely.
+   */
+  readonly maxTransportRetries?: number;
   /** A durable subscription that completes normally also needs a new attempt. */
   readonly retryUnexpectedCompletionAfter?: Duration.Input;
   readonly onTransportFailure?: (
@@ -253,15 +269,25 @@ export function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
                   EnvironmentRpcStreamValue<TTag>,
                   EnvironmentRpcStreamFailure<TTag>
                 >;
-                const subscribeToSession = (): Stream.Stream<
+                // `consecutiveFailures` counts attempts that ended without delivering a value.
+                const subscribeToSession = (
+                  consecutiveFailures = 0,
+                ): Stream.Stream<
                   EnvironmentRpcStreamValue<TTag>,
                   EnvironmentRpcStreamFailure<TTag>
-                > =>
-                  Stream.suspend(() =>
+                > => {
+                  // Per attempt: any delivered value proves this stream is healthy.
+                  const progress = { delivered: false };
+                  return Stream.suspend(() =>
                     Stream.unwrap(
                       makeInput(session).pipe(
                         Effect.map((input) =>
                           method(input).pipe(
+                            Stream.tap(() =>
+                              Effect.sync(() => {
+                                progress.delivered = true;
+                              }),
+                            ),
                             // A cleanly completed server stream can leave this
                             // subscription dormant while the shared RPC socket
                             // stays connected. Only enable this for subscriptions
@@ -304,13 +330,35 @@ export function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
                                 if (options?.retryTransportFailureAfter === undefined) {
                                   return handled;
                                 }
+                                const failures = progress.delivered ? 1 : consecutiveFailures + 1;
+                                const budget = options.maxTransportRetries;
+                                if (budget !== undefined && failures > budget) {
+                                  // Stop retrying this session. Staying open (without
+                                  // failing) lets the outer switchMap restart the
+                                  // subscription when the shared session changes.
+                                  return handled.pipe(
+                                    Stream.concat(
+                                      Stream.fromEffect(
+                                        Effect.logWarning(
+                                          "Durable RPC subscription exhausted its transport retries; awaiting a new session.",
+                                          {
+                                            method: tag,
+                                            environmentId: supervisor.target.environmentId,
+                                            maxTransportRetries: budget,
+                                          },
+                                        ),
+                                      ).pipe(Stream.drain),
+                                    ),
+                                    Stream.concat(Stream.never),
+                                  );
+                                }
                                 return handled.pipe(
                                   Stream.concat(
                                     Stream.fromEffect(
                                       Effect.sleep(options.retryTransportFailureAfter),
                                     ).pipe(Stream.drain),
                                   ),
-                                  Stream.concat(subscribeToSession()),
+                                  Stream.concat(subscribeToSession(failures)),
                                 );
                               }
                               if (
@@ -339,6 +387,7 @@ export function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
                       ),
                     ),
                   );
+                };
                 return subscribeToSession();
               },
             }),

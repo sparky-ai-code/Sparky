@@ -18,46 +18,54 @@ describe("previewViewport", () => {
   });
 
   it("resolves device presets in either orientation", () => {
-    expect(resolvePreviewViewport({ mode: "preset", preset: "iphone-12-pro" })).toEqual({
+    expect(resolvePreviewViewport({ mode: "preset", preset: "iphone-16-pro" })).toEqual({
       _tag: "preset",
-      width: 390,
-      height: 844,
-      presetId: "iphone-12-pro",
+      width: 402,
+      height: 874,
+      presetId: "iphone-16-pro",
     });
     expect(
       resolvePreviewViewport({
         mode: "preset",
-        preset: "iphone-12-pro",
+        preset: "iphone-16-pro",
         orientation: "landscape",
       }),
     ).toEqual({
       _tag: "preset",
-      width: 844,
-      height: 390,
-      presetId: "iphone-12-pro",
+      width: 874,
+      height: 402,
+      presetId: "iphone-16-pro",
     });
   });
 
-  it("matches Chrome's standard device catalog ordering", () => {
+  it("offers current devices in form-factor order", () => {
     expect(PREVIEW_VIEWPORT_PRESETS.map((preset) => preset.label)).toEqual([
-      "iPhone SE",
-      "iPhone XR",
-      "iPhone 12 Pro",
-      "iPhone 14 Pro Max",
-      "Pixel 7",
-      "Samsung Galaxy S8+",
-      "Samsung Galaxy S20 Ultra",
-      "iPad Mini",
-      "iPad Air",
-      "iPad Pro",
-      "Surface Pro 7",
-      "Surface Duo",
-      "Galaxy Z Fold 5",
+      "iPhone 16",
+      "iPhone 16 Pro",
+      "iPhone 17",
+      "iPhone 17 Pro Max",
+      "Pixel 9",
+      "Samsung Galaxy S25",
+      "Samsung Galaxy Z Fold 6",
+      "Google Pixel Fold",
+      "iPad Air M3",
+      "iPad Pro M5",
+      "Surface Pro 11",
       "Asus Zenbook Fold",
-      "Samsung Galaxy A51/71",
-      "Nest Hub",
-      "Nest Hub Max",
     ]);
+  });
+
+  it("keeps every preset's detail label in sync with its dimensions", () => {
+    for (const preset of PREVIEW_VIEWPORT_PRESETS) {
+      expect(preset.detail).toBe(`${preset.width} × ${preset.height}`);
+    }
+  });
+
+  it("drops very old devices from the offered catalog", () => {
+    const ids = PREVIEW_VIEWPORT_PRESETS.map((preset) => preset.id);
+    for (const removed of ["iphone-se", "iphone-12-pro", "pixel-7", "nest-hub", "ipad-mini"]) {
+      expect(ids).not.toContain(removed);
+    }
   });
 
   it("formats settings for compact UI", () => {

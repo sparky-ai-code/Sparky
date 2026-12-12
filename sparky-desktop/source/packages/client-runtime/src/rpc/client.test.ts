@@ -385,6 +385,105 @@ describe("environment RPC", () => {
     }),
   );
 
+  it.effect("stops retrying a transport failure after the bounded budget", () =>
+    Effect.gen(function* () {
+      const attempts = yield* Ref.make(0);
+      const client = {
+        [WS_METHODS.subscribeTerminalEvents]: () =>
+          Stream.unwrap(
+            Ref.updateAndGet(attempts, (n) => n + 1).pipe(
+              Effect.map(() =>
+                Stream.fail(
+                  new RpcClientError.RpcClientError({
+                    reason: new RpcClientError.RpcClientDefect({
+                      message: "stream transport failure",
+                      cause: new Error("stream transport failure"),
+                    }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+      } as unknown as WsRpcProtocolClient;
+      const { activeSession, supervisor } = yield* makeHarness();
+      yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
+
+      const fiber = yield* subscribe(WS_METHODS.subscribeTerminalEvents, {}, {
+        retryTransportFailureAfter: "1 second",
+        maxTransportRetries: 2,
+      }).pipe(
+        Stream.runDrain,
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.forkChild,
+      );
+
+      // One initial attempt plus two bounded retries, then the subscription parks.
+      for (let tick = 0; tick < 5; tick += 1) {
+        for (let n = 0; n < 100; n += 1) {
+          yield* Effect.yieldNow;
+        }
+        yield* TestClock.adjust("1 second");
+      }
+      for (let n = 0; n < 100; n += 1) {
+        yield* Effect.yieldNow;
+      }
+
+      expect(yield* Ref.get(attempts)).toBe(3);
+      yield* Fiber.interrupt(fiber);
+    }),
+  );
+
+  it.effect("resets the transport retry budget after a stream delivers a value", () =>
+    Effect.gen(function* () {
+      const attempts = yield* Ref.make(0);
+      const client = {
+        [WS_METHODS.subscribeTerminalEvents]: () =>
+          Stream.unwrap(
+            Ref.updateAndGet(attempts, (n) => n + 1).pipe(
+              Effect.map(() =>
+                Stream.concat(
+                  Stream.succeed(undefined as never),
+                  Stream.fail(
+                    new RpcClientError.RpcClientError({
+                      reason: new RpcClientError.RpcClientDefect({
+                        message: "stream transport failure",
+                        cause: new Error("stream transport failure"),
+                      }),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      } as unknown as WsRpcProtocolClient;
+      const { activeSession, supervisor } = yield* makeHarness();
+      yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
+
+      const fiber = yield* subscribe(WS_METHODS.subscribeTerminalEvents, {}, {
+        retryTransportFailureAfter: "1 second",
+        maxTransportRetries: 1,
+      }).pipe(
+        Stream.runDrain,
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.forkChild,
+      );
+
+      // Every attempt delivers before failing, so a budget of one never parks it.
+      for (let tick = 0; tick < 3; tick += 1) {
+        for (let n = 0; n < 100; n += 1) {
+          yield* Effect.yieldNow;
+        }
+        yield* TestClock.adjust("1 second");
+      }
+      for (let n = 0; n < 100; n += 1) {
+        yield* Effect.yieldNow;
+      }
+
+      expect(yield* Ref.get(attempts)).toBe(4);
+      yield* Fiber.interrupt(fiber);
+    }),
+  );
+
   it.effect("resubscribes a silently completed durable stream on the same session", () =>
     Effect.gen(function* () {
       const attempts = yield* Ref.make(0);

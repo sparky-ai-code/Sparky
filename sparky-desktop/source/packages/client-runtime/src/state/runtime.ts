@@ -19,6 +19,7 @@ import {
   request,
   runStream,
   subscribe,
+  type TransportRetryOptions,
 } from "../rpc/client.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 
@@ -585,6 +586,8 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     readonly label: string;
     readonly tag: TTag;
     readonly idleTtlMs?: number;
+    /** Bounded reconnect for a stream that can fail while its shared session stays up. */
+    readonly transportRetry?: TransportRetryOptions;
     readonly transform?: (
       stream: Stream.Stream<
         EnvironmentRpcStreamValue<TTag>,
@@ -598,7 +601,7 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
     label: options.label,
     ...(options.idleTtlMs === undefined ? {} : { idleTtlMs: options.idleTtlMs }),
     subscribe: (input: EnvironmentRpcInput<TTag>) => {
-      const stream = subscribe(options.tag, input);
+      const stream = subscribe(options.tag, input, options.transportRetry);
       return options.transform === undefined
         ? (stream as Stream.Stream<B, EnvironmentRpcStreamFailure<TTag>, EnvironmentSupervisor | R>)
         : options.transform(stream);

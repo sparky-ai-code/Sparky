@@ -16,99 +16,87 @@ export interface PreviewViewportPreset {
 
 type PreviewViewportPresetDefinition = Omit<PreviewViewportPreset, "id">;
 
-// Keep this in Chrome DevTools' default-device order. Dimensions are CSS
-// viewport sizes from Chromium's EmulatedDevices.ts standard catalog.
+// Ordered by form factor. Dimensions are CSS viewport sizes (device pixels
+// divided by the device pixel ratio). Add or remove an entry together with its
+// ID in PREVIEW_VIEWPORT_PRESET_IDS (packages/contracts); removed IDs move to
+// the legacy list there so stored sessions keep decoding.
 const PREVIEW_VIEWPORT_PRESET_DEFINITIONS = {
-  "iphone-se": {
-    label: "iPhone SE",
+  "iphone-16": {
+    label: "iPhone 16",
     category: "Phone",
-    detail: "375 × 667",
-    width: 375,
-    height: 667,
+    detail: "393 × 852",
+    width: 393,
+    height: 852,
   },
-  "iphone-xr": {
-    label: "iPhone XR",
+  "iphone-16-pro": {
+    label: "iPhone 16 Pro",
     category: "Phone",
-    detail: "414 × 896",
-    width: 414,
-    height: 896,
+    detail: "402 × 874",
+    width: 402,
+    height: 874,
   },
-  "iphone-12-pro": {
-    label: "iPhone 12 Pro",
+  "iphone-17": {
+    label: "iPhone 17",
     category: "Phone",
-    detail: "390 × 844",
-    width: 390,
-    height: 844,
+    detail: "402 × 874",
+    width: 402,
+    height: 874,
   },
-  "iphone-14-pro-max": {
-    label: "iPhone 14 Pro Max",
+  "iphone-17-pro-max": {
+    label: "iPhone 17 Pro Max",
     category: "Phone",
-    detail: "430 × 932",
-    width: 430,
-    height: 932,
+    detail: "440 × 956",
+    width: 440,
+    height: 956,
   },
-  "pixel-7": {
-    label: "Pixel 7",
+  "pixel-9": {
+    label: "Pixel 9",
     category: "Phone",
-    detail: "412 × 915",
+    detail: "412 × 923",
     width: 412,
-    height: 915,
+    height: 923,
   },
-  "samsung-galaxy-s8-plus": {
-    label: "Samsung Galaxy S8+",
+  "samsung-galaxy-s25": {
+    label: "Samsung Galaxy S25",
     category: "Phone",
-    detail: "360 × 740",
+    detail: "360 × 780",
     width: 360,
-    height: 740,
+    height: 780,
   },
-  "samsung-galaxy-s20-ultra": {
-    label: "Samsung Galaxy S20 Ultra",
+  "samsung-galaxy-z-fold-6": {
+    label: "Samsung Galaxy Z Fold 6",
     category: "Phone",
-    detail: "412 × 915",
-    width: 412,
-    height: 915,
+    detail: "369 × 905",
+    width: 369,
+    height: 905,
   },
-  "ipad-mini": {
-    label: "iPad Mini",
-    category: "Tablet",
-    detail: "768 × 1024",
-    width: 768,
-    height: 1024,
+  "google-pixel-fold": {
+    label: "Google Pixel Fold",
+    category: "Phone",
+    detail: "411 × 797",
+    width: 411,
+    height: 797,
   },
-  "ipad-air": {
-    label: "iPad Air",
-    category: "Tablet",
-    detail: "820 × 1180",
-    width: 820,
-    height: 1180,
-  },
-  "ipad-pro": {
-    label: "iPad Pro",
+  "ipad-air-m3": {
+    label: "iPad Air M3",
     category: "Tablet",
     detail: "1024 × 1366",
     width: 1024,
     height: 1366,
   },
-  "surface-pro-7": {
-    label: "Surface Pro 7",
+  "ipad-pro-m5": {
+    label: "iPad Pro M5",
     category: "Tablet",
-    detail: "912 × 1368",
-    width: 912,
-    height: 1368,
+    detail: "1032 × 1376",
+    width: 1032,
+    height: 1376,
   },
-  "surface-duo": {
-    label: "Surface Duo",
-    category: "Phone",
-    detail: "540 × 720",
-    width: 540,
-    height: 720,
-  },
-  "galaxy-z-fold-5": {
-    label: "Galaxy Z Fold 5",
-    category: "Phone",
-    detail: "344 × 882",
-    width: 344,
-    height: 882,
+  "surface-pro-11": {
+    label: "Surface Pro 11",
+    category: "Tablet",
+    detail: "960 × 1440",
+    width: 960,
+    height: 1440,
   },
   "asus-zenbook-fold": {
     label: "Asus Zenbook Fold",
@@ -116,27 +104,6 @@ const PREVIEW_VIEWPORT_PRESET_DEFINITIONS = {
     detail: "853 × 1280",
     width: 853,
     height: 1280,
-  },
-  "samsung-galaxy-a51-71": {
-    label: "Samsung Galaxy A51/71",
-    category: "Phone",
-    detail: "412 × 914",
-    width: 412,
-    height: 914,
-  },
-  "nest-hub": {
-    label: "Nest Hub",
-    category: "Tablet",
-    detail: "1024 × 600",
-    width: 1024,
-    height: 600,
-  },
-  "nest-hub-max": {
-    label: "Nest Hub Max",
-    category: "Tablet",
-    detail: "1280 × 800",
-    width: 1280,
-    height: 800,
   },
 } as const satisfies Record<PreviewViewportPresetId, PreviewViewportPresetDefinition>;
 

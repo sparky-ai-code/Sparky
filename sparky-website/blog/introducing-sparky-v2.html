@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#0b0b0b" />
+  <meta name="theme-color" content="#191b17" />
   <meta name="description" content="Sparky V2 brings Commanders that run your background agents, and a simpler, calmer workspace." />
   <title>Introducing Sparky V2 — Sparky</title>
   <link rel="icon" href="../assets/sparky-favicon.png?v=5" type="image/png" sizes="256x256" />
@@ -12,69 +12,92 @@
   <link rel="stylesheet" href="../blog.css" />
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header wrap">
-    <a class="brand" href="../index.html" aria-label="Sparky home"><img src="../assets/sparky-symbol.png" alt="" width="36" height="36" /><span>Sparky</span></a>
-    <nav aria-label="Main navigation"><a href="../index.html#product">Product</a><a href="../docs/overview.html">Docs</a><a href="../changelog.html">Changelog</a><a href="index.html" aria-current="page">Blog</a></nav>
-    <a class="button button-small" href="../index.html#download">Get Sparky <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v12m-5-5 5 5 5-5M4 17h12" /></svg></a>
-  </header>
-  <main id="main" class="wrap blog">
-    <article class="post">
-      <a class="post-back" href="index.html"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 10H3m5-5-5 5 5 5" /></svg> All posts</a>
-      <header class="post-head">
-        <h1>Introducing Sparky V2</h1>
-        <p class="post-byline">By the Sparky team · <span class="todo">TODO (owner): publish date</span></p>
-        <p class="post-lead">Sparky V2 is about less switching. You talk to your agents in one place. They do the work in the background. They tell you when they need you.</p>
-      </header>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header wrap">
+<a class="brand" href="../index.html" aria-label="Sparky home"><img src="../assets/sparky-symbol.png" alt="" width="36" height="36" /><span>Sparky</span></a>
+<nav aria-label="Main navigation"><a href="../index.html#product">Product</a><a href="../docs/overview.html">Docs</a><a href="../changelog.html">Changelog</a><a href="index.html" aria-current="page">Blog</a></nav>
+<a class="button button-small" href="../index.html#download">Get Sparky <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v12m-5-5 5 5 5-5M4 17h12" /></svg></a>
+</header>
+<main id="main">
+<section class="post-hero wrap" aria-labelledby="post-title">
+<a class="post-back" href="index.html"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 10H3m5-5-5 5 5 5" /></svg>All posts</a>
+<div class="hero-copy">
+<div>
+<h1 id="post-title">Introducing<br />Sparky V2</h1>
+<p class="post-byline">By the Sparky team · <span class="todo">TODO (owner): publish date</span></p>
+</div>
+<div class="hero-intro"><p class="post-lead">Sparky V2 is about less switching. You talk to your agents in one place. They do the work in the background. They tell you when they need you.</p></div>
+</div>
+<figure class="hero-scene">
+<img class="landscape" src="../assets/alpine-lake.webp" alt="" width="1536" height="1024" fetchpriority="high" />
+<div class="hero-app"><div class="window-title"><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Sparky · Your workspace</span><span></span></div><img src="../assets/sparky-desktop-ui.png" alt="Sparky running release health tests, with results alongside the project sidebar and prompt composer." width="882" height="697" /></div>
+</figure>
+</section>
 
-      <h2>Commanders: one place for all your work</h2>
-      <p>A Commander is a thread you promote to be your control point. Give it work. Ask it what is happening. It knows which agents it started, and what they are doing.</p>
-      <p>Use one Commander across your projects. <span class="todo">TODO (owner): confirm a Commander can reach every connected project. PR #198 limits hidden-thread search to the calling thread's project.</span></p>
-      <p>A Commander does these things for you:</p>
-      <ul>
-        <li>It starts background agents for you.</li>
-        <li>It watches each agent. When an agent finishes, is blocked, or fails, the Commander tells you. You do not have to ask.</li>
-        <li>Agents send their messages to the Commander's inbox, not to your chat. Your chat stays clean.</li>
-        <li>It remembers your preferences. A memory file keeps them, so you do not repeat yourself. <span class="todo">TODO (owner): confirm what the memory file keeps and when it updates (PRs #179 and #185).</span></li>
-        <li>Threads it starts stay out of your sidebar. They stay hidden unless you ask for a visible one.</li>
-      </ul>
+<section class="post-section wrap" aria-labelledby="commanders-title">
+<div class="ownership-heading">
+<h2 id="commanders-title">Commanders: one place for all your work</h2>
+<p>A Commander is a thread you promote to be your control point. Give it work. Ask it what is happening. It knows which agents it started, and what they are doing.</p>
+</div>
+<div class="post-body">
+<p>Use one Commander across your projects. <span class="todo">TODO (owner): confirm a Commander can reach every connected project. PR #198 limits hidden-thread search to the calling thread's project.</span></p>
+<p>A Commander does these things for you:</p>
+<ul class="post-list">
+<li>It starts background agents for you.</li>
+<li>It watches each agent. When an agent finishes, is blocked, or fails, the Commander tells you. You do not have to ask.</li>
+<li>Agents send their messages to the Commander's inbox, not to your chat. Your chat stays clean.</li>
+<li>It remembers your preferences. A memory file keeps them, so you do not repeat yourself. <span class="todo">TODO (owner): confirm what the memory file keeps and when it updates (PRs #179 and #185).</span></li>
+<li>Threads it starts stay out of your sidebar. They stay hidden unless you ask for a visible one.</li>
+</ul>
+</div>
+</section>
 
-      <h2>A simpler, calmer workspace</h2>
-      <p>We removed the clutter from the screen. Here is what you will notice first.</p>
-      <ul>
-        <li>Settings opens as a centered popup over your work. Close it, and you are back where you were.</li>
-        <li>The top bar has one three-dot menu. Scripts, editors, and git actions all live there.</li>
-        <li>Agent work shows as one status line with a soft shimmer. Click it to see each tool call.</li>
-        <li>Tool icons use one thin style, in one color.</li>
-        <li>Focus Mode is gone, and buttons no longer use hover effects.</li>
-        <li>Artifact buttons appear only when you use an artifact.</li>
-        <li>Thread tools are easier to reach. Use Ctrl+F to find text in a thread. Edit and resend a message. Queue a message for after the current turn. Hand a thread off to a new one.</li>
-      </ul>
+<section class="post-section wrap" aria-labelledby="workspace-title">
+<div class="ownership-heading">
+<h2 id="workspace-title">A simpler, calmer workspace</h2>
+<p>We removed the clutter from the screen. Here is what you will notice first.</p>
+</div>
+<div class="post-body">
+<ul class="post-list">
+<li>Settings opens as a centered popup over your work. Close it, and you are back where you were.</li>
+<li>The top bar has one three-dot menu. Scripts, editors, and git actions all live there.</li>
+<li>Agent work shows as one status line with a soft shimmer. Click it to see each tool call.</li>
+<li>Tool icons use one thin style, in one color.</li>
+<li>Focus Mode is gone, and buttons no longer use hover effects.</li>
+<li>Artifact buttons appear only when you use an artifact.</li>
+<li>Thread tools are easier to reach. Use Ctrl+F to find text in a thread. Edit and resend a message. Queue a message for after the current turn. Hand a thread off to a new one.</li>
+</ul>
+</div>
+</section>
 
-      <h2>What changed since 1.5.0</h2>
-      <p>We merged more than 100 pull requests after the 1.5.0 release. These are some of the biggest changes. The changelog lists the main ones, and links each one to its pull request.</p>
-      <ul>
-        <li>Claude Code is now a provider.</li>
-        <li>Sparky can customize its own interface, and add MCP servers while it runs.</li>
-        <li>Local Docs, Whiteboard, and Spreadsheet artifacts, stored on your computer.</li>
-        <li>Read responses aloud with a built-in speech model.</li>
-        <li>Language settings for English, Arabic, and Spanish.</li>
-        <li>Claude usage limits and a weekly summary in Settings.</li>
-        <li>OpenCode has context window and thinking level selectors.</li>
-        <li>Sparky Flash, a lighter build with fewer features. <span class="todo">TODO (owner): confirm Flash ships in V2 (it was reverted and then restored).</span></li>
-        <li>Desktop notifications for every thread, and for approvals that wait on you.</li>
-        <li>Faster startup, and lighter long threads.</li>
-      </ul>
+<section class="post-section wrap" aria-labelledby="changes-title">
+<div class="ownership-heading">
+<h2 id="changes-title">What changed since 1.5.0</h2>
+<p>We merged more than 100 pull requests after the 1.5.0 release. These are some of the biggest changes. The changelog lists the main ones, and links each one to its pull request.</p>
+</div>
+<div class="post-body">
+<ul class="post-list">
+<li>Claude Code is now a provider.</li>
+<li>Sparky can customize its own interface, and add MCP servers while it runs.</li>
+<li>Local Docs, Whiteboard, and Spreadsheet artifacts, stored on your computer.</li>
+<li>Read responses aloud with a built-in speech model.</li>
+<li>Language settings for English, Arabic, and Spanish.</li>
+<li>Claude usage limits and a weekly summary in Settings.</li>
+<li>OpenCode has context window and thinking level selectors.</li>
+<li>Sparky Flash, a lighter build with fewer features. <span class="todo">TODO (owner): confirm Flash ships in V2 (it was reverted and then restored).</span></li>
+<li>Desktop notifications for every thread, and for approvals that wait on you.</li>
+<li>Faster startup, and lighter long threads.</li>
+</ul>
+</div>
+</section>
 
-      <h2>Try it</h2>
-      <p>Download Sparky for Windows, macOS, or Linux. Open a project, then start a Commander.</p>
-      <div class="actions"><a class="text-link" href="../download.html">Download Sparky <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-5-5 5 5-5 5" /></svg></a><a class="text-link" href="../docs/overview.html">Read the docs <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-5-5 5 5-5 5" /></svg></a><a class="text-link" href="../changelog.html#release-v2">See every change <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-5-5 5 5-5 5" /></svg></a></div>
-    </article>
-  </main>
-  <footer class="site-footer wrap">
-    <div><a class="brand" href="../index.html" aria-label="Sparky home"><img src="../assets/sparky-symbol.png" alt="" width="30" height="30" /><span>Sparky</span></a><p>More room to build.</p></div>
-    <nav aria-label="Resources"><a href="../docs/overview.html">Documentation</a><a href="../changelog.html">Changelog</a><a href="index.html" aria-current="page">Blog</a><a href="../licenses.html">Legal &amp; licenses</a></nav>
-    <span class="copyright">© 2026 Sparky</span>
-  </footer>
+<section class="closing wrap post-try" aria-labelledby="try-title">
+<div class="closing-landscape"><img src="../assets/alpine-lake.webp" alt="A quiet alpine lake beneath limestone mountains and pine forests." width="1536" height="1024" loading="lazy" /></div>
+<div class="closing-copy"><img class="closing-mark" src="../assets/sparky-symbol.png" alt="" width="50" height="50" loading="lazy" /><h2 id="try-title">Try it</h2><p>Download Sparky for Windows, macOS, or Linux. Open a project, then start a Commander.</p>
+<div class="actions"><a class="button" href="../download.html">Download Sparky <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v12m-5-5 5 5 5-5M4 17h12" /></svg></a><a class="text-link" href="../docs/overview.html">Read the docs <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-5-5 5 5-5 5" /></svg></a><a class="text-link" href="../changelog.html#release-v2">See every change <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-5-5 5 5-5 5" /></svg></a></div>
+</div>
+</section>
+</main>
+<footer class="site-footer wrap"><div><a class="brand" href="../index.html" aria-label="Sparky home"><img src="../assets/sparky-symbol.png" alt="" width="30" height="30" /><span>Sparky</span></a><p>More room to build.</p></div><nav aria-label="Resources"><a href="../docs/overview.html">Documentation</a><a href="../changelog.html">Changelog</a><a href="index.html" aria-current="page">Blog</a><a href="../licenses.html">Legal &amp; licenses</a></nav><span class="copyright">© 2026 Sparky</span></footer>
 </body>
 </html>

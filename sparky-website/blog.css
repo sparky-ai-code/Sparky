@@ -1,44 +1,50 @@
+/* Blog pages reuse landing.css for the header, footer, hero, cards, buttons and type scale.
+   This file only adds the blog layout: the post grid, the post page sections and the post list. */
 .site-header [aria-current="page"]{text-decoration:underline;text-underline-offset:8px}
-.blog{max-width:1080px}
-.bl-intro{padding:90px 0 72px;border-bottom:1px solid var(--line)}
-.bl-intro h1{font-size:clamp(44px,5vw,68px)}
-.bl-intro p{margin-top:22px;max-width:52ch;color:var(--muted);font-size:17px;line-height:1.65}
-.bl-entry{display:grid;grid-template-columns:180px minmax(0,1fr);gap:48px;padding:44px 0 52px;border-bottom:1px solid var(--line)}
-.bl-meta{padding-top:9px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
-.bl-entry h2{font-size:clamp(28px,3vw,40px);line-height:1.15;letter-spacing:-.03em}
-.bl-entry h2 a:hover{text-decoration:underline;text-underline-offset:6px}
-.bl-entry p{margin-top:16px;max-width:60ch;color:var(--muted);font-size:16px;line-height:1.7}
-.bl-entry .text-link{margin-top:22px}
-.bl-end{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:38px 0;color:var(--muted);font-size:15px}
-.bl-end .text-link{margin:0}
 
-.post{max-width:760px;padding-top:80px}
-.post-back{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
-.post-back:hover{color:var(--accent);text-decoration:underline}
-.post-head{margin-top:44px;padding-bottom:44px;border-bottom:1px solid var(--line)}
-.post h1{font-size:clamp(42px,5vw,64px);line-height:1.06;letter-spacing:-.04em}
-.post .post-lead{margin-top:34px;color:var(--ink);font-size:21px;line-height:1.55}
-.post h2{margin-top:72px;font-size:clamp(28px,2.6vw,36px);line-height:1.2;letter-spacing:-.03em}
-.post p{margin-top:18px;color:var(--muted);font-size:17px;line-height:1.7}
-.post ul{margin:22px 0 0;padding-left:22px;color:var(--muted);font-size:17px;line-height:1.7}
-.post li{margin:12px 0;padding-left:6px}
-.post li::marker{color:var(--muted)}
-.post a{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
-.post a:hover{color:var(--accent)}
-.post .post-back{color:var(--muted);text-decoration:none}
-.post .text-link{margin-top:0;color:var(--accent);text-decoration:none}
-.post .text-link:hover{text-decoration:underline}
-.post .post-byline{margin-top:26px;color:var(--muted);font-size:14px;line-height:1.6}
+/* Blog index: post cards in the landing feature-card style */
+.post-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:32px;padding-top:102px}
+.post-card{display:flex;flex-direction:column;background:var(--panel);overflow:hidden;border-radius:3px}
+.post-card .feature-media{min-height:320px}
+.post-card .feature-copy{flex:1;display:flex;flex-direction:column;align-items:flex-start}
+.post-card .post-meta{margin:0;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.post-card h2{margin-top:18px;font-size:clamp(26px,2.4vw,34px)}
+.post-card h2 a:hover{text-decoration:underline;text-underline-offset:6px}
+.post-card .text-link{margin-top:auto;padding-top:26px}
+.blog-end{margin-top:102px}
+.blog-end .text-link{margin:0}
+
+/* Post page */
+.post-back{display:inline-flex;align-items:center;gap:8px;padding-top:56px;color:var(--muted);font-size:14px}
+.post-back svg{width:16px;height:16px}
+.post-back:hover{color:var(--accent)}
+.post-hero .hero-copy{padding-top:36px}
+.post-byline{margin-top:20px;color:var(--muted);font-size:14px;line-height:1.6}
+.post-lead{font-size:17px;line-height:1.55;color:var(--muted)}
+.post-section{padding-top:110px}
+.post-body{margin-top:44px;max-width:64ch}
+.post-body p{margin-top:18px;color:var(--muted);font-size:16px;line-height:1.7}
+.post-body p:first-child{margin-top:0}
+.post-body a{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+.post-body a:hover{color:var(--accent)}
+.post-list{list-style:none;margin:28px 0 0;padding:0;border-top:1px solid var(--line)}
+.post-list li{padding:18px 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:16px;line-height:1.6}
+.post-try{margin-top:110px}
+
+/* Shared: owner placeholders */
 .todo{display:inline-block;padding:1px 7px;background:#c6ef89;color:#0b0b0b;font-size:.82em;font-weight:550;line-height:1.6;border-radius:3px;white-space:nowrap}
+
+@media(max-width:1050px){
+  .post-grid{gap:24px}
+}
 @media(max-width:760px){
-  .bl-intro{padding:52px 0 36px}
-  .bl-intro p{font-size:16px}
-  .bl-entry{grid-template-columns:1fr;gap:14px;padding:32px 0 38px}
-  .bl-meta{padding-top:0}
-  .bl-end{align-items:flex-start;flex-direction:column;gap:14px;padding-block:30px}
-  .post{padding-top:48px}
-  .post-head{margin-top:30px;padding-bottom:30px}
-  .post-lead{font-size:18px}
-  .post h2{margin-top:52px}
-  .post p,.post ul{font-size:16px}
+  .post-grid{padding-top:54px;gap:20px}
+  .post-card .feature-media{min-height:0;padding:28px}
+  .blog-end{margin-top:54px}
+  .post-back{padding-top:36px}
+  .post-hero .hero-copy{padding-top:24px}
+  .post-section{padding-top:72px}
+  .post-body{margin-top:28px}
+  .post-body p,.post-list li{font-size:15px}
+  .post-try{margin-top:72px}
 }

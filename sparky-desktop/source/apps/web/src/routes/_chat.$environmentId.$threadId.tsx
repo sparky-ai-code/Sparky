@@ -1,52 +1,22 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 
-import { SplitChatView } from "../SplitChatView";
-import { threadHasStarted } from "../components/ChatView.logic";
+import { useServerThreadRouteState } from "../components/chat/RetainedChatStage";
 import { finalizePromotedDraftThreadByRef, useComposerDraftStore } from "../composerDraftStore";
 import { resolveThreadRouteRef } from "../threadRoutes";
-import { useEnvironmentThreadRefs, useThreadDetail, useThreadShell } from "../state/entities";
-import { useEnvironmentQuery } from "../state/query";
-import { environmentShell } from "../state/shell";
 
+// The chat itself is rendered by RetainedChatStage (see AppSidebarLayout), so it stays mounted
+// while Settings is open. This route only keeps the redirect and draft-promotion effects.
 function ChatThreadRouteView() {
   const navigate = useNavigate();
   const threadRef = Route.useParams({
     select: (params) => resolveThreadRouteRef(params),
   });
-  const targetMessageId = Route.useSearch({ select: (search) => search.messageId });
-  const focusRequestId = Route.useSearch({ select: (search) => search.focusRequestId });
-  const focusRequest = useMemo(
-    () =>
-      targetMessageId === undefined
-        ? undefined
-        : { messageId: targetMessageId, requestId: focusRequestId ?? targetMessageId },
-    [focusRequestId, targetMessageId],
-  );
-  const shell = useEnvironmentQuery(
-    threadRef === null ? null : environmentShell.stateAtom(threadRef.environmentId),
-  );
-  const serverThreadShell = useThreadShell(threadRef);
-  const serverThreadDetail = useThreadDetail(threadRef);
-  const environmentThreadRefs = useEnvironmentThreadRefs(threadRef?.environmentId ?? null);
-  const bootstrapComplete = shell.data?.snapshot._tag === "Some";
-  const threadExists = serverThreadShell !== null || serverThreadDetail !== null;
-  const environmentHasServerThreads = environmentThreadRefs.length > 0;
-  const draftThreadExists = useComposerDraftStore((store) =>
-    threadRef ? store.getDraftThreadByRef(threadRef) !== null : false,
-  );
+  const { bootstrapComplete, routeThreadExists, serverThreadStarted, environmentHasAnyThreads } =
+    useServerThreadRouteState(threadRef);
   const draftThread = useComposerDraftStore((store) =>
     threadRef ? store.getDraftThreadByRef(threadRef) : null,
   );
-  const environmentHasDraftThreads = useComposerDraftStore((store) => {
-    if (!threadRef) {
-      return false;
-    }
-    return store.hasDraftThreadsInEnvironment(threadRef.environmentId);
-  });
-  const routeThreadExists = threadExists || draftThreadExists;
-  const serverThreadStarted = threadHasStarted(serverThreadDetail);
-  const environmentHasAnyThreads = environmentHasServerThreads || environmentHasDraftThreads;
 
   useEffect(() => {
     if (!threadRef || !bootstrapComplete) {
@@ -65,19 +35,7 @@ function ChatThreadRouteView() {
     finalizePromotedDraftThreadByRef(threadRef);
   }, [draftThread, serverThreadStarted, threadRef]);
 
-  if (!threadRef || !bootstrapComplete || !routeThreadExists) {
-    return null;
-  }
-
-  // The timeline owns the list ref and row indices, so it performs the jump.
-  return (
-    <SplitChatView
-      environmentId={threadRef.environmentId}
-      threadId={threadRef.threadId}
-      routeKind="server"
-      focusRequest={focusRequest}
-    />
-  );
+  return null;
 }
 
 export const Route = createFileRoute("/_chat/$environmentId/$threadId")({

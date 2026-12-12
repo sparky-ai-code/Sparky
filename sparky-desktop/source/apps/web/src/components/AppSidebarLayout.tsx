@@ -9,6 +9,7 @@ import { getLocalStorageItem } from "../hooks/useLocalStorage";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { RetainedChatStage } from "./chat/RetainedChatStage";
 import { DesktopUpdateBanner } from "./DesktopUpdateBanner";
 import { QueuedTurnDispatcher } from "./QueuedTurnDispatcher";
 import { ThreadNotificationCenter } from "./ThreadNotificationCenter";
@@ -186,6 +187,7 @@ export function AppSidebarLayout({ children }: { children: ReactNode }) {
         {isFlash ? null : <PluginsSidebarEntry />}
         <SidebarRail />
       </Sidebar>
+      <RetainedChatStage />
       {children}
       <DesktopUpdateBanner />
       <SidebarControl />

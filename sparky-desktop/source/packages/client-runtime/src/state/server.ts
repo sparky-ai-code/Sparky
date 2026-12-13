@@ -503,7 +503,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.subscribeCommanderGroupEvents,
       transform: (stream) =>
         stream.pipe(
-          Stream.mapAccum([] as ReadonlyArray<CommanderGroupEvent>, (recent, event) => {
+          Stream.mapAccum(() => [] as ReadonlyArray<CommanderGroupEvent>, (recent, event) => {
             const next = appendRecentCommanderGroupEvent(recent, event);
             return [next, [next]] as const;
           }),

@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { CommanderGroupEvent, CommanderGroupMessageEvent } from "./commanderGroupEvents.ts";
+
 /** Longest group name, in characters, after trimming. */
 export const COMMANDER_GROUP_NAME_MAX_CHARS = 60;
 /** Most commanders one group can hold. A commander may sit in many groups. */
@@ -45,3 +47,31 @@ export const CommanderGroupDeleteInput = Schema.Struct({
   groupId: Schema.String,
 });
 export type CommanderGroupDeleteInput = typeof CommanderGroupDeleteInput.Type;
+
+/** The user sends a message to every member Commander it relates to. */
+/** Returns the user message as stored. Commander acknowledgments and replies arrive on the event stream. */
+export const CommanderGroupSendMessageResult = CommanderGroupMessageEvent;
+
+export const CommanderGroupSendMessageInput = Schema.Struct({
+  groupId: Schema.String,
+  text: Schema.String,
+});
+export type CommanderGroupSendMessageInput = typeof CommanderGroupSendMessageInput.Type;
+
+/**
+ * Reads the group transcript. `cursor` is the position a previous call returned as
+ * `nextCursor`; omit it to read from the start.
+ */
+export const CommanderGroupListMessagesInput = Schema.Struct({
+  groupId: Schema.String,
+  cursor: Schema.optional(Schema.String),
+});
+export type CommanderGroupListMessagesInput = typeof CommanderGroupListMessagesInput.Type;
+
+export const CommanderGroupListMessagesResult = Schema.Struct({
+  /** Message and reaction events, oldest first, from the cursor on. */
+  events: Schema.Array(CommanderGroupEvent),
+  /** Pass this back as `cursor` to read only events added after this call. */
+  nextCursor: Schema.String,
+});
+export type CommanderGroupListMessagesResult = typeof CommanderGroupListMessagesResult.Type;

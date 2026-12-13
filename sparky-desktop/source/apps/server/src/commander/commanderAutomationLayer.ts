@@ -45,6 +45,9 @@ import { makeCommanderAutomation, startCommanderAutomation } from "./commanderAu
 import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
 import { makeCommanderRecommandHandler, registerCommanderRecommand } from "./commanderRecommand.ts";
+import { createCommanderGroupStore } from "./commanderGroupStore.ts";
+import { makeCommanderGroupRouter, registerCommanderGroupRouter } from "./commanderGroupRouter.ts";
+import { createCommanderGroupTranscript } from "./commanderGroupTranscript.ts";
 import { makeFinishedTagReporter } from "./finishedTag.ts";
 import {
   addHiddenThreadCreatedListener,
@@ -257,6 +260,31 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       },
       undoHandOver: (fromThreadId, toThreadId) =>
         commanderStore.undoRegenerate({ fromThreadId, toThreadId }),
+      newId: () => NodeCrypto.randomUUID(),
+      now: () => new Date().toISOString(),
+    }),
+  );
+
+  // Commander groups: a user message goes to every member it clearly relates to (commanderGroupRouter.ts).
+  // The groups file is read here, and only read, so this second store instance never writes it.
+  const groupsRootDir = NodePath.join(serverConfig.stateDir, "commanders");
+  const groupStore = createCommanderGroupStore({ rootDir: groupsRootDir });
+  const groupTranscript = createCommanderGroupTranscript({ rootDir: groupsRootDir });
+  registerCommanderGroupRouter(
+    makeCommanderGroupRouter({
+      membersOf: async (groupId) => {
+        const groups = await groupStore.list();
+        return groups.find((group) => group.id === groupId)?.commanderIds ?? null;
+      },
+      focusOf: async (commanderId) => {
+        if (!(await commanderStore.get(commanderId))?.active) return null;
+        const readModel = await Effect.runPromise(snapshots.getSnapshot());
+        const thread = readModel.threads.find((entry) => entry.id === commanderId);
+        if (!thread) return null;
+        return { name: thread.title, title: thread.title };
+      },
+      appendEvent: (event) => groupTranscript.append(event),
+      ask: (commanderId, text) => automation.askCommander(commanderId, text),
       newId: () => NodeCrypto.randomUUID(),
       now: () => new Date().toISOString(),
     }),

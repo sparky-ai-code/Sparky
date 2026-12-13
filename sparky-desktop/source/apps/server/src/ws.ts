@@ -106,7 +106,8 @@ import * as SpreadsheetStore from "./spreadsheet/spreadsheetStore.ts";
 import { toSpreadsheetSnapshot } from "./spreadsheet/formula.ts";
 import * as CommanderService from "./commander/commanderService.ts";
 import * as CommanderRecommand from "./commander/commanderRecommand.ts";
-import { subscribeCommanderGroupEvents } from "./commander/commanderGroupEventStream.ts";
+import { publishCommanderGroupEvent, subscribeCommanderGroupEvents } from "./commander/commanderGroupEventStream.ts";
+import { reactToCommanderGroupMessage } from "./commander/commanderGroupReactions.ts";
 import { sendCommanderGroupMessage } from "./commander/commanderGroupRouter.ts";
 import { pageCommanderGroupEvents } from "./commander/commanderGroupTranscript.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -486,6 +487,7 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.commanderGroupRemoveMembers, AuthOrchestrationOperateScope],
   [WS_METHODS.commanderGroupDelete, AuthOrchestrationOperateScope],
   [WS_METHODS.commanderGroupSendMessage, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupReact, AuthOrchestrationOperateScope],
   [WS_METHODS.commanderGroupListMessages, AuthOrchestrationReadScope],
   [WS_METHODS.subscribeCommanderGroupEvents, AuthOrchestrationReadScope],
   [WS_METHODS.cloudGetRelayClientStatus, AuthRelayWriteScope],
@@ -2233,6 +2235,27 @@ const makeWsRpcLayer = (
             WS_METHODS.commanderGroupSendMessage,
             CommanderService.commanderCall("group.sendMessage", () =>
               sendCommanderGroupMessage(input).then((sent) => sent.event),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupReact]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupReact,
+            CommanderService.commanderCall("group.react", () =>
+              reactToCommanderGroupMessage(
+                {
+                  groupExists: (groupId) =>
+                    commanderGroups.list().then((groups) => groups.some((group) => group.id === groupId)),
+                  listEvents: (groupId) => commanderGroupTranscript.list(groupId),
+                  appendEvent: async (event) => {
+                    await commanderGroupTranscript.append(event);
+                    publishCommanderGroupEvent(event);
+                  },
+                  newId: () => globalThis.crypto.randomUUID(),
+                  now: () => new Date().toISOString(),
+                },
+                input,
+              ),
             ),
             { "rpc.aggregate": "commander" },
           ),

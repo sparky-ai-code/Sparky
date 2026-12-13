@@ -509,5 +509,9 @@ export function createServerEnvironmentAtoms<R, E>(
           }),
         ),
     }),
+    commanderGroupReact: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:react",
+      tag: WS_METHODS.commanderGroupReact,
+    }),
   };
 }

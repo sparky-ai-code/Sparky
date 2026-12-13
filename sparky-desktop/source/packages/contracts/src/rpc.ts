@@ -166,6 +166,19 @@ import {
   CommanderThreadInput,
 } from "./commander.ts";
 import {
+  CommanderGroupCreateInput,
+  CommanderGroupDeleteInput,
+  CommanderGroupListResult,
+  CommanderGroupMembersInput,
+  CommanderGroupRecord,
+  CommanderGroupListMessagesInput,
+  CommanderGroupListMessagesResult,
+  CommanderGroupRenameInput,
+  CommanderGroupSendMessageInput,
+  CommanderGroupSendMessageResult,
+} from "./commanderGroup.ts";
+import { CommanderGroupEvent } from "./commanderGroupEvents.ts";
+import {
   Memory,
   MemoryAddInput,
   MemoryDeleteInput,
@@ -345,6 +358,15 @@ export const WS_METHODS = {
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
+  commanderGroupList: "commanderGroup.list",
+  commanderGroupCreate: "commanderGroup.create",
+  commanderGroupRename: "commanderGroup.rename",
+  commanderGroupAddMembers: "commanderGroup.addMembers",
+  commanderGroupRemoveMembers: "commanderGroup.removeMembers",
+  commanderGroupDelete: "commanderGroup.delete",
+  commanderGroupSendMessage: "commanderGroup.sendMessage",
+  commanderGroupListMessages: "commanderGroup.listMessages",
+  subscribeCommanderGroupEvents: "subscribeCommanderGroupEvents",
 } as const;
 
 export const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -655,6 +677,68 @@ export const WsSourceControlPublishRepositoryRpc = Rpc.make(
     payload: SourceControlPublishRepositoryInput,
     success: SourceControlPublishRepositoryResult,
     error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
+  },
+);
+
+// Commander groups. Errors reuse CommanderError (operation, reason, message).
+const CommanderGroupRpcError = Schema.Union([CommanderError, EnvironmentAuthorizationError]);
+
+export const WsCommanderGroupListRpc = Rpc.make(WS_METHODS.commanderGroupList, {
+  payload: Schema.Struct({}),
+  success: CommanderGroupListResult,
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupCreateRpc = Rpc.make(WS_METHODS.commanderGroupCreate, {
+  payload: CommanderGroupCreateInput,
+  success: CommanderGroupRecord,
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupRenameRpc = Rpc.make(WS_METHODS.commanderGroupRename, {
+  payload: CommanderGroupRenameInput,
+  success: CommanderGroupRecord,
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupAddMembersRpc = Rpc.make(WS_METHODS.commanderGroupAddMembers, {
+  payload: CommanderGroupMembersInput,
+  success: CommanderGroupRecord,
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupRemoveMembersRpc = Rpc.make(WS_METHODS.commanderGroupRemoveMembers, {
+  payload: CommanderGroupMembersInput,
+  success: CommanderGroupRecord,
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupDeleteRpc = Rpc.make(WS_METHODS.commanderGroupDelete, {
+  payload: CommanderGroupDeleteInput,
+  success: Schema.Struct({ deleted: Schema.Boolean }),
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupSendMessageRpc = Rpc.make(WS_METHODS.commanderGroupSendMessage, {
+  payload: CommanderGroupSendMessageInput,
+  success: CommanderGroupSendMessageResult,
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupListMessagesRpc = Rpc.make(WS_METHODS.commanderGroupListMessages, {
+  payload: CommanderGroupListMessagesInput,
+  success: CommanderGroupListMessagesResult,
+  error: CommanderGroupRpcError,
+});
+
+/** Push channel: every new group message and reaction, across all groups. Filter by `groupId`. */
+export const WsSubscribeCommanderGroupEventsRpc = Rpc.make(
+  WS_METHODS.subscribeCommanderGroupEvents,
+  {
+    payload: Schema.Struct({}),
+    success: CommanderGroupEvent,
+    error: CommanderGroupRpcError,
+    stream: true,
   },
 );
 
@@ -1107,6 +1191,15 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
+  WsCommanderGroupListRpc,
+  WsCommanderGroupCreateRpc,
+  WsCommanderGroupRenameRpc,
+  WsCommanderGroupAddMembersRpc,
+  WsCommanderGroupRemoveMembersRpc,
+  WsCommanderGroupDeleteRpc,
+  WsCommanderGroupSendMessageRpc,
+  WsCommanderGroupListMessagesRpc,
+  WsSubscribeCommanderGroupEventsRpc,
   WsOrchestrationDispatchCommandRpc,
   WsOrchestrationEnqueueAgentMessageRpc,
   WsOrchestrationGetTurnDiffRpc,

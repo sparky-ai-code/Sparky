@@ -463,5 +463,29 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:thread-heartbeat:clear",
       tag: WS_METHODS.threadHeartbeatClear,
     }),
+    commanderGroupList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:commander-group:list",
+      tag: WS_METHODS.commanderGroupList,
+    }),
+    commanderGroupCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:create",
+      tag: WS_METHODS.commanderGroupCreate,
+    }),
+    commanderGroupRename: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:rename",
+      tag: WS_METHODS.commanderGroupRename,
+    }),
+    commanderGroupAddMembers: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:add-members",
+      tag: WS_METHODS.commanderGroupAddMembers,
+    }),
+    commanderGroupRemoveMembers: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:remove-members",
+      tag: WS_METHODS.commanderGroupRemoveMembers,
+    }),
+    commanderGroupDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:delete",
+      tag: WS_METHODS.commanderGroupDelete,
+    }),
   };
 }

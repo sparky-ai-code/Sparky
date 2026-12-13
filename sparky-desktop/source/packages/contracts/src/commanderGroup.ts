@@ -1,6 +1,11 @@
 import * as Schema from "effect/Schema";
 
-import { CommanderGroupEvent, CommanderGroupMessageEvent } from "./commanderGroupEvents.ts";
+import {
+  CommanderGroupEvent,
+  CommanderGroupMessageEvent,
+  CommanderGroupReactionEvent,
+  CommanderGroupTapback,
+} from "./commanderGroupEvents.ts";
 
 /** Longest group name, in characters, after trimming. */
 export const COMMANDER_GROUP_NAME_MAX_CHARS = 60;
@@ -57,6 +62,19 @@ export const CommanderGroupSendMessageInput = Schema.Struct({
   text: Schema.String,
 });
 export type CommanderGroupSendMessageInput = typeof CommanderGroupSendMessageInput.Type;
+
+/**
+ * The user taps a tapback on a message. Tapping the same tapback on the same message
+ * again removes it. Returns the stored reaction event (with `removed` set on a removal).
+ */
+export const CommanderGroupReactInput = Schema.Struct({
+  groupId: Schema.String,
+  messageId: Schema.String,
+  emoji: CommanderGroupTapback,
+});
+export type CommanderGroupReactInput = typeof CommanderGroupReactInput.Type;
+
+export const CommanderGroupReactResult = CommanderGroupReactionEvent;
 
 /**
  * Reads the group transcript. `cursor` is the position a previous call returned as

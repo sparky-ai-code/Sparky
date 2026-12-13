@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 
 import {
   buildChatBubbles,
+  draftToSend,
   isAwaitingReply,
   TAPBACK_CHOICES,
   tapbackEmoji,
@@ -21,8 +22,8 @@ export const TAPBACK_LONG_PRESS_MS = 500;
 export function CommanderGroupChatView(props: {
   readonly title: string;
   readonly events: readonly GroupChatEvent[];
-  /** Null until the server can take a message. The input stays disabled then. */
-  readonly onSend: ((text: string) => void) | null;
+  /** Null until the server can take a message. The input stays disabled then. Resolves false if it was not stored. */
+  readonly onSend: ((text: string) => Promise<boolean>) | null;
   /** Re-checks the typing state, so it can time out while the view is open. */
   readonly now?: () => number;
 }) {
@@ -54,10 +55,13 @@ export function CommanderGroupChatView(props: {
   }, [pickerFor]);
 
   const send = () => {
-    const text = draft.trim();
-    if (!text || onSend === null) return;
-    onSend(text);
+    const text = draftToSend(draft);
+    if (text === null || onSend === null) return;
     setDraft("");
+    // Put the text back if the server did not store it, unless the user has typed again.
+    void onSend(text).then((stored) => {
+      if (!stored) setDraft((current) => (current === "" ? text : current));
+    });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

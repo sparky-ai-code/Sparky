@@ -3,31 +3,46 @@
  * and these turn them into bubbles, tails, tapbacks and the typing state.
  * Event shapes come from the group event contract (type "message" or "reaction").
  */
+import type {
+  CommanderGroupEvent,
+  CommanderGroupMessageEvent,
+  CommanderGroupReactionEvent,
+  CommanderGroupTapback,
+} from "@sparky/contracts";
 
-export type GroupTapback = "love" | "like" | "dislike" | "laugh" | "emphasize" | "question";
+export type GroupTapback = CommanderGroupTapback;
+export type GroupMessageEvent = CommanderGroupMessageEvent;
+export type GroupReactionEvent = CommanderGroupReactionEvent;
+export type GroupChatEvent = CommanderGroupEvent;
 
-export interface GroupMessageEvent {
-  readonly type: "message";
-  readonly id: string;
-  readonly groupId: string;
-  readonly author: { readonly kind: "user" } | { readonly kind: "commander"; readonly commanderId: string };
-  readonly text: string;
-  readonly role: "user" | "ack" | "reply";
-  readonly replyToId: string | null;
-  readonly createdAt: string;
+/**
+ * Merges events for one group from any number of sources (history, live feed,
+ * a send result). Keeps only this group's message and reaction events, drops
+ * repeats by type and id, and orders the rest by time.
+ */
+export function mergeGroupEvents(
+  groupId: string,
+  ...sources: ReadonlyArray<ReadonlyArray<GroupChatEvent>>
+): GroupChatEvent[] {
+  const seen = new Set<string>();
+  const merged: GroupChatEvent[] = [];
+  for (const source of sources) {
+    for (const event of source) {
+      if (event.groupId !== groupId) continue;
+      const key = `${event.type}:${event.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(event);
+    }
+  }
+  return merged.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-export interface GroupReactionEvent {
-  readonly type: "reaction";
-  readonly id: string;
-  readonly groupId: string;
-  readonly targetMessageId: string;
-  readonly commanderId: string;
-  readonly tapback: GroupTapback;
-  readonly createdAt: string;
+/** The text a send would carry, or null when the draft is blank. */
+export function draftToSend(draft: string): string | null {
+  const text = draft.trim();
+  return text.length > 0 ? text : null;
 }
-
-export type GroupChatEvent = GroupMessageEvent | GroupReactionEvent;
 
 /** A reply that has not arrived within this long stops showing the typing indicator. */
 export const TYPING_TIMEOUT_MS = 120_000;

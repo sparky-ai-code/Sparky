@@ -159,8 +159,7 @@ describe("mergeGroupEvents", () => {
 describe("draftToSend", () => {
   it("returns null for a blank draft, so the send button stays off", () => {
     expect(draftToSend("")).toBeNull();
-    expect(draftToSend("   
-	 ")).toBeNull();
+    expect(draftToSend("   \n\t ")).toBeNull();
   });
 
   it("returns the trimmed text otherwise", () => {

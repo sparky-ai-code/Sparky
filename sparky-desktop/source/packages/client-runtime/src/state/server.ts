@@ -1,4 +1,5 @@
 import {
+  type CommanderGroupEvent,
   type EnvironmentId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -14,6 +15,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom } from "effect/unstable/reactivity";
 
+import { appendRecentCommanderGroupEvent } from "./commanderGroupEvents.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -486,6 +488,26 @@ export function createServerEnvironmentAtoms<R, E>(
     commanderGroupDelete: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commander-group:delete",
       tag: WS_METHODS.commanderGroupDelete,
+    }),
+    commanderGroupSendMessage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:send-message",
+      tag: WS_METHODS.commanderGroupSendMessage,
+    }),
+    commanderGroupListMessages: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commander-group:list-messages",
+      tag: WS_METHODS.commanderGroupListMessages,
+    }),
+    /** Recent group events across all groups, oldest first. Filter by group id. */
+    commanderGroupEvents: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:commander-group:events",
+      tag: WS_METHODS.subscribeCommanderGroupEvents,
+      transform: (stream) =>
+        stream.pipe(
+          Stream.mapAccum(() => [] as ReadonlyArray<CommanderGroupEvent>, (recent, event) => {
+            const next = appendRecentCommanderGroupEvent(recent, event);
+            return [next, [next]] as const;
+          }),
+        ),
     }),
   };
 }

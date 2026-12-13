@@ -166,7 +166,12 @@ export const commanderAutomationProgram = Effect.gen(function* () {
   const automation = makeCommanderAutomation({
     triggers,
     activityLog: {
-      appendActivity: (commanderId, entry) => commanderStore.appendActivity(commanderId, entry),
+      appendActivity: async (commanderId, entry) => {
+        // The inbox runner also reports wakes for ordinary threads. Only a Commander has an activity log,
+        // and writing one for any other thread would create a Commander folder for it.
+        if (!(await commanderStore.get(commanderId))) return undefined;
+        return commanderStore.appendActivity(commanderId, entry);
+      },
     },
     dispatch,
     judgeFor,
@@ -201,12 +206,13 @@ export const commanderAutomationProgram = Effect.gen(function* () {
     now: () => new Date().toISOString(),
   });
 
-  // Any inbox writer (agent messages, steers, the relay) wakes an idle Commander.
-  // The gate itself decides whether to start now or after the running turn.
+  // Any inbox writer (agent messages, steers, the relay) wakes an idle recipient: a Commander, or any
+  // other thread that `sparky_thread_message` reached. The gate itself decides whether to start now or
+  // after the running turn. Unknown recipients are skipped.
   onAgentInboxEnqueued(({ recipientThreadId }) => {
     void (async () => {
-      const records = await commanderStore.list();
-      if (records.some((record) => record.threadId === recipientThreadId && record.active)) {
+      const recipient = await Effect.runPromise(snapshots.getThreadShellById(recipientThreadId as ThreadId));
+      if (Option.isSome(recipient)) {
         automation.wakeCommander(recipientThreadId);
       }
     })().catch(() => undefined);

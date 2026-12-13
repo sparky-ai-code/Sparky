@@ -254,7 +254,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   return (
     <div
       data-chat-composer-context-shelf="true"
-      className="chat-composer-context-strip group/composer-context -mt-4 mx-auto flex w-[calc(100%-2.75rem)] max-w-[calc(48rem-2.75rem)] items-center gap-2 ps-1 pe-2 pt-5 pb-1"
+      className="chat-composer-context-strip group/composer-context mt-0 mx-auto flex w-[calc(100%-2.75rem)] max-w-[calc(48rem-2.75rem)] items-center gap-2 ps-1 pe-2 pt-5 pb-1"
     >
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {isMobile ? (

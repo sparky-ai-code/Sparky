@@ -11,7 +11,7 @@ import {
 import type { SidebarThreadSummary, Thread } from "../types";
 import type { ThreadLocalRun } from "../threadLocalRunStore";
 import { cn } from "../lib/utils";
-import { formatDuration, isLatestTurnSettled } from "../session-logic";
+import { derivePhase, formatDuration, isLatestTurnSettled } from "../session-logic";
 import { resolveServerBackedAppStageLabel } from "../branding.logic";
 
 export const THREAD_SELECTION_SAFE_SELECTOR = "[data-thread-item], [data-thread-selection-safe]";
@@ -126,12 +126,18 @@ export function isLocalRunAcknowledged(thread: ThreadRunTiming, run: ThreadLocal
   return latestTurn != null && latestTurn.turnId !== run.baselineTurnId;
 }
 
-/** A local run is over once the backend has acknowledged it and that turn has settled. */
+/**
+ * A local run is over once the backend has acknowledged it and the thread view has stopped
+ * working. The view stops in the same update that takes the session out of its active turn
+ * (`derivePhase`). The turn's `completedAt` can land in a later update, so waiting for it would
+ * keep the row's timer running after the view shows the turn as finished.
+ */
 export function isLocalRunFinished(thread: ThreadRunTiming, run: ThreadLocalRun): boolean {
   if (!isLocalRunAcknowledged(thread, run)) return false;
-  return (
-    isLatestTurnSettled(thread.latestTurn, thread.session) || thread.latestTurn?.state === "error"
-  );
+  if (thread.latestTurn?.state === "error") return true;
+  if (isLatestTurnSettled(thread.latestTurn, thread.session)) return true;
+  const phase = derivePhase(thread.session ?? null);
+  return phase !== "running" && phase !== "connecting";
 }
 
 /** Sent from this client, and the backend has not started its turn yet. */

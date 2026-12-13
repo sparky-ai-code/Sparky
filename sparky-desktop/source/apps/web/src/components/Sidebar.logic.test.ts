@@ -1476,6 +1476,52 @@ describe("local thread run timing", () => {
     );
   });
 
+  it("stops the timer in the same update the thread view reports the turn finished", () => {
+    // The turn's completedAt is recorded in a later update than the session leaving its turn.
+    const turnAwaitingCompletion = {
+      ...makeLatestTurn({ startedAt: SENT_AT, completedAt: null }),
+      turnId: "turn-1" as never,
+      state: "running" as const,
+    };
+    const run = { startedAt: SENT_AT, baselineTurnId: "turn-0" as never };
+
+    const stillRunning = { latestTurn: turnAwaitingCompletion, session: runningSession };
+    expect(isLocalRunFinished(stillRunning, run)).toBe(false);
+    expect(formatThreadRunDuration(stillRunning, Date.parse("2026-03-09T10:00:30.000Z"), run)).toBe(
+      "30s",
+    );
+
+    // The thread view stops here: the session is idle, and completedAt has not arrived yet.
+    const viewFinished = {
+      latestTurn: turnAwaitingCompletion,
+      session: {
+        status: "ready",
+        activeTurnId: null,
+        updatedAt: "2026-03-09T10:00:40.000Z",
+      } as never,
+    };
+    expect(isLocalRunFinished(viewFinished, run)).toBe(true);
+    expect(formatThreadRunDuration(viewFinished, Date.parse("2026-03-09T10:00:45.000Z"), run)).toBe(
+      "40s",
+    );
+    expect(formatThreadRunDuration(viewFinished, Date.parse("2026-03-09T10:05:00.000Z"), run)).toBe(
+      "40s",
+    );
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          hasActionableProposedPlan: false,
+          hasPendingApprovals: false,
+          hasPendingUserInput: false,
+          interactionMode: "default",
+          latestTurn: turnAwaitingCompletion,
+          session: viewFinished.session,
+          localRun: run,
+        },
+      })?.label,
+    ).not.toBe("Working");
+  });
+
   it("does not show Working for a send the provider rejected with an error session", () => {
     const pill = resolveThreadStatusPill({
       thread: {

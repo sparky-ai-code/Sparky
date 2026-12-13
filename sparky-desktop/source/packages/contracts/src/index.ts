@@ -34,3 +34,4 @@ export * from "./previewAutomation.ts";
 export * from "./rpc.ts";
 export * from "./commander.ts";
 export * from "./threadHeartbeat.ts";
+export * from "./commanderGroup.ts";

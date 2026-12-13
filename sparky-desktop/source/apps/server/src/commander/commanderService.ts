@@ -9,6 +9,10 @@ import { CommanderError } from "@sparky/contracts";
 
 import * as ServerConfig from "../config.ts";
 import {
+  type CommanderGroupStore,
+  createCommanderGroupStore,
+} from "./commanderGroupStore.ts";
+import {
   addCommanderAutomationListener,
   type CommanderStore,
   createCommanderStore,
@@ -20,6 +24,11 @@ export class CommanderStoreService extends Context.Service<
   CommanderStoreService,
   CommanderStore
 >()("t3/commander/commanderService/CommanderStoreService") {}
+
+export class CommanderGroupStoreService extends Context.Service<
+  CommanderGroupStoreService,
+  CommanderGroupStore
+>()("t3/commander/commanderService/CommanderGroupStoreService") {}
 
 /** Wrap a store call so every failure reaches the client as a typed CommanderError. */
 export function commanderCall<A>(
@@ -67,5 +76,24 @@ export const layer = Layer.effect(
       .then((records) => schedules.startActive(records.map((record) => record.threadId)))
       .catch(() => undefined);
     return store;
+  }),
+);
+
+/**
+ * Commander groups live in their own file under the same folder. Deleting a
+ * Commander also removes it from every group, so no group keeps a dangling id.
+ */
+export const groupLayer = Layer.effect(
+  CommanderGroupStoreService,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const groups = createCommanderGroupStore({
+      rootDir: NodePath.join(config.stateDir, "commanders"),
+    });
+    addCommanderAutomationListener({
+      deleteAutomationState: (threadId) =>
+        groups.removeCommanderFromAllGroups(threadId).then(() => undefined),
+    });
+    return groups;
   }),
 );

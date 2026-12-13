@@ -475,6 +475,12 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.subscribeCommanderRecommand, AuthOrchestrationReadScope],
   [WS_METHODS.threadHeartbeatList, AuthOrchestrationReadScope],
   [WS_METHODS.threadHeartbeatClear, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupList, AuthOrchestrationReadScope],
+  [WS_METHODS.commanderGroupCreate, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupRename, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupAddMembers, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupRemoveMembers, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupDelete, AuthOrchestrationOperateScope],
   [WS_METHODS.cloudGetRelayClientStatus, AuthRelayWriteScope],
   [WS_METHODS.cloudInstallRelayClient, AuthRelayWriteScope],
   [WS_METHODS.sourceControlLookupRepository, AuthOrchestrationReadScope],
@@ -641,6 +647,7 @@ const makeWsRpcLayer = (
       const docsStore = yield* DocsStore.DocsStoreService;
       const spreadsheetStore = yield* SpreadsheetStore.SpreadsheetStoreService;
       const commanders = yield* CommanderService.CommanderStoreService;
+      const commanderGroups = yield* CommanderService.CommanderGroupStoreService;
       const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
       const automaticGitFetchInterval = serverSettings.getSettings.pipe(
         Effect.map((settings) => settings.automaticGitFetchInterval),
@@ -2163,6 +2170,52 @@ const makeWsRpcLayer = (
             ),
             { "rpc.aggregate": "thread-heartbeat" },
           ),
+        [WS_METHODS.commanderGroupList]: () =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupList,
+            CommanderService.commanderCall("group.list", () =>
+              commanderGroups.list().then((groups) => ({ groups })),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupCreate]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupCreate,
+            CommanderService.commanderCall("group.create", () => commanderGroups.create(input)),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupRename]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupRename,
+            CommanderService.commanderCall("group.rename", () =>
+              commanderGroups.rename(input.groupId, input.name),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupAddMembers]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupAddMembers,
+            CommanderService.commanderCall("group.addMembers", () =>
+              commanderGroups.addMembers(input.groupId, input.commanderIds),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupRemoveMembers]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupRemoveMembers,
+            CommanderService.commanderCall("group.removeMembers", () =>
+              commanderGroups.removeMembers(input.groupId, input.commanderIds),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupDelete]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupDelete,
+            CommanderService.commanderCall("group.delete", () =>
+              commanderGroups.remove(input.groupId).then((deleted) => ({ deleted })),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverDiscoverSourceControl,
@@ -2791,6 +2844,7 @@ export const websocketRpcRouteLayer = Layer.unwrap(
               Layer.provideMerge(DocsStore.layer),
               Layer.provideMerge(SpreadsheetStore.layer),
               Layer.provideMerge(CommanderService.layer),
+              Layer.provideMerge(CommanderService.groupLayer),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

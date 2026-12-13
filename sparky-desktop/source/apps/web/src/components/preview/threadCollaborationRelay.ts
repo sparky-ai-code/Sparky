@@ -463,7 +463,7 @@ export async function runThreadCollaboration(
       messageId,
       delivery: "inbox",
       status: "queued",
-      note: "The message is in the destination's hidden inbox. It does not start a turn; the recipient reads it with sparky_inbox_check.",
+      note: "The message is in the destination's hidden inbox and never appears in its chat. If the recipient is idle, a hidden turn wakes it to read the message. If it is running, the message waits for its sparky_inbox_check or for the running turn to end.",
     };
   }
 

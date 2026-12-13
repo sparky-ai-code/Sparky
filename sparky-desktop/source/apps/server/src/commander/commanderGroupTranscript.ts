@@ -65,3 +65,33 @@ export function createCommanderGroupTranscript(input: { readonly rootDir: string
 }
 
 export type CommanderGroupTranscript = ReturnType<typeof createCommanderGroupTranscript>;
+
+/**
+ * One page of a transcript. The cursor is the number of events already read, as a
+ * decimal string. A missing cursor starts at the beginning. Throws on a bad cursor.
+ */
+export function pageCommanderGroupEvents(
+  all: readonly CommanderGroupEvent[],
+  cursor: string | undefined,
+): { readonly events: CommanderGroupEvent[]; readonly nextCursor: string } {
+  const offset = cursor === undefined ? 0 : Number(cursor);
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new Error(`Invalid group message cursor: ${cursor}`);
+  }
+  return { events: all.slice(offset), nextCursor: String(all.length) };
+}
+
+const transcriptsByRoot = new Map<string, CommanderGroupTranscript>();
+
+/**
+ * The one transcript for a folder. The router writes through it and the WebSocket
+ * layer reads and deletes through it, so they share one write queue.
+ */
+export function getCommanderGroupTranscript(input: { readonly rootDir: string }): CommanderGroupTranscript {
+  let transcript = transcriptsByRoot.get(input.rootDir);
+  if (!transcript) {
+    transcript = createCommanderGroupTranscript(input);
+    transcriptsByRoot.set(input.rootDir, transcript);
+  }
+  return transcript;
+}

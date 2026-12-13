@@ -171,8 +171,13 @@ import {
   CommanderGroupListResult,
   CommanderGroupMembersInput,
   CommanderGroupRecord,
+  CommanderGroupListMessagesInput,
+  CommanderGroupListMessagesResult,
   CommanderGroupRenameInput,
+  CommanderGroupSendMessageInput,
+  CommanderGroupSendMessageResult,
 } from "./commanderGroup.ts";
+import { CommanderGroupEvent } from "./commanderGroupEvents.ts";
 import {
   Memory,
   MemoryAddInput,
@@ -359,6 +364,9 @@ export const WS_METHODS = {
   commanderGroupAddMembers: "commanderGroup.addMembers",
   commanderGroupRemoveMembers: "commanderGroup.removeMembers",
   commanderGroupDelete: "commanderGroup.delete",
+  commanderGroupSendMessage: "commanderGroup.sendMessage",
+  commanderGroupListMessages: "commanderGroup.listMessages",
+  subscribeCommanderGroupEvents: "subscribeCommanderGroupEvents",
 } as const;
 
 export const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -710,6 +718,29 @@ export const WsCommanderGroupDeleteRpc = Rpc.make(WS_METHODS.commanderGroupDelet
   success: Schema.Struct({ deleted: Schema.Boolean }),
   error: CommanderGroupRpcError,
 });
+
+export const WsCommanderGroupSendMessageRpc = Rpc.make(WS_METHODS.commanderGroupSendMessage, {
+  payload: CommanderGroupSendMessageInput,
+  success: CommanderGroupSendMessageResult,
+  error: CommanderGroupRpcError,
+});
+
+export const WsCommanderGroupListMessagesRpc = Rpc.make(WS_METHODS.commanderGroupListMessages, {
+  payload: CommanderGroupListMessagesInput,
+  success: CommanderGroupListMessagesResult,
+  error: CommanderGroupRpcError,
+});
+
+/** Push channel: every new group message and reaction, across all groups. Filter by `groupId`. */
+export const WsSubscribeCommanderGroupEventsRpc = Rpc.make(
+  WS_METHODS.subscribeCommanderGroupEvents,
+  {
+    payload: Schema.Struct({}),
+    success: CommanderGroupEvent,
+    error: CommanderGroupRpcError,
+    stream: true,
+  },
+);
 
 export const WsProjectsSearchEntriesRpc = Rpc.make(WS_METHODS.projectsSearchEntries, {
   payload: ProjectSearchEntriesInput,
@@ -1166,6 +1197,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsCommanderGroupAddMembersRpc,
   WsCommanderGroupRemoveMembersRpc,
   WsCommanderGroupDeleteRpc,
+  WsCommanderGroupSendMessageRpc,
+  WsCommanderGroupListMessagesRpc,
+  WsSubscribeCommanderGroupEventsRpc,
   WsOrchestrationDispatchCommandRpc,
   WsOrchestrationEnqueueAgentMessageRpc,
   WsOrchestrationGetTurnDiffRpc,

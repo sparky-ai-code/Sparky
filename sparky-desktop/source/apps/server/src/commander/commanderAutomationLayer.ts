@@ -47,7 +47,8 @@ import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
 import { makeCommanderRecommandHandler, registerCommanderRecommand } from "./commanderRecommand.ts";
 import { createCommanderGroupStore } from "./commanderGroupStore.ts";
 import { makeCommanderGroupRouter, registerCommanderGroupRouter } from "./commanderGroupRouter.ts";
-import { createCommanderGroupTranscript } from "./commanderGroupTranscript.ts";
+import { getCommanderGroupTranscript } from "./commanderGroupTranscript.ts";
+import { publishCommanderGroupEvent } from "./commanderGroupEventStream.ts";
 import { makeFinishedTagReporter } from "./finishedTag.ts";
 import {
   addHiddenThreadCreatedListener,
@@ -269,7 +270,7 @@ export const commanderAutomationProgram = Effect.gen(function* () {
   // The groups file is read here, and only read, so this second store instance never writes it.
   const groupsRootDir = NodePath.join(serverConfig.stateDir, "commanders");
   const groupStore = createCommanderGroupStore({ rootDir: groupsRootDir });
-  const groupTranscript = createCommanderGroupTranscript({ rootDir: groupsRootDir });
+  const groupTranscript = getCommanderGroupTranscript({ rootDir: groupsRootDir });
   registerCommanderGroupRouter(
     makeCommanderGroupRouter({
       membersOf: async (groupId) => {
@@ -283,7 +284,10 @@ export const commanderAutomationProgram = Effect.gen(function* () {
         if (!thread) return null;
         return { name: thread.title, title: thread.title };
       },
-      appendEvent: (event) => groupTranscript.append(event),
+      appendEvent: async (event) => {
+        await groupTranscript.append(event);
+        publishCommanderGroupEvent(event);
+      },
       ask: (commanderId, text) => automation.askCommander(commanderId, text),
       newId: () => NodeCrypto.randomUUID(),
       now: () => new Date().toISOString(),

@@ -62,6 +62,7 @@ import {
   type TerminalAttachStreamEvent,
   type TerminalError,
   type TerminalEvent,
+  type CommanderGroupEvent,
   type CommanderRecommandEvent,
   type TerminalMetadataStreamEvent,
   THREAD_MESSAGE_SEARCH_DEFAULT_LIMIT,
@@ -105,6 +106,9 @@ import * as SpreadsheetStore from "./spreadsheet/spreadsheetStore.ts";
 import { toSpreadsheetSnapshot } from "./spreadsheet/formula.ts";
 import * as CommanderService from "./commander/commanderService.ts";
 import * as CommanderRecommand from "./commander/commanderRecommand.ts";
+import { subscribeCommanderGroupEvents } from "./commander/commanderGroupEventStream.ts";
+import { sendCommanderGroupMessage } from "./commander/commanderGroupRouter.ts";
+import { pageCommanderGroupEvents } from "./commander/commanderGroupTranscript.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerSettings from "./serverSettings.ts";
@@ -481,6 +485,9 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.commanderGroupAddMembers, AuthOrchestrationOperateScope],
   [WS_METHODS.commanderGroupRemoveMembers, AuthOrchestrationOperateScope],
   [WS_METHODS.commanderGroupDelete, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupSendMessage, AuthOrchestrationOperateScope],
+  [WS_METHODS.commanderGroupListMessages, AuthOrchestrationReadScope],
+  [WS_METHODS.subscribeCommanderGroupEvents, AuthOrchestrationReadScope],
   [WS_METHODS.cloudGetRelayClientStatus, AuthRelayWriteScope],
   [WS_METHODS.cloudInstallRelayClient, AuthRelayWriteScope],
   [WS_METHODS.sourceControlLookupRepository, AuthOrchestrationReadScope],
@@ -648,6 +655,7 @@ const makeWsRpcLayer = (
       const spreadsheetStore = yield* SpreadsheetStore.SpreadsheetStoreService;
       const commanders = yield* CommanderService.CommanderStoreService;
       const commanderGroups = yield* CommanderService.CommanderGroupStoreService;
+      const commanderGroupTranscript = yield* CommanderService.CommanderGroupTranscriptService;
       const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
       const automaticGitFetchInterval = serverSettings.getSettings.pipe(
         Effect.map((settings) => settings.automaticGitFetchInterval),
@@ -2212,7 +2220,44 @@ const makeWsRpcLayer = (
           observeRpcEffect(
             WS_METHODS.commanderGroupDelete,
             CommanderService.commanderCall("group.delete", () =>
-              commanderGroups.remove(input.groupId).then((deleted) => ({ deleted })),
+              commanderGroups.remove(input.groupId).then(async (deleted) => {
+                // The transcript goes with the group, so a reused id never shows old messages.
+                await commanderGroupTranscript.remove(input.groupId);
+                return { deleted };
+              }),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupSendMessage]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupSendMessage,
+            CommanderService.commanderCall("group.sendMessage", () =>
+              sendCommanderGroupMessage(input).then((sent) => sent.event),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.commanderGroupListMessages]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.commanderGroupListMessages,
+            CommanderService.commanderCall("group.listMessages", () =>
+              commanderGroupTranscript
+                .list(input.groupId)
+                .then((all) => pageCommanderGroupEvents(all, input.cursor)),
+            ),
+            { "rpc.aggregate": "commander" },
+          ),
+        [WS_METHODS.subscribeCommanderGroupEvents]: (_input) =>
+          observeRpcStream(
+            WS_METHODS.subscribeCommanderGroupEvents,
+            Stream.callback<CommanderGroupEvent>((queue) =>
+              Effect.acquireRelease(
+                Effect.sync(() =>
+                  subscribeCommanderGroupEvents((event) => {
+                    Effect.runFork(Queue.offer(queue, event));
+                  }),
+                ),
+                (unsubscribe) => Effect.sync(unsubscribe),
+              ),
             ),
             { "rpc.aggregate": "commander" },
           ),

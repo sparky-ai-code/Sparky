@@ -2251,7 +2251,9 @@ const makeWsRpcLayer = (
                     await commanderGroupTranscript.append(event);
                     publishCommanderGroupEvent(event);
                   },
+                  // @effect-diagnostics-next-line cryptoRandomUUID:off
                   newId: () => globalThis.crypto.randomUUID(),
+                  // @effect-diagnostics-next-line globalDate:off
                   now: () => new Date().toISOString(),
                 },
                 input,

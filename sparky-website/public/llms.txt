@@ -4,7 +4,7 @@
 
 Sparky runs locally on Windows, macOS, and Linux and works with the AI provider you choose. The public website contains product information, downloads, documentation, and release notes.
 
-Current stable release: **v1.1.47** (2026-11-17 release tag). See the [changelog](https://sparky.llc/changelog.html) for shipped updates.
+Current stable release: **v1.5.0** (2026-11-23 release). See the [changelog](https://sparky.llc/changelog.html) for shipped updates.
 
 ## Public pages
 
@@ -16,6 +16,7 @@ Current stable release: **v1.1.47** (2026-11-17 release tag). See the [changelog
 - [Website previews](https://sparky.llc/docs/preview.html): local previews and browser-profile settings.
 - [Sessions](https://sparky.llc/docs/sessions.html): saved conversations and steering a running thread.
 - [Changelog](https://sparky.llc/changelog.html): published product updates.
+- [Blog](https://sparky.llc/blog/index.html): product news and practical notes.
 
 ## Current capabilities
 
@@ -25,7 +26,7 @@ Current stable release: **v1.1.47** (2026-11-17 release tag). See the [changelog
 - Customize appearance with color palettes, saved themes, color mode, hover style, corner shape, and compact spacing.
 - View local model usage, token totals, estimated API costs, and ChatGPT plan limits. Usage metadata stays on-device; prompts and responses are not included.
 - Add streamable HTTP MCP servers; use built-in Browser and pull-request-review tools; keep browser profiles persistent or temporary.
-- Split chats, focus the sidebar, steer active work, use project and user-installed skills, and coordinate agent threads across connected projects.
+- Split chats, steer active work, use project and user-installed skills, and coordinate agent threads across connected projects.
 
 ## Content guidance
 

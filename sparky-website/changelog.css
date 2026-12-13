@@ -16,6 +16,8 @@
 .cl-body ul{margin:20px 0 0;padding-left:20px}
 .cl-body li{padding-left:6px;margin:10px 0}
 .cl-body li::marker{color:var(--muted)}
+.cl-pr{white-space:nowrap;color:var(--ink);text-decoration:underline;text-underline-offset:4px;font-size:14px}
+.cl-pr:hover{color:var(--accent)}
 .cl-notice{color:var(--muted);line-height:1.7;padding-block:20px}
 .cl-notice a{text-decoration:underline}
 .cl-end{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:38px 0;color:var(--muted);font-size:15px}

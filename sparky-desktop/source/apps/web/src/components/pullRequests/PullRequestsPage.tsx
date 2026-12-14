@@ -1,3 +1,4 @@
+import type { GitHubCiSnapshot } from "@sparky/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
@@ -50,6 +51,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { PullRequestChecks } from "./ci/PullRequestChecks.tsx";
+import { selectedCi } from "./ci/checkSummary.ts";
 import { findPullRequestReviewWorkspace } from "./pullRequestReview.ts";
 import {
   getPullRequestReviewProgressSnapshot,
@@ -110,6 +113,7 @@ type GitHubPullRequest = {
   reviewsCount: number;
   checksCount: number | null;
   failedChecksCount: number | null;
+  ci?: GitHubCiSnapshot | null;
   reviewers: string[];
   labels: string[];
 };
@@ -296,13 +300,6 @@ function reviewLabel(pr: GitHubPullRequest): string {
   if (pr.reviewDecision === "CHANGES_REQUESTED") return "Changes requested";
   if (pr.reviewDecision === "REVIEW_REQUIRED") return "Review required";
   return pr.reviewers.length > 0 ? pr.reviewers.join(", ") : "No review requested";
-}
-
-function checksLabel(pr: GitHubPullRequest): string {
-  if (pr.checksCount === null || pr.failedChecksCount === null) return "Unavailable";
-  if (pr.checksCount === 0) return "No checks";
-  if (pr.failedChecksCount > 0) return `${pr.failedChecksCount} failing of ${pr.checksCount}`;
-  return `${pr.checksCount} check${pr.checksCount === 1 ? "" : "s"}`;
 }
 
 function errorMessage(cause: unknown, fallback: string): string {
@@ -528,6 +525,7 @@ export function PullRequestsPage() {
   const [loadingRepositories, setLoadingRepositories] = useState(false);
   const [loadingPullRequests, setLoadingPullRequests] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [checkRefresh, setCheckRefresh] = useState(0);
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -862,7 +860,7 @@ export function PullRequestsPage() {
 
     // Check-run status can change without the pull request's updated_at changing.
     const requestId = ++detailRequestRef.current;
-    setLoadingDetail(current === null);
+    setLoadingDetail(true);
     void bridge
       .getGitHubPullRequest({ repository: selectedRepository, number: selectedNumber })
       .then((result) => {
@@ -889,12 +887,13 @@ export function PullRequestsPage() {
           markAuthRequired(detail);
           return;
         }
-        if (requestId === detailRequestRef.current && current === null) setDetailError(detail);
+        if (requestId === detailRequestRef.current)
+          setDetailError("Could not refresh pull request details.");
       })
       .finally(() => {
         if (requestId === detailRequestRef.current) setLoadingDetail(false);
       });
-  }, [markAuthRequired, pullRequests, scope, selectedNumber, selectedRepository]);
+  }, [checkRefresh, markAuthRequired, pullRequests, scope, selectedNumber, selectedRepository]);
 
   useEffect(() => {
     const bridge = getGitHubBridge();
@@ -1672,7 +1671,7 @@ export function PullRequestsPage() {
                         </p>
                       ) : null}
                     </div>
-                    {loadingDetail ? (
+                    {loadingDetail && !displayedPullRequest.ci ? (
                       <LoaderCircleIcon className="mt-1 size-4 animate-spin text-muted-foreground" />
                     ) : null}
                   </div>
@@ -1719,7 +1718,18 @@ export function PullRequestsPage() {
                       </div>
                     </DetailRow>
                     <DetailRow icon={<CheckCircle2Icon className="size-4" />} label="Checks">
-                      {checksLabel(displayedPullRequest)}
+                      <PullRequestChecks
+                        key={selectedReviewKey}
+                        snapshot={selectedCi(
+                          displayedPullRequest.ci,
+                          selectedRepository,
+                          displayedPullRequest.number,
+                        )}
+                        stale={detailError !== null}
+                        refreshing={loadingDetail}
+                        onRefresh={() => setCheckRefresh((value) => value + 1)}
+                        openExternal={(url) => void getGitHubBridge()?.openExternal(url)}
+                      />
                     </DetailRow>
                     <DetailRow icon={<GitPullRequestIcon className="size-4" />} label="Status">
                       {statusLabel(displayedPullRequest)}

@@ -250,10 +250,30 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     { discard: true },
   );
 
+  // Record successful probes without publishing extra "connected" transitions:
+  // shell/thread subscribers use those transitions to drive synchronization.
+  let lastServerResponse: number | null = null;
   const setState = Effect.fn("EnvironmentSupervisor.setState")(function* (
     next: SupervisorConnectionState,
   ) {
-    yield* SubscriptionRef.set(state, next);
+    const now = yield* Clock.currentTimeMillis;
+    const previous = yield* SubscriptionRef.get(state);
+    const prior = previous.observations;
+    if (next.phase === "connected") lastServerResponse = now;
+    const failed = next.phase === "backoff" || next.phase === "blocked";
+    yield* SubscriptionRef.set(state, {
+      ...next,
+      observations: {
+        networkObservedAt: now,
+        preparedAt: next.stage === "opening" ? now : (prior?.preparedAt ?? null),
+        serverRespondedAt: lastServerResponse,
+        failure: failed
+          ? { at: now, stage: previous.phase === "connected" ? "connected" : previous.stage }
+          : next.lastFailure === null
+            ? null
+            : (prior?.failure ?? null),
+      },
+    });
   });
 
   const signal = Effect.fn("EnvironmentSupervisor.signal")(function* (next: SupervisorSignal) {
@@ -405,6 +425,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             ),
         }),
       );
+      lastServerResponse = yield* Clock.currentTimeMillis;
     });
 
     // Signals such as repeated connect/wakeup requests must not indefinitely
@@ -461,7 +482,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
               if (probeEvent._tag === "ProbeCompleted") {
                 yield* probeEvent.exit;
                 // The foreground probe also established liveness.
-                nextHeartbeatAt = (yield* Clock.currentTimeMillis) + CONNECTION_HEARTBEAT_INTERVAL_MS;
+                nextHeartbeatAt =
+                  (yield* Clock.currentTimeMillis) + CONNECTION_HEARTBEAT_INTERVAL_MS;
                 break;
               }
               switch (probeEvent.signal._tag) {

@@ -153,7 +153,20 @@ export type SupervisorConnectionPhase =
 
 export type ConnectionAttemptStage = "preparing" | "opening" | "synchronizing";
 
+// Runtime-only observations. No URLs, credentials or transport error text.
+// Route preparation is not proof that the server or any thread is responsive.
+export interface ConnectionObservations {
+  readonly networkObservedAt: number;
+  readonly preparedAt: number | null;
+  readonly serverRespondedAt: number | null;
+  readonly failure: {
+    readonly stage: ConnectionAttemptStage | "connected" | null;
+    readonly at: number;
+  } | null;
+}
+
 export interface SupervisorConnectionState {
+  readonly observations?: ConnectionObservations;
   readonly desired: boolean;
   readonly network: NetworkStatus;
   readonly phase: SupervisorConnectionPhase;

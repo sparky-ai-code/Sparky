@@ -316,6 +316,31 @@ it.layer(TestLayer, { excludeTestServices: true })("WorkspaceEntries", (it) => {
       }),
     );
 
+    it.effect("only joins the top matches after filtering and ordering a limited preview", () =>
+      Effect.gen(function* () {
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir({ prefix: "t3code-workspace-browse-limit-" });
+        const names = ["Zeta", "Theta", "Omega", "delta", "bravo", "alpha", "echo"];
+        for (const name of names) {
+          yield* writeTextFile(cwd, name);
+        }
+        yield* writeTextFile(cwd, ".hidden");
+        const join = vi.spyOn(path, "join");
+
+        const result = yield* workspaceEntries.browse({
+          cwd,
+          partialPath: "./",
+          includeFiles: true,
+          limit: 2,
+        });
+
+        const expected = names.toSorted((a, b) => a.localeCompare(b)).slice(0, 2);
+        expect(result.entries.map((entry) => entry.name)).toEqual(expected);
+        expect(join).toHaveBeenCalledTimes(2);
+      }),
+    );
+
     it.effect("shows dot directories in directory mode and hidden-prefix mode", () =>
       Effect.gen(function* () {
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;

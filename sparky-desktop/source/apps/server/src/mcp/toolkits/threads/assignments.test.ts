@@ -18,6 +18,7 @@ import { setCommanderThreadResolver } from "../../../commander/hiddenThreadCreat
 import { GitWorkflowService } from "../../../git/GitWorkflowService.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { recordAssignmentState } from "../../../persistence/CommanderAssignments.ts";
 import { runMigrations } from "../../../persistence/Migrations.ts";
 import * as Sqlite from "../../../persistence/NodeSqliteClient.ts";
 import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts";
@@ -80,11 +81,11 @@ const tools = (commands: OrchestrationCommand[]) =>
     Layer.mock(PreviewAutomationBroker)({}),
   );
 
-const call = (args: Record<string, unknown>) =>
+const call = (args: Record<string, unknown>, name = "sparky_thread_create") =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     return yield* server
-      .callTool({ name: "sparky_thread_create", arguments: args })
+      .callTool({ name, arguments: args })
       .pipe(
         Effect.provideService(McpInvocationContext, invocation),
         Effect.provideService(McpSchema.McpServerClient, client),
@@ -154,3 +155,68 @@ it.effect("rejects unsupported keyed scopes before relay, worktree mutation or d
     }
   }).pipe(Effect.scoped, Effect.provide(tools(commands)));
 });
+
+it.effect(
+  "keeps assignment preview local and inert and enforces an atomic worker ceiling on actual launches",
+  () => {
+    const commands: OrchestrationCommand[] = [];
+    return Effect.gen(function* () {
+      yield* runMigrations();
+      yield* registerThreadTools();
+      setCommanderThreadResolver(() => true);
+      try {
+        const request = {
+          includeHidden: true,
+          assignmentPreview: {
+            workerLimit: 1,
+            rows: [
+              { assignmentId: "row-1", title: "review", scope: "api" },
+              { assignmentId: "row-2", title: "ignore the other row", scope: "metadata only" },
+            ],
+          },
+        };
+        const plan = (patch: Record<string, unknown> = {}) =>
+          call({ ...request, ...patch }, "sparky_threads_list");
+        expect((yield* plan({ includeHidden: false })).isError).toBe(true);
+        expect((yield* plan({ projectId: "other" })).isError).toBe(true);
+        expect((yield* plan({ environmentId: "remote" })).isError).toBe(true);
+        expect((yield* plan()).structuredContent).toMatchObject({
+          result: { kind: "preview", offered: 1, commanderId: "commander" },
+        });
+        expect(commands).toHaveLength(0);
+        const first = { ...job, assignmentWorkerLimit: 1 };
+        const second = { ...first, assignmentId: "row-2" };
+        const replies = yield* Effect.all([call(first), call(second)], { concurrency: 2 });
+        expect(replies.map((r) => r.structuredContent)).toContainEqual(
+          expect.objectContaining({
+            result: expect.objectContaining({
+              assignmentState: "at-capacity",
+              turnRequested: false,
+            }),
+          }),
+        );
+        expect(commands.map((c) => c.type)).toEqual(["thread.create", "thread.turn.start"]);
+        expect((yield* plan()).structuredContent).toMatchObject({
+          result: { counts: { running: 1 }, offered: 0 },
+        });
+        const create = commands[0];
+        if (create?.type !== "thread.create") throw new Error("Missing owner");
+        yield* recordAssignmentState(create.threadId, "finished");
+        expect((yield* plan()).structuredContent).toMatchObject({
+          result: { counts: { finished: 1 }, offered: 1 },
+        });
+        expect(commands).toHaveLength(2);
+        yield* call(first);
+        yield* call(second);
+        expect(commands.map((c) => c.type)).toEqual([
+          "thread.create",
+          "thread.turn.start",
+          "thread.create",
+          "thread.turn.start",
+        ]);
+      } finally {
+        setCommanderThreadResolver(() => false);
+      }
+    }).pipe(Effect.scoped, Effect.provide(tools(commands)));
+  },
+);

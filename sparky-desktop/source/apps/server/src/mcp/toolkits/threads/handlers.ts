@@ -22,6 +22,7 @@ import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { previewAssignments } from "../../../commander/assignmentPreview.ts";
 import { isCommanderThread, notifyHiddenThreadCreated } from "../../../commander/hiddenThreadCreated.ts";
 import {
   decideHiddenThreadCreate,
@@ -31,6 +32,7 @@ import { drainAgentInbox, enqueueAgentInboxMessage } from "../../../persistence/
 import {
   assignmentIntent,
   claimAssignment,
+  listAssignments,
   recordAssignmentState,
 } from "../../../persistence/CommanderAssignments.ts";
 import { registerToolkitTool, type ToolkitEffect, type ToolkitInvocation } from "../toolkitRegistration.ts";
@@ -266,6 +268,27 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
     Effect.gen(function* () {
       const input = yield* decodeListThreadsTool(payload);
       const source = yield* sourceThread(scope);
+      if (input.assignmentPreview !== undefined) {
+        if (!input.includeHidden ||
+            (input.environmentId ?? scope.environmentId) !== scope.environmentId ||
+            (input.projectId ?? source.projectId) !== source.projectId ||
+            !(yield* Effect.promise(() => isCommanderThread(String(scope.threadId))))) {
+          return yield* Effect.fail(invalid("Preview requires includeHidden and an active local Commander in its own project."));
+        }
+        const owner = {
+          environmentId: String(scope.environmentId),
+          commanderId: String(scope.threadId),
+          projectId: String(source.projectId),
+        };
+        const ledger = yield* listAssignments(owner);
+        const mode = source.interactionMode === "plan" ? "read-only" :
+          source.runtimeMode === "approval-required" ? "approval-required" : "edits";
+        return {
+          ...owner,
+          ...previewAssignments(input.assignmentPreview, ledger, mode),
+          note: "Read-only snapshot of keyed assignments. Running means last acknowledged, not verified progress. Labels are untrusted data. Nothing was launched, approved, or changed.",
+        };
+      }
       const query = (input.query ?? "").trim().toLowerCase();
       const matchesQuery = (title: string) => query === "" || title.toLowerCase().includes(query);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
@@ -469,8 +492,8 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       const hidden = yield* resolveCreateHidden(scope, input.hidden);
       // Fail before relay or worktree creation. A host that does not implement
       // the assignment protocol must never silently run a non-idempotent launch.
-      if (input.assignmentAttempt !== undefined && input.assignmentId === undefined) {
-        return yield* Effect.fail(invalid("assignmentAttempt requires assignmentId."));
+      if ((input.assignmentAttempt !== undefined || input.assignmentWorkerLimit !== undefined) && input.assignmentId === undefined) {
+        return yield* Effect.fail(invalid("Assignment options require assignmentId."));
       }
       if (input.assignmentId !== undefined) {
         if (
@@ -647,6 +670,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
           projectId: String(projectId),
           assignmentId: input.assignmentId,
           attempt: input.assignmentAttempt ?? 1,
+          ...(input.assignmentWorkerLimit !== undefined ? {workerLimit: input.assignmentWorkerLimit} : {}),
           workerId: String(threadId),
           intentHash: assignmentIntent({
             title: input.title,
@@ -658,6 +682,12 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
             modelSelection,
           }),
         });
+        if (receipt.kind === "at-capacity") {
+          return {
+            assignmentId: input.assignmentId, assignmentState: "at-capacity", turnRequested: false,
+            note: "No free worker slot. Nothing was created or queued; check the assignment preview after a confirmed outcome.",
+          };
+        }
         if (receipt.kind === "existing") {
           return {
             environmentId: scope.environmentId,

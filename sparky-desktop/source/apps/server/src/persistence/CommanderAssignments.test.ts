@@ -81,6 +81,8 @@ describe("Commander assignment ledger", () => {
                       started.push(result.workerId);
                       yield* recordAssignmentState(result.workerId, "running");
                     }
+                    if (result.kind === "at-capacity")
+                      throw new Error("Unexpected capacity limit.");
                     workers.add(result.workerId);
                   }
                 }
@@ -97,6 +99,7 @@ describe("Commander assignment ledger", () => {
             claimAssignment({ ...base, assignmentId: "row-0", workerId: "restart" }),
           );
           expect(restart).toMatchObject({ kind: "existing", state: "running" });
+          if (restart.kind === "at-capacity") throw new Error("Missing worker on replay.");
           expect(left.has(restart.workerId)).toBe(true);
         } finally {
           yield* Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true }));

@@ -1,3 +1,6 @@
+mod context_window;
+
+use crate::context_window::parse_context_window_tokens;
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use clap::Parser;
 use futures::StreamExt;
@@ -99,7 +102,7 @@ struct Cli {
 
     #[arg(
         long,
-        help = "Provider-advertised context window, in tokens or k/m notation"
+        help = "Provider-advertised context window, in tokens or k/m/b notation"
     )]
     context_window: Option<String>,
 
@@ -219,38 +222,6 @@ fn configured_base_url(cli_value: Option<&str>, default: &str) -> String {
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| default.to_string())
-}
-
-fn parse_context_window_tokens(value: Option<&str>) -> anyhow::Result<Option<usize>> {
-    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-    let normalized = value.to_ascii_lowercase().replace(',', "");
-    let (number, multiplier) = if let Some(number) = normalized.strip_suffix('b') {
-        (number, 1_000_000_000_f64)
-    } else if let Some(number) = normalized.strip_suffix('m') {
-        (number, 1_000_000_f64)
-    } else if let Some(number) = normalized.strip_suffix('k') {
-        (number, 1_000_f64)
-    } else if let Some(number) = normalized.strip_suffix("tokens") {
-        (number, 1_f64)
-    } else {
-        (normalized.as_str(), 1_f64)
-    };
-    let amount: f64 = number
-        .trim()
-        .parse()
-        .map_err(|_| anyhow::anyhow!("Invalid context window '{value}'"))?;
-    let tokens = amount * multiplier;
-    anyhow::ensure!(
-        tokens.is_finite() && tokens > 0.0 && tokens.fract() == 0.0,
-        "Context window must be a positive whole number of tokens"
-    );
-    anyhow::ensure!(
-        tokens <= usize::MAX as f64,
-        "Context window is too large for this platform"
-    );
-    Ok(Some(tokens as usize))
 }
 
 fn write_stream_event(event: &AssistantMessageEvent) {

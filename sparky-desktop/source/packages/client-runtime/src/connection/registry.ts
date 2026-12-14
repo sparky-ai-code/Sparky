@@ -89,6 +89,13 @@ export class EnvironmentRegistry extends Context.Service<
       | ConnectionAttemptError
       | PlatformEnvironmentRemovalError
     >;
+    readonly setPaused: (
+      environmentId: EnvironmentId,
+      paused: boolean,
+    ) => Effect.Effect<
+      void,
+      Persistence.ConnectionPersistenceError | EnvironmentNotRegisteredError
+    >;
     readonly retryNow: (environmentId: EnvironmentId) => Effect.Effect<void>;
     readonly state: (
       environmentId: EnvironmentId,
@@ -259,7 +266,11 @@ export const make = Effect.gen(function* () {
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
           );
-          yield* supervisor.connect;
+          // A paused connection still needs a supervisor for cached reads and
+          // subscriptions, but neither acquisition nor a wakeup should dial it.
+          if (entry.target._tag === "PrimaryConnectionTarget" || !entry.target.paused) {
+            yield* supervisor.connect;
+          }
           yield* SubscriptionRef.update(serviceScopes, (current) => {
             const next = new Map(current);
             next.set(environmentId, { entry, supervisor, scope });
@@ -622,9 +633,46 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const setPaused = Effect.fn("EnvironmentRegistry.setPaused")(function* (
+    environmentId: EnvironmentId,
+    paused: boolean,
+  ) {
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const entry = yield* getEntry(environmentId);
+        const target = entry.target;
+        if (
+          target._tag === "PrimaryConnectionTarget" ||
+          (yield* Ref.get(platformEnvironmentIds)).has(environmentId) ||
+          !(yield* Ref.get(persistedTargetsByEnvironment)).has(environmentId)
+        ) {
+          return yield* new Persistence.ConnectionPersistenceError({
+            operation: "set-connection-pause",
+            message: "Only saved connections can be paused.",
+          });
+        }
+        if (Boolean(target.paused) === paused) return;
+
+        // Commit the preference before changing the active session. Replacing
+        // this lease cancels its own retry timers and local socket only; it
+        // does not call remove, clear cache, or shut down the SSH host.
+        const updated = yield* registrations.setPaused(target, paused);
+        yield* Ref.update(persistedTargetsByEnvironment, (current) =>
+          new Map(current).set(environmentId, updated),
+        );
+        yield* installEntryLocked({ ...entry, target: updated });
+      }).pipe(Effect.uninterruptible),
+    );
+  });
+
   const retryNow = (environmentId: EnvironmentId) =>
     acquireSupervisor(environmentId).pipe(
-      Effect.flatMap((supervisor) => supervisor.retryNow),
+      Effect.flatMap((supervisor) =>
+        supervisor.target._tag !== "PrimaryConnectionTarget" && supervisor.target.paused
+          ? Effect.void
+          : supervisor.retryNow,
+      ),
       Effect.catchTag("EnvironmentNotRegisteredError", () => Effect.void),
       Effect.withSpan("EnvironmentRegistry.retryNow"),
     );
@@ -666,6 +714,7 @@ export const make = Effect.gen(function* () {
     reconcilePlatform,
     remove,
     removeRelayEnvironments,
+    setPaused,
     retryNow,
     state,
     stateChanges,

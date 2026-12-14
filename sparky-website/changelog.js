@@ -357,10 +357,11 @@ for (const release of releases) {
   meta.className = "cl-meta";
   const version = document.createElement("a");
   version.className = "cl-version";
+  version.id = `${anchor}-version`;
   version.href = `#${anchor}`;
   version.textContent = label;
   version.setAttribute("aria-label", `${label} release notes`);
-  const date = document.createElement("time");
+  const date = document.createElement(release.publishedAt ? "time" : "span");
   date.className = "cl-date";
   if (release.publishedAt) {
     date.dateTime = release.publishedAt;
@@ -374,7 +375,9 @@ for (const release of releases) {
   const body = document.createElement("div");
   body.className = "cl-body";
   const heading = document.createElement("h2");
+  heading.id = `${anchor}-heading`;
   heading.textContent = release.name;
+  article.setAttribute("aria-labelledby", `${version.id} ${heading.id}`);
   const items = document.createElement("ul");
   for (const [text, ref] of release.entries) {
     const item = document.createElement("li");

@@ -1,11 +1,12 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalFetch:off - Electron main-process integration uses Node and browser-compatible APIs at this boundary.
-import { execFile as execFileCallback } from "node:child_process";
-import * as Fs from "node:fs/promises";
-import { createServer } from "node:http";
-import * as Path from "node:path";
-import { promisify } from "node:util";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
+import { HostProcessPlatform } from "@sparky/shared/hostProcess";
 import { app, safeStorage, shell } from "electron";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -18,7 +19,7 @@ import { GITHUB_OAUTH_SCOPE, githubUserRepositoriesPath } from "./githubOAuth.ts
 import { isDefinitiveGitHubAuthFailure } from "./githubResilience.ts";
 import { buildGitHubPullRequestReviewPayload } from "@sparky/shared/pullRequestReview";
 
-const execFile = promisify(execFileCallback);
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 declare const __SPARKY_GITHUB_CLIENT_ID__: string;
 declare const __SPARKY_GITHUB_AUTH_BROKER_URL__: string;
@@ -176,14 +177,6 @@ type GitHubCredentials = {
   refreshTokenExpiresAt: number | null;
 };
 
-type BrokerTokenResponse = {
-  access_token: string;
-  token_type: string;
-  expires_in: number | null;
-  refresh_token: string | null;
-  refresh_token_expires_in: number | null;
-};
-
 class GitHubBrokerError extends Error {
   readonly status: number;
 
@@ -234,16 +227,16 @@ let authPromise: Promise<void> | null = null;
 let authDetail: string | null = null;
 
 function credentialsPath(): string {
-  return Path.join(app.getPath("userData"), CREDENTIALS_FILE);
+  return NodePath.join(app.getPath("userData"), CREDENTIALS_FILE);
 }
 
 function legacyTokenPath(): string {
-  return Path.join(app.getPath("userData"), LEGACY_TOKEN_FILE);
+  return NodePath.join(app.getPath("userData"), LEGACY_TOKEN_FILE);
 }
 
 function securePersistenceAvailable(): boolean {
   if (!safeStorage.isEncryptionAvailable()) return false;
-  if (process.platform !== "linux") return true;
+  if (HostProcessPlatform.defaultValue() !== "linux") return true;
   try {
     return safeStorage.getSelectedStorageBackend() !== "basic_text";
   } catch {
@@ -273,7 +266,7 @@ function validCredentials(value: unknown): GitHubCredentials | null {
 }
 
 async function removeLegacyCredentialFile(): Promise<void> {
-  await Fs.rm(legacyTokenPath(), { force: true }).catch(() => undefined);
+  await NodeFSP.rm(legacyTokenPath(), { force: true }).catch(() => undefined);
 }
 
 async function loadCredentials(): Promise<GitHubCredentials | null> {
@@ -284,13 +277,14 @@ async function loadCredentials(): Promise<GitHubCredentials | null> {
     return null;
   }
   try {
-    const encrypted = await Fs.readFile(credentialsPath());
+    const encrypted = await NodeFSP.readFile(credentialsPath());
     const decoded = safeStorage.decryptString(encrypted);
     credentialsCache = validCredentials(JSON.parse(decoded));
-    if (!credentialsCache) await Fs.rm(credentialsPath(), { force: true }).catch(() => undefined);
+    if (!credentialsCache)
+      await NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined);
   } catch {
     credentialsCache = null;
-    await Fs.rm(credentialsPath(), { force: true }).catch(() => undefined);
+    await NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined);
   }
   return credentialsCache;
 }
@@ -298,19 +292,19 @@ async function loadCredentials(): Promise<GitHubCredentials | null> {
 async function saveCredentials(credentials: GitHubCredentials): Promise<void> {
   credentialsCache = credentials;
   if (!securePersistenceAvailable()) {
-    await Fs.rm(credentialsPath(), { force: true }).catch(() => undefined);
+    await NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined);
     return;
   }
-  await Fs.mkdir(Path.dirname(credentialsPath()), { recursive: true });
+  await NodeFSP.mkdir(NodePath.dirname(credentialsPath()), { recursive: true });
   const encrypted = safeStorage.encryptString(JSON.stringify(credentials));
-  await Fs.writeFile(credentialsPath(), encrypted, { mode: 0o600 });
+  await NodeFSP.writeFile(credentialsPath(), encrypted, { mode: 0o600 });
 }
 
 async function clearCredentials(): Promise<void> {
   credentialsCache = null;
   await Promise.all([
-    Fs.rm(credentialsPath(), { force: true }).catch(() => undefined),
-    Fs.rm(legacyTokenPath(), { force: true }).catch(() => undefined),
+    NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined),
+    NodeFSP.rm(legacyTokenPath(), { force: true }).catch(() => undefined),
   ]);
 }
 
@@ -573,17 +567,17 @@ export function ensureGitHubCliInstalled(): Promise<GitHubCliStatus> {
 }
 
 function randomBase64Url(bytes: number): string {
-  return randomBytes(bytes).toString("base64url");
+  return NodeCrypto.randomBytes(bytes).toString("base64url");
 }
 
 function pkceChallenge(verifier: string): string {
-  return createHash("sha256").update(verifier).digest("base64url");
+  return NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
 }
 
 function statesEqual(received: string, expected: string): boolean {
   const left = Buffer.from(received);
   const right = Buffer.from(expected);
-  return left.length === right.length && timingSafeEqual(left, right);
+  return left.length === right.length && NodeCrypto.timingSafeEqual(left, right);
 }
 
 function callbackHtml(success: boolean): string {
@@ -609,7 +603,7 @@ async function runAuthorizationCodeFlow(): Promise<void> {
     rejectCallback = reject;
   });
 
-  const server = createServer((request, response) => {
+  const server = NodeHttp.createServer((request, response) => {
     try {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       if (request.method !== "GET" || url.pathname !== OAUTH_CALLBACK_PATH) {
@@ -800,7 +794,7 @@ async function listRepositories(input: {
   }
 
   const localNames = new Set<string>();
-  for (const cwd of [...new Set(input.cwds)]) {
+  for (const cwd of new Set(input.cwds)) {
     const name = await resolveRepositoryName(cwd);
     if (name) localNames.add(name);
   }

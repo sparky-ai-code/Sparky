@@ -362,6 +362,10 @@ function updateRequest(path) {
   if (decoded.some((part) => !part || part === "." || part === ".." || part.includes("\\"))) return null;
   if (decoded.length === 1) {
     if (decoded[0] === "latest-mac.yml" || decoded[0] === "beta-mac.yml" || decoded[0] === "nightly-mac.yml") return { platform: "macos-arm64", name: decoded[0] === "beta-mac.yml" ? "beta-mac-arm64.yml" : decoded[0] === "nightly-mac.yml" ? "nightly-mac-arm64.yml" : decoded[0] };
+    // A redirected legacy feed can contain relative URLs. The updater
+    // requests those against its original flat base, not the redirect target.
+    const macPlatform = GITHUB_RELEASE_ASSETS.get(decoded[0]);
+    if (macPlatform?.startsWith("macos-")) return { platform: macPlatform, name: decoded[0] };
     if (decoded[0] === "latest-linux.yml") return { platform: "linux-x64", name: decoded[0] };
     return { platform: "windows-x64", name: decoded[0] };
   }
@@ -382,6 +386,17 @@ function updateRequest(path) {
     return { platform: `macos-${arch}`, name };
   }
   return null;
+}
+
+function findUpdateAsset(release, { platform, name }) {
+  const lookup = (filename) => release.files.find((file) => file.platform === platform && file.name === filename);
+  // New GitHub releases split the stable feed by architecture; older manifests
+  // store latest-mac.yml under each platform. Never fall back across platforms.
+  if (platform === "macos-arm64" || platform === "macos-x64") {
+    const stableFeed = platform === "macos-arm64" ? "latest-mac-arm64.yml" : "latest-mac-x64.yml";
+    if (name === "latest-mac.yml" || name === stableFeed) return lookup(stableFeed) ?? lookup("latest-mac.yml");
+  }
+  return lookup(name);
 }
 
 function redirect(url) {
@@ -479,7 +494,7 @@ async function handleRequest(request, env, executionContext) {
     // user-initiated installer calls, so keep them out of download analytics.
     const requested = update;
     if (!requested) return errorResponse("Update asset not found.", 404);
-    const file = release.files.find((candidate) => candidate.platform === requested.platform && candidate.name === requested.name);
+    const file = findUpdateAsset(release, requested);
     if (!file) return errorResponse("Update asset not found.", 404);
     if (release.githubLatestRelease && requested.name.endsWith(".yml")) return githubFeedResponse(request, release, file);
     return redirect(file.url);

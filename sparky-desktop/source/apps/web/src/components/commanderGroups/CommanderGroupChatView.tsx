@@ -1,6 +1,11 @@
+import type { CommanderIcon as CommanderIconValue } from "@sparky/contracts";
 import { ArrowUpIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { isElectron } from "../../env";
+import { cn } from "~/lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import { CommanderIcon } from "../CommanderIcon";
 import {
   buildChatBubbles,
   draftToSend,
@@ -15,19 +20,28 @@ import {
 /** Long-press time for touch, in milliseconds. Mouse uses double-click. */
 export const TAPBACK_LONG_PRESS_MS = 500;
 
+/** A group member: a Commander with the icon and title the sidebar already shows. */
+export interface CommanderGroupMember {
+  readonly threadId: string;
+  readonly title: string;
+  readonly icon: CommanderIconValue;
+}
+
 /**
  * Commander group chat: messages, short acknowledgments and replies only.
  * Tool activity never reaches the group, so the view shows none.
  */
 export function CommanderGroupChatView(props: {
   readonly title: string;
+  /** Member Commanders shown in the header, in group order. */
+  readonly members: readonly CommanderGroupMember[];
   readonly events: readonly GroupChatEvent[];
   /** Null until the server can take a message. The input stays disabled then. Resolves false if it was not stored. */
   readonly onSend: ((text: string) => Promise<boolean>) | null;
   /** Re-checks the typing state, so it can time out while the view is open. */
   readonly now?: () => number;
 }) {
-  const { title, events, onSend, now = Date.now } = props;
+  const { title, members, events, onSend, now = Date.now } = props;
   const [draft, setDraft] = useState("");
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   // Tapbacks the user adds here. They are not sent to the server: there is no user tapback RPC yet.
@@ -93,17 +107,43 @@ export function CommanderGroupChatView(props: {
   };
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-background" aria-label={`${title} group chat`}>
-      <header className="flex flex-col items-center gap-0.5 px-4 py-3">
-        <div className="text-[13px] font-semibold text-foreground">{title}</div>
-        <div className="text-[11px] text-muted-foreground">Group</div>
+    <section
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      aria-label={`${title} group chat`}
+    >
+      <header
+        className={cn(
+          "workspace-topbar flex min-w-0 items-center gap-3 border-b border-border px-3 sm:px-5",
+          isElectron ? "drag-region" : null,
+          COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+        )}
+      >
+        <h2
+          className="min-w-0 max-w-[40%] shrink-0 truncate text-sm font-medium text-foreground"
+          title={title}
+        >
+          {title}
+        </h2>
+        {members.length > 0 ? (
+          <ul aria-label="Members" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+            {members.map((member) => (
+              <li
+                key={member.threadId}
+                className="inline-flex max-w-[180px] shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              >
+                <CommanderIcon icon={member.icon} className="size-3.5 shrink-0" />
+                <span className="truncate">{member.title}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </header>
 
       <div
         ref={logRef}
         role="log"
         aria-live="polite"
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-3 pt-4 pb-2"
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-4 pt-4 pb-2 sm:px-6"
       >
         {bubbles.map((bubble, index) => {
           const previous = bubbles[index - 1];
@@ -125,7 +165,7 @@ export function CommanderGroupChatView(props: {
         {awaiting ? <TypingIndicator /> : null}
       </div>
 
-      <div className="flex items-end gap-2 bg-background px-3 pt-2 pb-[calc(14px+env(safe-area-inset-bottom))]">
+      <div className="flex items-end gap-2 bg-background px-4 pt-2 pb-[calc(14px+env(safe-area-inset-bottom))] sm:px-6">
         <div className="flex min-h-9 flex-1 items-end rounded-[18px] border border-input bg-card pr-1 pl-3">
           <textarea
             aria-label="Message"

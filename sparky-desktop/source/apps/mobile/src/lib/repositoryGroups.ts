@@ -1,11 +1,11 @@
 import * as Order from "effect/Order";
-import * as Arr from "effect/Array";
 import type { RepositoryIdentity } from "@sparky/contracts";
 
 import { scopedProjectKey } from "./scopedEntities";
-import { EnvironmentProject, EnvironmentThreadShell } from "@sparky/client-runtime/state/shell";
-
-const DateDescending = Order.flip(Order.Date);
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@sparky/client-runtime/state/models";
 
 export interface RepositoryProjectGroup {
   readonly key: string;
@@ -25,8 +25,22 @@ export interface RepositoryGroup {
   readonly projects: ReadonlyArray<RepositoryProjectGroup>;
 }
 
-function compareIsoDateDescending(left: string, right: string): number {
-  return new Date(right).getTime() - new Date(left).getTime();
+interface RepositoryBucket {
+  representative: EnvironmentProject;
+  projects: RepositoryProjectGroup[];
+  threadCount: number;
+  latestActivityAt: string;
+}
+
+function sortByActivity<T>(entries: T[], activityAt: (entry: T) => string): T[] {
+  if (entries.length < 2) {
+    return entries;
+  }
+  // Numeric order preserves Order.Date's invalid-dates-last behavior without Date objects.
+  return entries
+    .map((entry) => ({ entry, time: Date.parse(activityAt(entry)) }))
+    .sort((a, b) => Order.Number(b.time, a.time))
+    .map(({ entry }) => entry);
 }
 
 function deriveRepositoryGroupKey(project: EnvironmentProject): string {
@@ -74,15 +88,14 @@ export function groupProjectsByRepository(input: {
     }
   }
 
-  const grouped = new Map<string, RepositoryGroup>();
+  const grouped = new Map<string, RepositoryBucket>();
 
   for (const project of input.projects) {
     const key = deriveRepositoryGroupKey(project);
     const projectKey = scopedProjectKey(project.environmentId, project.id);
-    const threads = Arr.sortWith(
+    const threads = sortByActivity(
       threadsByProjectKey.get(projectKey) ?? [],
-      (s) => new Date(s.updatedAt ?? s.createdAt),
-      DateDescending,
+      (thread) => thread.updatedAt ?? thread.createdAt,
     );
 
     const latestActivityAt = deriveProjectLatestActivity(project, threads);
@@ -96,36 +109,38 @@ export function groupProjectsByRepository(input: {
     const existing = grouped.get(key);
     if (!existing) {
       grouped.set(key, {
-        key,
-        title: deriveRepositoryTitle(project),
-        subtitle: deriveRepositorySubtitle(project.repositoryIdentity),
-        repositoryIdentity: project.repositoryIdentity ?? null,
-        projectCount: 1,
+        representative: project,
+        projects: [projectGroup],
         threadCount: threads.length,
         latestActivityAt,
-        projects: [projectGroup],
       });
       continue;
     }
 
-    grouped.set(key, {
-      ...existing,
-      title: existing.repositoryIdentity ? existing.title : deriveRepositoryTitle(project),
-      subtitle: existing.subtitle ?? deriveRepositorySubtitle(project.repositoryIdentity),
-      repositoryIdentity: existing.repositoryIdentity ?? project.repositoryIdentity ?? null,
-      projectCount: existing.projectCount + 1,
-      threadCount: existing.threadCount + threads.length,
-      latestActivityAt:
-        compareIsoDateDescending(existing.latestActivityAt, latestActivityAt) > 0
-          ? latestActivityAt
-          : existing.latestActivityAt,
-      projects: Arr.sortWith(
-        [...existing.projects, projectGroup],
-        (s) => new Date(s.latestActivityAt),
-        DateDescending,
-      ),
+    existing.projects.push(projectGroup);
+    existing.threadCount += threads.length;
+    if (!existing.representative.repositoryIdentity) {
+      existing.representative = project;
+    }
+    if (Date.parse(latestActivityAt) > Date.parse(existing.latestActivityAt)) {
+      existing.latestActivityAt = latestActivityAt;
+    }
+  }
+
+  // Resolve metadata in input order, but sort each completed repository only once.
+  const groups: RepositoryGroup[] = [];
+  for (const [key, { representative, projects, threadCount, latestActivityAt }] of grouped) {
+    groups.push({
+      key,
+      title: deriveRepositoryTitle(representative),
+      subtitle: deriveRepositorySubtitle(representative.repositoryIdentity),
+      repositoryIdentity: representative.repositoryIdentity ?? null,
+      projectCount: projects.length,
+      threadCount,
+      latestActivityAt,
+      projects: sortByActivity(projects, (entry) => entry.latestActivityAt),
     });
   }
 
-  return Arr.sortWith(grouped.values(), (s) => new Date(s.latestActivityAt), DateDescending);
+  return sortByActivity(groups, (group) => group.latestActivityAt);
 }

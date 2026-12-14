@@ -43,20 +43,14 @@ export const CommanderGroupMessageEvent = Schema.Struct({
 });
 export type CommanderGroupMessageEvent = typeof CommanderGroupMessageEvent.Type;
 
-/**
- * A tapback on a message in the group, left by a Commander or by the user.
- * - `commanderId` is the Commander that left it, or null when the user did.
- * - `removed: true` cancels an earlier tapback of the same kind by the same reactor
- *   (the user tapping it again). Absent or false means the tapback was added.
- */
+/** A tapback a Commander leaves on a message in the group. */
 export const CommanderGroupReactionEvent = Schema.Struct({
   type: Schema.Literal("reaction"),
   id: Schema.String,
   groupId: Schema.String,
   targetMessageId: Schema.String,
-  commanderId: Schema.NullOr(Schema.String),
+  commanderId: Schema.String,
   tapback: CommanderGroupTapback,
-  removed: Schema.optional(Schema.Boolean),
   createdAt: Schema.String,
 });
 export type CommanderGroupReactionEvent = typeof CommanderGroupReactionEvent.Type;

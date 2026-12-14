@@ -170,8 +170,6 @@ import {
   CommanderGroupDeleteInput,
   CommanderGroupListResult,
   CommanderGroupMembersInput,
-  CommanderGroupReactInput,
-  CommanderGroupReactResult,
   CommanderGroupRecord,
   CommanderGroupListMessagesInput,
   CommanderGroupListMessagesResult,
@@ -367,7 +365,6 @@ export const WS_METHODS = {
   commanderGroupRemoveMembers: "commanderGroup.removeMembers",
   commanderGroupDelete: "commanderGroup.delete",
   commanderGroupSendMessage: "commanderGroup.sendMessage",
-  commanderGroupReact: "commanderGroup.react",
   commanderGroupListMessages: "commanderGroup.listMessages",
   subscribeCommanderGroupEvents: "subscribeCommanderGroupEvents",
 } as const;
@@ -725,12 +722,6 @@ export const WsCommanderGroupDeleteRpc = Rpc.make(WS_METHODS.commanderGroupDelet
 export const WsCommanderGroupSendMessageRpc = Rpc.make(WS_METHODS.commanderGroupSendMessage, {
   payload: CommanderGroupSendMessageInput,
   success: CommanderGroupSendMessageResult,
-  error: CommanderGroupRpcError,
-});
-
-export const WsCommanderGroupReactRpc = Rpc.make(WS_METHODS.commanderGroupReact, {
-  payload: CommanderGroupReactInput,
-  success: CommanderGroupReactResult,
   error: CommanderGroupRpcError,
 });
 
@@ -1207,7 +1198,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsCommanderGroupRemoveMembersRpc,
   WsCommanderGroupDeleteRpc,
   WsCommanderGroupSendMessageRpc,
-  WsCommanderGroupReactRpc,
   WsCommanderGroupListMessagesRpc,
   WsSubscribeCommanderGroupEventsRpc,
   WsOrchestrationDispatchCommandRpc,

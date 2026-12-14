@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@sparky/shared/Net";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -45,7 +46,7 @@ const makeSuccessfulProcess = (stdout: string) => {
   });
 };
 
-const makeRunningProcess = (onKill: () => void) => {
+const makeRunningProcess = (onKill: () => void, isRunning = () => true) => {
   let finish: ((exitCode: ChildProcessSpawner.ExitCode) => void) | null = null;
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(123),
@@ -58,7 +59,7 @@ const makeRunningProcess = (onKill: () => void) => {
         finish = null;
       });
     }),
-    isRunning: Effect.succeed(true),
+    isRunning: Effect.sync(isRunning),
     kill: () =>
       Effect.sync(() => {
         onKill();
@@ -337,6 +338,117 @@ describe("ssh tunnel scripts", () => {
       assert.equal(result.credential, "LCL4R2TPHDKQ");
     }).pipe(Effect.provide(processLayer));
   });
+
+  it.effect("leaves a slow server alone and repairs only a confirmed lost local forward", () => {
+    let slow = false;
+    let lostFirstForward = false;
+    let launches = 0;
+    let stops = 0;
+    let forwards = 0;
+    const target = { alias: "lab", hostname: "lab.example.test", username: "test", port: 22 };
+    const spawner = ChildProcessSpawner.make((command) =>
+      Effect.sync(() => {
+        const args = commandArgs(command);
+        if (args.includes("-N")) {
+          const number = ++forwards;
+          assert.include(args, "41773:127.0.0.1:3901");
+          return makeRunningProcess(
+            () => {},
+            () => number !== 1 || !lostFirstForward,
+          );
+        }
+        if (args.includes("sh") && args.includes("--")) {
+          launches++;
+          return makeSuccessfulProcess('{"remotePort":3901,"serverKind":"managed"}\n');
+        }
+        if (args.includes("sh")) {
+          stops++;
+          return makeSuccessfulProcess('{"stopped":true}\n');
+        }
+        return makeSuccessfulProcess("\n");
+      }),
+    );
+    const http = HttpClient.make((request) =>
+      slow
+        ? Effect.never
+        : Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 200 }))),
+    );
+    const layer = Layer.mergeAll(
+      NodeServices.layer,
+      TestClock.layer(),
+      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Layer.succeed(HttpClient.HttpClient, http),
+      Layer.succeed(NetService.NetService, testNetService),
+      SshPasswordPrompt.disabledLayer,
+      SshEnvironmentManager.layer(),
+    );
+    return Effect.gen(function* () {
+      const manager = yield* SshEnvironmentManager;
+      const first = yield* manager.ensureEnvironment(target);
+      slow = true;
+      const retry = yield* Effect.forkChild(Effect.flip(manager.ensureEnvironment(target)));
+      yield* TestClock.adjust("3 seconds");
+      assert.equal((yield* Fiber.join(retry))._tag, "SshReadinessError");
+      assert.deepEqual({ launches, stops, forwards }, { launches: 1, stops: 0, forwards: 1 });
+      slow = false;
+      const ready = yield* manager.ensureEnvironment(target);
+      assert.equal(ready.remotePort, first.remotePort);
+      lostFirstForward = true;
+      const restored = yield* Effect.all(
+        [manager.ensureEnvironment(target), manager.ensureEnvironment(target)],
+        { concurrency: "unbounded" },
+      );
+      assert.deepEqual(
+        restored.map((record) => record.remotePort),
+        [3901, 3901],
+      );
+      assert.deepEqual({ launches, stops, forwards }, { launches: 1, stops: 0, forwards: 2 });
+      yield* manager.disconnectEnvironment(target);
+      assert.equal(stops, 1);
+    }).pipe(Effect.provide(layer), Effect.scoped);
+  });
+
+  it.effect("discards a late local connection result after explicit disconnect", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let forwards = 0;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          const args = commandArgs(command);
+          if (args.includes("-N")) {
+            forwards++;
+            return makeRunningProcess(() => {});
+          }
+          if (args.includes("sh") && args.includes("--")) {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            return makeSuccessfulProcess('{"remotePort":3901,"serverKind":"managed"}\n');
+          }
+          if (args.includes("sh")) return makeSuccessfulProcess('{"stopped":true}\n');
+          return makeSuccessfulProcess("\n");
+        }),
+      );
+      const layer = Layer.mergeAll(
+        NodeServices.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, testHttpClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshPasswordPrompt.disabledLayer,
+        SshEnvironmentManager.layer(),
+      );
+      const target = { alias: "lab", hostname: "lab.example.test", username: "test", port: 22 };
+      yield* Effect.gen(function* () {
+        const manager = yield* SshEnvironmentManager;
+        const opening = yield* Effect.forkChild(Effect.result(manager.ensureEnvironment(target)));
+        yield* Deferred.await(started);
+        yield* manager.disconnectEnvironment(target);
+        yield* Deferred.succeed(release, undefined);
+        assert.isTrue(Result.isFailure(yield* Fiber.join(opening)));
+        assert.equal(forwards, 0);
+      }).pipe(Effect.provide(layer), Effect.scoped);
+    }),
+  );
 
   it.effect("closes the tunnel scope and starts fresh after disconnect", () => {
     const spawnedCommands: Array<ReadonlyArray<string>> = [];

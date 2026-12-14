@@ -51,7 +51,8 @@ export function markdownToSpeechText(markdown: string): string {
   text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
   text = text.replace(/`([^`]*)`/g, "$1");
-  text = text.replace(/<[^>]+>/g, " ");
+  // A comparison like "x < 5" must not eat everything up to the next ">" or HTML tag.
+  text = text.replace(/<(?:\/?[A-Za-z]|[!?])[^<>]*>/g, " ");
 
   text = text.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "");
   text = text

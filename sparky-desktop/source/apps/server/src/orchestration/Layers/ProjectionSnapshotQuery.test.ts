@@ -1668,6 +1668,65 @@ projectionSnapshotLayer("ProjectionSnapshotQuery message windowing", (it) => {
     }),
   );
 
+  it.effect("pages across equal timestamps using message IDs as an exclusive tie-breaker", () =>
+    Effect.gen(function* () {
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedThreadWithMessages(sql, 7);
+      yield* sql`
+        UPDATE projection_thread_messages
+        SET created_at = ${timestampAt(3)}
+        WHERE thread_id = ${windowThreadId}
+          AND message_id BETWEEN ${messageIdAt(1)} AND ${messageIdAt(5)}
+      `;
+
+      const middle = Option.getOrThrow(
+        yield* snapshotQuery.getThreadMessagePage(windowThreadId, {
+          beforeMessageId: messageIdAt(4),
+          limit: 2,
+        }),
+      );
+      assert.deepStrictEqual(
+        middle.messages.map((message) => message.id),
+        indexRange(2, 4),
+      );
+      assert.isTrue(middle.hasOlderMessages);
+
+      const oldest = Option.getOrThrow(
+        yield* snapshotQuery.getThreadMessagePage(windowThreadId, {
+          beforeMessageId: messageIdAt(2),
+          limit: 2,
+        }),
+      );
+      assert.deepStrictEqual(
+        oldest.messages.map((message) => message.id),
+        indexRange(0, 2),
+      );
+      assert.isFalse(oldest.hasOlderMessages);
+    }),
+  );
+
+  it.effect("returns no messages when a cursor belongs to another thread", () =>
+    Effect.gen(function* () {
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedThreadWithMessages(sql, 4);
+      yield* sql`
+        UPDATE projection_thread_messages
+        SET thread_id = 'another-thread'
+        WHERE message_id = ${messageIdAt(3)}
+      `;
+
+      const page = Option.getOrThrow(
+        yield* snapshotQuery.getThreadMessagePage(windowThreadId, {
+          beforeMessageId: messageIdAt(3),
+          limit: 2,
+        }),
+      );
+      assert.deepStrictEqual(page, { messages: [], hasOlderMessages: false });
+    }),
+  );
+
   it.effect("returns an empty page for an unknown cursor and none for a missing thread", () =>
     Effect.gen(function* () {
       const snapshotQuery = yield* ProjectionSnapshotQuery;

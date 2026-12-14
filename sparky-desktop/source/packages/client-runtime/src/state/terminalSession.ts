@@ -122,6 +122,60 @@ export function combineTerminalSessionState(
   };
 }
 
+// The stream feeds each immutable result back into the reducer. Only cache
+// well-formed buffers: a split surrogate can change the previous byte count.
+const bufferBytes = new WeakMap<TerminalBufferState, number>();
+
+function isWellFormed(text: string & { isWellFormed?: () => boolean }): boolean {
+  return text.isWellFormed?.() ?? !/[\uD800-\uDFFF]/u.test(text);
+}
+
+function appendTerminalOutput(
+  current: TerminalBufferState,
+  data: string,
+  maxBufferBytes: number,
+): TerminalBufferState {
+  const next = {
+    ...current,
+    buffer: current.buffer + data,
+    status: current.status === "closed" ? "running" : current.status,
+    error: null,
+    version: current.version + 1,
+  } satisfies TerminalBufferState;
+  // Each UTF-16 code unit accounts for at most three UTF-8 bytes.
+  if (next.buffer.length * 3 <= maxBufferBytes) return next;
+
+  const previousBytes = bufferBytes.get(current);
+  const unmeasured = previousBytes === undefined ? next.buffer : data;
+  if (
+    !Number.isInteger(maxBufferBytes) ||
+    // Use the native trim for a paste that could fill the buffer on its own
+    // or a smaller cap that might otherwise retain a large backing string.
+    data.length * 3 >= maxBufferBytes ||
+    current.buffer.length > maxBufferBytes ||
+    !isWellFormed(unmeasured)
+  ) {
+    next.buffer = trimBufferToBytes(next.buffer, maxBufferBytes);
+    return next;
+  }
+
+  let bytes = (previousBytes ?? 0) + textEncoder.encode(unmeasured).byteLength;
+  let start = 0;
+  while (bytes > maxBufferBytes) {
+    const point = next.buffer.codePointAt(start)!;
+    bytes -= point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    start += point < 0x10000 ? 1 : 2;
+  }
+  // TextDecoder consumes a leading BOM only when decoding a trimmed suffix.
+  if (start > 0 && next.buffer.charCodeAt(start) === 0xfeff) {
+    bytes -= 3;
+    start += 1;
+  }
+  next.buffer = next.buffer.slice(start);
+  bufferBytes.set(next, bytes);
+  return next;
+}
+
 export function applyTerminalAttachStreamEvent(
   current: TerminalBufferState,
   event: TerminalAttachStreamEvent,
@@ -132,13 +186,7 @@ export function applyTerminalAttachStreamEvent(
     case "restarted":
       return terminalBufferStateFromSnapshot(event.snapshot, maxBufferBytes);
     case "output":
-      return {
-        ...current,
-        buffer: trimBufferToBytes(`${current.buffer}${event.data}`, maxBufferBytes),
-        status: current.status === "closed" ? "running" : current.status,
-        error: null,
-        version: current.version + 1,
-      };
+      return appendTerminalOutput(current, event.data, maxBufferBytes);
     case "cleared":
       return {
         ...current,

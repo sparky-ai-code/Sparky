@@ -98,26 +98,23 @@ impl OpenAiProvider {
             body["prompt_cache_key"] = json!(cache_key);
         }
     }
-}
 
-#[async_trait]
-impl LlmProvider for OpenAiProvider {
-    fn provider_name(&self) -> &str {
-        self.provider_name
-    }
-
-    async fn complete(
+    fn request_body(
         &self,
         messages: &[Message],
         options: &CompletionOptions,
-    ) -> anyhow::Result<Message> {
-        self.validate_api_key()?;
+        stream: bool,
+    ) -> Value {
         let formatted = openai_messages(messages);
         let mut body = json!({
             "model": options.model,
             "messages": formatted,
         });
 
+        if stream {
+            body["stream"] = json!(true);
+            body["stream_options"] = json!({ "include_usage": true });
+        }
         if let Some(temp) = options.temperature {
             body["temperature"] = json!(temp);
         }
@@ -132,7 +129,17 @@ impl LlmProvider for OpenAiProvider {
             body["tools"] = json!(openai_tools(&options.tools));
         }
         self.apply_prompt_cache_key(&mut body, messages, options.prompt_cache);
+        body
+    }
 
+    async fn send_request(
+        &self,
+        messages: &[Message],
+        options: &CompletionOptions,
+        stream: bool,
+    ) -> anyhow::Result<reqwest::Response> {
+        self.validate_api_key()?;
+        let body = self.request_body(messages, options, stream);
         let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
         let resp = send_with_retry(self.provider_name, || async {
             let mut req = self
@@ -165,7 +172,22 @@ impl LlmProvider for OpenAiProvider {
                 hint
             );
         }
+        Ok(resp)
+    }
+}
 
+#[async_trait]
+impl LlmProvider for OpenAiProvider {
+    fn provider_name(&self) -> &str {
+        self.provider_name
+    }
+
+    async fn complete(
+        &self,
+        messages: &[Message],
+        options: &CompletionOptions,
+    ) -> anyhow::Result<Message> {
+        let resp = self.send_request(messages, options, false).await?;
         let val: Value = resp.json().await?;
         let choice = &val["choices"][0]["message"];
         let content_str = choice["content"].as_str().unwrap_or("").to_string();
@@ -197,63 +219,7 @@ impl LlmProvider for OpenAiProvider {
         messages: &[Message],
         options: &CompletionOptions,
     ) -> anyhow::Result<EventStream> {
-        self.validate_api_key()?;
-        let formatted = openai_messages(messages);
-        let mut body = json!({
-            "model": options.model,
-            "messages": formatted,
-            "stream": true,
-            "stream_options": { "include_usage": true }
-        });
-
-        if let Some(temp) = options.temperature {
-            body["temperature"] = json!(temp);
-        }
-        if let Some(max) = options.max_tokens {
-            body["max_tokens"] = json!(max);
-        }
-        if let Some(effort) = options.reasoning_effort.as_deref() {
-            body["reasoning_effort"] = json!(effort);
-        }
-
-        if !options.tools.is_empty() {
-            body["tools"] = json!(openai_tools(&options.tools));
-        }
-        self.apply_prompt_cache_key(&mut body, messages, options.prompt_cache);
-
-        let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
-        let resp = send_with_retry(self.provider_name, || async {
-            let mut req = self
-                .client
-                .post(format!("{}/chat/completions", self.base_url))
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(encoded.bytes.clone());
-            if encoded.compressed {
-                req = req.header(reqwest::header::CONTENT_ENCODING, "gzip");
-            }
-            if !self.api_key.is_empty() {
-                req = req.bearer_auth(&self.api_key);
-            }
-            req.send().await
-        })
-        .await?;
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let err_text = resp.text().await?;
-            let hint = if matches!(status.as_u16(), 401 | 403) {
-                " Check that the API key is valid and authorized for this model."
-            } else {
-                ""
-            };
-            anyhow::bail!(
-                "{} API error (HTTP {}): {}{}",
-                self.provider_label,
-                status,
-                err_text,
-                hint
-            );
-        }
-
+        let resp = self.send_request(messages, options, true).await?;
         Ok(stream_parser::openai(resp))
     }
 }
@@ -266,6 +232,36 @@ mod tests {
         let mut first_user = Message::user("first turn");
         first_user.timestamp = Some(1_725_000_000_123);
         vec![Message::system("system"), first_user]
+    }
+
+    #[test]
+    fn only_streaming_requests_include_usage_options() {
+        let provider = OpenAiProvider::new("test-key", None);
+        let messages = cache_test_messages();
+        let options = CompletionOptions {
+            temperature: Some(0.25),
+            max_tokens: Some(128),
+            reasoning_effort: Some("high".into()),
+            tools: vec![crate::ToolParamSchema {
+                name: "read".into(),
+                description: "Read a file".into(),
+                parameters: json!({"type": "object"}),
+            }],
+            ..Default::default()
+        };
+        let mut expected = json!({
+            "model": options.model,
+            "messages": openai_messages(&messages),
+            "temperature": 0.25,
+            "max_tokens": 128,
+            "reasoning_effort": "high",
+            "tools": openai_tools(&options.tools),
+            "prompt_cache_key": "sparky-1725000000123"
+        });
+        assert_eq!(provider.request_body(&messages, &options, false), expected);
+        expected["stream"] = json!(true);
+        expected["stream_options"] = json!({ "include_usage": true });
+        assert_eq!(provider.request_body(&messages, &options, true), expected);
     }
 
     #[test]

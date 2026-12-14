@@ -3,7 +3,12 @@ import type {
   EnvironmentThread,
   EnvironmentThreadShell,
 } from "@sparky/client-runtime/state/shell";
-import type { EnvironmentId, MessageId, ScopedThreadRef, TurnId } from "@sparky/contracts";
+import {
+  MessageId,
+  type EnvironmentId,
+  type ScopedThreadRef,
+  type TurnId,
+} from "@sparky/contracts";
 import * as Schema from "effect/Schema";
 import { isLatestTurnSettled } from "../../session-logic";
 
@@ -36,7 +41,10 @@ type Detail = Pick<
   | "pendingTurnHidden"
 > & {
   messages: ReadonlyArray<
-    Pick<EnvironmentThread["messages"][number], "id" | "turnId" | "role" | "hidden" | "streaming">
+    Pick<
+      EnvironmentThread["messages"][number],
+      "id" | "turnId" | "role" | "hidden" | "streaming" | "updatedAt"
+    >
   >;
   checkpoints: ReadonlyArray<
     Pick<
@@ -132,7 +140,12 @@ export function signals(chat: Chat): Entry[] {
 
 // Rebuild markers on demand from the loaded history, including missed
 // checkpoints. Don't ascribe completion to an arbitrary assistant message.
-export function results(chat: Chat, detail: Detail | null, live: boolean): Entry[] | null {
+export function results(
+  chat: Chat,
+  detail: Detail | null,
+  live: boolean,
+  reminders: Preferences["reminders"] = [],
+): Entry[] | null {
   const shell = chat.shell;
   if (
     !live ||
@@ -150,12 +163,11 @@ export function results(chat: Chat, detail: Detail | null, live: boolean): Entry
     return null;
 
   const hidden = new Set(detail.hiddenTurnIds);
-  const visible = new Map<MessageId, TurnId>();
+  const visible = new Map<MessageId, Detail["messages"][number]>();
   for (const message of detail.messages) {
     if (message.turnId === null) continue;
     if (message.hidden) hidden.add(message.turnId);
-    else if (message.role === "assistant" && !message.streaming)
-      visible.set(message.id, message.turnId);
+    else if (message.role === "assistant" && !message.streaming) visible.set(message.id, message);
   }
 
   const latest = shell.latestTurn;
@@ -170,7 +182,7 @@ export function results(chat: Chat, detail: Detail | null, live: boolean): Entry
       !time ||
       !messageId ||
       hidden.has(turnId) ||
-      visible.get(messageId) !== turnId ||
+      visible.get(messageId)?.turnId !== turnId ||
       shell.session?.activeTurnId === turnId
     )
       return;
@@ -197,6 +209,21 @@ export function results(chat: Chat, detail: Detail | null, live: boolean): Entry
   }
   if (latest?.state === "completed" && isLatestTurnSettled(latest, shell.session)) {
     add(latest.turnId, latest.assistantMessageId, latest.completedAt, latestOrdinal);
+  }
+  // A new question can replace the latest turn before its checkpoint exists.
+  // Retain a previously selected reminder only if its exact visible assistant
+  // message still matches this chat and turn. Never reconstruct missing text.
+  for (const reminder of reminders) {
+    if (reminder.chatKey !== chat.key) continue;
+    const message = visible.get(reminder.messageId);
+    if (
+      !message?.turnId ||
+      message.turnId === latest?.turnId ||
+      reminder.key !== key(chat.key, "result", message.turnId) ||
+      detail.checkpoints.some((checkpoint) => checkpoint.turnId === message.turnId)
+    )
+      continue;
+    add(message.turnId, message.id, message.updatedAt, 0);
   }
   return [...rows.values()];
 }
@@ -233,6 +260,7 @@ export const CatchUpSchema = Schema.Struct({
     Schema.Struct({
       key: Schema.String,
       chatKey: Schema.String,
+      messageId: MessageId,
       at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 253402300799999 })),
     }),
   ),
@@ -268,7 +296,8 @@ export function review(state: Preferences, entry: Entry, reviewed: boolean): Pre
 export function remind(state: Preferences, entry: Entry, at: number | null): Preferences {
   if (entry.kind !== "result") return state;
   const reminders = state.reminders.filter((item) => item.key !== entry.key);
-  if (at !== null) reminders.push({ key: entry.key, chatKey: entry.chat.key, at });
+  if (at !== null)
+    reminders.push({ key: entry.key, chatKey: entry.chat.key, messageId: entry.messageId, at });
   return { ...state, reminders };
 }
 

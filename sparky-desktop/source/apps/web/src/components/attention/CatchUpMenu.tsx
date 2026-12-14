@@ -115,6 +115,7 @@ function AccountCatchUp({ userId }: { userId: string | null }) {
             chat,
             synced ? get(environmentThreadDetails.detailAtom(chat.ref)) : null,
             synced,
+            reminders,
           );
           if (current) entries.push(...current);
           else pendingDetails++;

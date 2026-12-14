@@ -61,6 +61,7 @@ const messages = checkpoints.map((t) => ({
   turnId: t.turnId,
   role: "assistant" as const,
   streaming: false,
+  updatedAt: time,
   text: "Private agent reply",
 }));
 const detail = { ...shell, deletedAt: null, checkpoints, messages };
@@ -294,5 +295,26 @@ describe("Catch up", () => {
       changed: false,
       pending: true,
     });
+  });
+
+  it("recovers a selected result after a new question replaces the latest turn without a checkpoint", () => {
+    const stored = restart(remind(review(emptyPreferences, entries[2]!, true), entries[2]!, 100));
+    const next = { ...chat, shell: { ...shell, latestTurn: turn("D"), hasPendingUserInput: true } };
+    const updated = { ...detail, checkpoints: [], latestTurn: turn("D") };
+    const restored = results(next, updated, true, stored.reminders)!;
+    expect(restored).toHaveLength(1);
+    expect(entrySearch(restored[0]!, "jump")).toEqual({
+      messageId: "msg-C",
+      focusRequestId: "jump",
+    });
+    const rows = attentionRows([...signals(next), ...restored], stored, 101);
+    expect(rows[0]).toMatchObject({ due: true, reviewed: true });
+    expect(rows[1]?.entry.kind).toBe("question");
+    expect(results(next, { ...updated, messages: [] }, true, stored.reminders)).toEqual([]);
+    expect(
+      results(next, { ...updated, hiddenTurnIds: [TurnId.make("C")] }, true, stored.reminders),
+    ).toEqual([]);
+    const wrongTurn = stored.reminders.map((r) => ({ ...r, messageId: MessageId.make("msg-B") }));
+    expect(results(next, updated, true, wrongTurn)).toEqual([]);
   });
 });

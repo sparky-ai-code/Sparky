@@ -34,6 +34,20 @@ describe("semver helpers", () => {
     expect(compareSemverVersions("1.0.0-rc-hotfix.5", "1.0.0-rc-hotfix.10")).toBeLessThan(0);
   });
 
+  it("compares timestamp-sized prerelease identifiers without losing precision", () => {
+    const earlier = "1.2.3-nightly.20261214083812000+linux";
+    const later = "1.2.3-nightly.20261214083812001+mac";
+    expect(compareSemverVersions(earlier, later)).toBeLessThan(0);
+    expect(compareSemverVersions(later, earlier)).toBeGreaterThan(0);
+    expect(compareSemverVersions(earlier, earlier)).toBe(0);
+  });
+
+  it("rejects empty prerelease identifiers instead of treating them as a release", () => {
+    expect(parseSemver("1.2.3-+linux")).toBe(null);
+    expect(parseSemver("1.2.3-rc..1+linux")).toBe(null);
+    expect(parseSemver("1.2.3-rc.")).toBe(null);
+  });
+
   it("orders nonnumeric prerelease identifiers by ASCII rather than locale", () => {
     expect(compareSemverVersions("1.0.0-A", "1.0.0-a")).toBeLessThan(0);
   });

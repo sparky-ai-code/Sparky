@@ -1649,5 +1649,86 @@
     "cwd": "sparky-desktop/source/apps/web",
     "file": "src/selectiveHandoff.test.ts",
     "testName": "preserves an unsent sibling draft sharing the same logical project slot"
+  },
+  {
+    "id": "usage.price-snapshot",
+    "ideaIds": [
+      "F07A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/orchestration/Layers/ProviderRuntimeIngestion.test.ts",
+    "testName": "freezes list pricing against the reported model rather than the thread picker at ingestion"
+  },
+  {
+    "id": "usage.route-provenance",
+    "ideaIds": [
+      "F07A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/provider/Layers/SparkyAdapter.test.ts",
+    "testName": "records the requested model and actual CLI route separately without certifying either"
+  },
+  {
+    "id": "usage.provider-reconciliation",
+    "ideaIds": [
+      "F07A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/provider/Layers/claudeCodeProcess.test.ts",
+    "testName": "accepts one provider model only when all Claude request counters reconcile"
+  },
+  {
+    "id": "usage.running-balance",
+    "ideaIds": [
+      "F07B"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/account/usageTelemetry.test.ts",
+    "testName": "deduplicates replayed requests and uses only the last session balance for a completed turn"
+  },
+  {
+    "id": "usage.local-estimate-only",
+    "ideaIds": [
+      "F07A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/account/usageTelemetry.test.ts",
+    "testName": "keeps mixed-model estimates local and never reports the picker as the executed model"
+  },
+  {
+    "id": "usage.unverified-render",
+    "ideaIds": [
+      "F07A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/chat/ThreadUsageChip.test.tsx",
+    "testName": "renders a route without provider proof as unverified and not zero dollars"
+  },
+  {
+    "id": "usage.mixed-history",
+    "ideaIds": [
+      "F07A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/chat/threadUsage.logic.test.ts",
+    "testName": "reopens two model receipts at the original 35 cents after changing the picker"
+  },
+  {
+    "id": "usage.unique-requests",
+    "ideaIds": [
+      "F07B"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/chat/threadUsage.logic.test.ts",
+    "testName": "counts each stable activity once and preserves totals from requests with and without explicit counters"
+  },
+  {
+    "id": "usage.cache-semantics",
+    "ideaIds": [
+      "F07B"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/chat/threadUsage.logic.test.ts",
+    "testName": "splits inclusive cached input and additive cache reads without charging twice"
   }
 ]

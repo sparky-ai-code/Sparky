@@ -2,6 +2,7 @@ import {
   ConnectionPersistenceError,
   ConnectionRegistrationStore,
   ConnectionTargetStore,
+  makeConnectionPauseWriter,
   registerConnectionInCatalog,
   removeConnectionFromCatalog,
   removeCatalogValue,
@@ -40,6 +41,7 @@ export const connectionStorageLayer = Layer.effectContext(
       ),
     });
     const registrationStore = ConnectionRegistrationStore.of({
+      setPaused: makeConnectionPauseWriter(catalog),
       register: (registration) =>
         catalog
           .update((document) => registerConnectionInCatalog(document, registration))

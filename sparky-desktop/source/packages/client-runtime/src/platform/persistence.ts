@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { ConnectionRegistration } from "../connection/catalog.ts";
-import type { ConnectionTarget } from "../connection/model.ts";
+import type { ConnectionTarget, PersistedConnectionTarget } from "../connection/model.ts";
 
 export class ConnectionPersistenceError extends Schema.TaggedErrorClass<ConnectionPersistenceError>()(
   "ConnectionPersistenceError",
@@ -21,6 +21,7 @@ export class ConnectionPersistenceError extends Schema.TaggedErrorClass<Connecti
       "list-targets",
       "register-connection",
       "remove-connection",
+      "set-connection-pause",
       "load-shell",
       "save-shell",
       "load-thread",
@@ -49,6 +50,10 @@ export class ConnectionRegistrationStore extends Context.Service<
     readonly register: (
       registration: ConnectionRegistration,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
+    readonly setPaused: (
+      target: PersistedConnectionTarget,
+      paused: boolean,
+    ) => Effect.Effect<PersistedConnectionTarget, ConnectionPersistenceError>;
     readonly remove: (target: ConnectionTarget) => Effect.Effect<void, ConnectionPersistenceError>;
   }
 >()("@sparky/client-runtime/platform/persistence/ConnectionRegistrationStore") {}

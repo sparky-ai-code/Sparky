@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 
 import {
@@ -5,7 +7,13 @@ import {
   ConnectionCredential,
   ConnectionProfile,
 } from "../connection/catalog.ts";
-import { type ConnectionTarget, PersistedConnectionTarget } from "../connection/model.ts";
+import {
+  type ConnectionTarget,
+  type ConnectionTransientError,
+  PersistedConnectionTarget,
+  withConnectionPause,
+} from "../connection/model.ts";
+import { ConnectionPersistenceError } from "./persistence.ts";
 import * as TokenStore from "../authorization/tokenStore.ts";
 
 export const StoredConnectionCredential = Schema.Struct({
@@ -131,6 +139,48 @@ export function registerConnectionInCatalog(
         ),
       };
   }
+}
+
+// Both platform stores serialize transforms under their catalog lock. Only
+// change the exact saved target; never recreate a missing/replaced pairing or
+// pass its credentials back through registration to toggle auto-connect.
+export function makeConnectionPauseWriter(catalog: {
+  readonly update: (
+    transform: (document: ConnectionCatalogDocument) => ConnectionCatalogDocument,
+  ) => Effect.Effect<void, ConnectionTransientError>;
+}) {
+  return Effect.fn("ConnectionCatalog.setPaused")(function* (
+    target: PersistedConnectionTarget,
+    paused: boolean,
+  ) {
+    const next = withConnectionPause(target, paused);
+    let matched = false;
+    yield* catalog
+      .update((document) => {
+        const index = document.targets.findIndex((candidate) => Equal.equals(candidate, target));
+        if (index === -1) return document;
+        matched = true;
+        const targets = document.targets.slice();
+        targets[index] = next;
+        return { ...document, targets };
+      })
+      .pipe(
+        Effect.mapError(
+          () =>
+            new ConnectionPersistenceError({
+              operation: "set-connection-pause",
+              message: "Could not save the connection preference.",
+            }),
+        ),
+      );
+    if (!matched) {
+      return yield* new ConnectionPersistenceError({
+        operation: "set-connection-pause",
+        message: "This saved connection changed. Refresh before trying again.",
+      });
+    }
+    return next;
+  });
 }
 
 export function removeConnectionFromCatalog(

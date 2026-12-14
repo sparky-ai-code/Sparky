@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use sparky_ai::{AssistantMessageEvent, CompletionOptions, EventStream, LlmProvider, Message};
 use sparky_compaction::CompactionEngine;
-use sparky_session::SessionManager;
+use sparky_session::{SessionEntry, SessionManager};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -87,6 +87,76 @@ async fn compaction_replaces_old_prefix_with_summary_and_keeps_recent_message() 
         "[Compaction Summary]: old work summarized"
     );
     assert!(context[1].text().starts_with("message-3:"));
+}
+
+#[tokio::test]
+async fn forced_compaction_replaces_history_even_when_it_fits_the_tail_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    session
+        .append_message(Message::user("old work ".repeat(500)))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::user("what comes next?"))
+        .await
+        .unwrap();
+
+    let compacted = CompactionEngine::default()
+        .compact_now(
+            &mut session,
+            Arc::new(SummaryProvider),
+            "test-model",
+            64_000,
+        )
+        .await
+        .unwrap();
+
+    assert!(compacted);
+    let context = session.build_context_messages();
+    assert_eq!(context.len(), 2);
+    assert_eq!(
+        context[0].text(),
+        "[Compaction Summary]: old work summarized"
+    );
+    assert_eq!(context[1].text(), "what comes next?");
+}
+
+#[tokio::test]
+async fn forced_compaction_skips_an_empty_prefix_when_only_one_message_can_be_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    let id = session
+        .append_message(Message::user("current"))
+        .await
+        .unwrap();
+    // Custom entries appear in context but cannot anchor a retained suffix.
+    session
+        .append_entry(SessionEntry::CustomMessage {
+            id: "note".into(),
+            parent_id: Some(id),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            custom_type: "note".into(),
+            content: "still relevant".into(),
+            display: true,
+        })
+        .await
+        .unwrap();
+
+    let compacted = CompactionEngine::default()
+        .compact_now(
+            &mut session,
+            Arc::new(SummaryProvider),
+            "test-model",
+            64_000,
+        )
+        .await
+        .unwrap();
+
+    assert!(!compacted);
+    assert_eq!(session.entry_count(), 2);
 }
 
 #[tokio::test]

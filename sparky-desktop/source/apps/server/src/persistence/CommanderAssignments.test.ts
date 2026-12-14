@@ -1,11 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs/promises";
+import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import { ProviderInstanceId } from "@sparky/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 
 import {
   assignmentIntent,
@@ -34,13 +34,12 @@ const base = {
   intentHash: assignmentIntent(resolved),
 };
 const run = <A, E>(work: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-  Effect.runPromise(
-    Effect.andThen(runMigrations(), work).pipe(Effect.provide(Sqlite.layerMemory())),
-  );
+  Effect.andThen(runMigrations(), work).pipe(Effect.provide(Sqlite.layerMemory()));
 
 describe("Commander assignment ledger", () => {
-  it("upgrades a version 41 database without touching existing inbox or heartbeat rows", async () => {
-    await Effect.runPromise(
+  it.effect(
+    "upgrades a version 41 database without touching existing inbox or heartbeat rows",
+    () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations({ toMigrationInclusive: 41 });
@@ -52,54 +51,61 @@ describe("Commander assignment ledger", () => {
         expect(yield* runMigrations()).toEqual([]);
         expect(yield* claimAssignment(base)).toMatchObject({ kind: "claimed" });
       }).pipe(Effect.provide(Sqlite.layerMemory())),
-    );
-  });
+  );
 
-  it("admits six distinct same-title assignments once across racing schedulers and four replays", async () => {
-    const dir = await NodeFS.mkdtemp(NodePath.join(NodeOS.tmpdir(), "sparky-assignments-"));
-    const filename = NodePath.join(dir, "assignments.sqlite");
-    const open = <A, E>(work: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-      Effect.runPromise(work.pipe(Effect.provide(Sqlite.layer({ filename }))));
-    try {
-      await open(runMigrations());
-      const started: string[] = [];
-      const scheduler = (id: string) =>
-        open(
-          Effect.gen(function* () {
-            const workers = new Set<string>();
-            for (let replay = 0; replay < 4; replay += 1) {
-              for (let job = 0; job < 6; job += 1) {
-                const result = yield* claimAssignment({
-                  ...base,
-                  assignmentId: "row-" + job,
-                  workerId: id + "-" + replay + "-" + job,
-                });
-                if (result.kind === "claimed") {
-                  started.push(result.workerId);
-                  yield* recordAssignmentState(result.workerId, "running");
-                }
-                workers.add(result.workerId);
-              }
-            }
-            return workers;
-          }),
+  it.effect(
+    "admits six distinct same-title assignments once across racing schedulers and four replays",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "sparky-assignments-")),
         );
-      const [left, right] = await Promise.all([scheduler("left"), scheduler("right")]);
-      expect(started).toHaveLength(6);
-      expect(left).toEqual(new Set(started));
-      expect(right).toEqual(left);
-      const restart = await open(
-        claimAssignment({ ...base, assignmentId: "row-0", workerId: "restart" }),
-      );
-      expect(restart).toMatchObject({ kind: "existing", state: "running" });
-      expect(left.has(restart.workerId)).toBe(true);
-    } finally {
-      await NodeFS.rm(dir, { recursive: true, force: true });
-    }
-  });
+        const filename = NodePath.join(dir, "assignments.sqlite");
+        const open = <A, E>(work: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+          work.pipe(Effect.provide(Sqlite.layer({ filename })));
+        try {
+          yield* open(runMigrations());
+          const started: string[] = [];
+          const scheduler = (id: string) =>
+            open(
+              Effect.gen(function* () {
+                const workers = new Set<string>();
+                for (let replay = 0; replay < 4; replay += 1) {
+                  for (let job = 0; job < 6; job += 1) {
+                    const result = yield* claimAssignment({
+                      ...base,
+                      assignmentId: "row-" + job,
+                      workerId: id + "-" + replay + "-" + job,
+                    });
+                    if (result.kind === "claimed") {
+                      started.push(result.workerId);
+                      yield* recordAssignmentState(result.workerId, "running");
+                    }
+                    workers.add(result.workerId);
+                  }
+                }
+                return workers;
+              }),
+            );
+          const [left, right] = yield* Effect.all([scheduler("left"), scheduler("right")], {
+            concurrency: 2,
+          });
+          expect(started).toHaveLength(6);
+          expect(left).toEqual(new Set(started));
+          expect(right).toEqual(left);
+          const restart = yield* open(
+            claimAssignment({ ...base, assignmentId: "row-0", workerId: "restart" }),
+          );
+          expect(restart).toMatchObject({ kind: "existing", state: "running" });
+          expect(left.has(restart.workerId)).toBe(true);
+        } finally {
+          yield* Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true }));
+        }
+      }),
+  );
 
-  it("keeps a lost dispatch acknowledgement reserved and refuses to replace it", async () => {
-    await run(
+  it.effect("keeps a lost dispatch acknowledgement reserved and refuses to replace it", () =>
+    run(
       Effect.gen(function* () {
         yield* claimAssignment(base);
         expect(yield* claimAssignment({ ...base, workerId: "new" })).toMatchObject({
@@ -112,40 +118,42 @@ describe("Commander assignment ledger", () => {
         ).toMatchObject({ _tag: "AssignmentConflict" });
         expect(yield* recordAssignmentState("unrelated", "failed")).toBe(false);
       }),
-    );
-  });
+    ),
+  );
 
-  it("requires a consecutive explicit attempt after failure and ignores superseded outcomes", async () => {
-    await run(
-      Effect.gen(function* () {
-        const next = { ...base, workerId: "new", attempt: 2 };
-        expect(yield* Effect.flip(claimAssignment(next))).toMatchObject({
-          _tag: "AssignmentConflict",
-        });
-        yield* claimAssignment(base);
-        yield* recordAssignmentState("worker", "running");
-        expect(yield* Effect.flip(claimAssignment(next))).toMatchObject({
-          _tag: "AssignmentConflict",
-        });
-        yield* recordAssignmentState("worker", "failed");
-        expect(yield* Effect.flip(claimAssignment({ ...next, attempt: 3 }))).toMatchObject({
-          _tag: "AssignmentConflict",
-        });
-        expect(yield* claimAssignment(next)).toMatchObject({ kind: "claimed", attempt: 2 });
-        expect(yield* recordAssignmentState("worker", "finished")).toBe(false);
-        expect(yield* recordAssignmentState("worker", "running")).toBe(false);
-        expect(yield* claimAssignment(base)).toMatchObject({
-          kind: "existing",
-          attempt: 2,
-          workerId: "new",
-          state: "reserved",
-        });
-      }),
-    );
-  });
+  it.effect(
+    "requires a consecutive explicit attempt after failure and ignores superseded outcomes",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const next = { ...base, workerId: "new", attempt: 2 };
+          expect(yield* Effect.flip(claimAssignment(next))).toMatchObject({
+            _tag: "AssignmentConflict",
+          });
+          yield* claimAssignment(base);
+          yield* recordAssignmentState("worker", "running");
+          expect(yield* Effect.flip(claimAssignment(next))).toMatchObject({
+            _tag: "AssignmentConflict",
+          });
+          yield* recordAssignmentState("worker", "failed");
+          expect(yield* Effect.flip(claimAssignment({ ...next, attempt: 3 }))).toMatchObject({
+            _tag: "AssignmentConflict",
+          });
+          expect(yield* claimAssignment(next)).toMatchObject({ kind: "claimed", attempt: 2 });
+          expect(yield* recordAssignmentState("worker", "finished")).toBe(false);
+          expect(yield* recordAssignmentState("worker", "running")).toBe(false);
+          expect(yield* claimAssignment(base)).toMatchObject({
+            kind: "existing",
+            attempt: 2,
+            workerId: "new",
+            state: "reserved",
+          });
+        }),
+      ),
+  );
 
-  it("never overwrites an early finish or admits another attempt after success", async () => {
-    await run(
+  it.effect("never overwrites an early finish or admits another attempt after success", () =>
+    run(
       Effect.gen(function* () {
         yield* claimAssignment(base);
         expect(yield* recordAssignmentState("worker", "finished")).toBe(true);
@@ -156,46 +164,50 @@ describe("Commander assignment ledger", () => {
         ).toMatchObject({ _tag: "AssignmentConflict" });
         expect(yield* claimAssignment(base)).toMatchObject({ state: "finished" });
       }),
-    );
-  });
+    ),
+  );
 
-  it("binds replay identity to the resolved workspace, model, permissions and original prompt", async () => {
-    await run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* claimAssignment(base);
-        for (const changed of [
-          { branch: "other" },
-          { workspaceRoot: "/elsewhere" },
-          { runtimeMode: "full-access" },
-          { prompt: "different task" },
-          { modelSelection: { ...resolved.modelSelection, model: "other" } },
-        ]) {
-          const replay = { ...base, intentHash: assignmentIntent({ ...resolved, ...changed }) };
-          expect(yield* Effect.flip(claimAssignment(replay))).toMatchObject({
-            _tag: "AssignmentConflict",
+  it.effect(
+    "binds replay identity to the resolved workspace, model, permissions and original prompt",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* claimAssignment(base);
+          for (const changed of [
+            { branch: "other" },
+            { workspaceRoot: "/elsewhere" },
+            { runtimeMode: "full-access" },
+            { prompt: "different task" },
+            { modelSelection: { ...resolved.modelSelection, model: "other" } },
+          ]) {
+            const replay = { ...base, intentHash: assignmentIntent({ ...resolved, ...changed }) };
+            expect(yield* Effect.flip(claimAssignment(replay))).toMatchObject({
+              _tag: "AssignmentConflict",
+            });
+          }
+          const rows = yield* sql`SELECT * FROM commander_assignments`;
+          expect(rows).toHaveLength(1);
+          expect(JSON.stringify(rows)).not.toContain(resolved.prompt);
+        }),
+      ),
+  );
+
+  it.effect(
+    "scopes assignment identity to the originating environment, Commander and project",
+    () =>
+      run(
+        Effect.gen(function* () {
+          yield* claimAssignment(base);
+          for (const key of ["environmentId", "commanderId", "projectId"]) {
+            const result = yield* claimAssignment({ ...base, [key]: "other", workerId: key });
+            expect(result).toMatchObject({ kind: "claimed", workerId: key });
+          }
+          expect(yield* claimAssignment(base)).toMatchObject({
+            kind: "existing",
+            workerId: "worker",
           });
-        }
-        const rows = yield* sql`SELECT * FROM commander_assignments`;
-        expect(rows).toHaveLength(1);
-        expect(JSON.stringify(rows)).not.toContain(resolved.prompt);
-      }),
-    );
-  });
-
-  it("scopes assignment identity to the originating environment, Commander and project", async () => {
-    await run(
-      Effect.gen(function* () {
-        yield* claimAssignment(base);
-        for (const key of ["environmentId", "commanderId", "projectId"]) {
-          const result = yield* claimAssignment({ ...base, [key]: "other", workerId: key });
-          expect(result).toMatchObject({ kind: "claimed", workerId: key });
-        }
-        expect(yield* claimAssignment(base)).toMatchObject({
-          kind: "existing",
-          workerId: "worker",
-        });
-      }),
-    );
-  });
+        }),
+      ),
+  );
 });

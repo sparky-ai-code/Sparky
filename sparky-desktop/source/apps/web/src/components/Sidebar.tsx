@@ -130,6 +130,7 @@ import { sameSplitChatThread, useSplitChatStore } from "../splitChatStore";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { useCommanderActions } from "../hooks/useCommanderActions";
 import { ApprovalInbox } from "./approvals/ApprovalInbox";
+import { CatchUp } from "./attention/CatchUpMenu";
 import { CommanderDeleteHost } from "./CommanderDeleteDialog";
 import { CommanderIconPickerHost } from "./CommanderIconPicker";
 import { CommanderIcon } from "./CommanderIcon";
@@ -3834,6 +3835,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
             </SidebarMenuButton>
           </SidebarMenuItem>
           <ApprovalInbox />
+          <CatchUp />
           {sidebarLayout === "horizontal" ? null : (
             <>
               {isFlash ? null : (

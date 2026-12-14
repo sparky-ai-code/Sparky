@@ -61,10 +61,10 @@ const messages = checkpoints.map((t) => ({
 }));
 const detail = { ...shell, deletedAt: null, checkpoints, messages };
 const entries = results(chat, detail, true)!;
-const restart = (state: Preferences) => {
-  const codec = Schema.fromJsonString(CatchUpSchema);
-  return Schema.decodeSync(codec)(Schema.encodeSync(codec)(state));
-};
+const codec = Schema.fromJsonString(CatchUpSchema);
+const encode = Schema.encodeSync(codec);
+const decode = Schema.decodeSync(codec);
+const restart = (state: Preferences) => decode(encode(state));
 
 describe("Catch up", () => {
   it("refuses hidden, archived, disconnected and cross-environment chats before reading details", () => {
@@ -106,7 +106,7 @@ describe("Catch up", () => {
     expect(rows.filter((row) => row.pending).map((row) => row.entry)).toEqual([entries[1]]);
     expect(rows.filter((row) => row.reviewed)).toHaveLength(2);
     expect(acknowledge(after, rows).reviewed).toEqual(after.reviewed);
-    expect(Schema.encodeSync(Schema.fromJsonString(CatchUpSchema))(after)).not.toContain("Private");
+    expect(encode(after)).not.toContain("Private");
     expect(deviceKey("a")).not.toBe(deviceKey("b"));
     expect(deviceKey("local")).not.toBe(deviceKey(null));
     const otherChat = visibleChats(

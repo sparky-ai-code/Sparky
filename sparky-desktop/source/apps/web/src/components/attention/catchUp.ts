@@ -216,7 +216,9 @@ export const MAX_CHATS = 5;
 export const CatchUpSchema = Schema.Struct({
   followed: Schema.Array(Schema.String),
   reviewed: Schema.Array(Schema.String),
-  reminders: Schema.Array(Schema.Struct({ key: Schema.String, at: Schema.Finite })),
+  reminders: Schema.Array(
+    Schema.Struct({ key: Schema.String, chatKey: Schema.String, at: Schema.Finite }),
+  ),
   acknowledged: Schema.Array(Schema.String),
   filters: Schema.Array(Schema.Struct({ name: Schema.String, filter: FilterSchema })),
 });
@@ -249,7 +251,7 @@ export function review(state: Preferences, entry: Entry, reviewed: boolean): Pre
 export function remind(state: Preferences, entry: Entry, at: number | null): Preferences {
   if (entry.kind !== "result") return state;
   const reminders = state.reminders.filter((item) => item.key !== entry.key);
-  if (at !== null) reminders.push({ key: entry.key, at });
+  if (at !== null) reminders.push({ key: entry.key, chatKey: entry.chat.key, at });
   return { ...state, reminders };
 }
 

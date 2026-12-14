@@ -44,44 +44,42 @@ function splitSearchWords(value: string): ReadonlyArray<string> {
     .map((word) => word.toLowerCase());
 }
 
-function buildNodeSearchTerms(path: string): {
-  readonly segments: ReadonlyArray<string>;
-  readonly words: ReadonlyArray<string>;
-} {
-  const segments: string[] = [];
-  const words: string[] = [];
+const SORT_LOCALE_OPTIONS: Intl.CollatorOptions = { numeric: true, sensitivity: "base" };
 
-  for (const segment of path.split("/")) {
-    if (!segment) {
-      continue;
+function freezeTree(root: MutableFileTreeNode): ReadonlyArray<FileTreeNode> {
+  // Reuse the locale's numeric comparison for every sibling group in this build.
+  let collator: Intl.Collator | undefined;
+  function compareNodes(left: MutableFileTreeNode, right: MutableFileTreeNode): number {
+    if (left.kind !== right.kind) {
+      return left.kind === "directory" ? -1 : 1;
     }
-    segments.push(segment.toLowerCase());
-    words.push(...splitSearchWords(segment));
+    if (typeof Intl === "undefined" || typeof Intl.Collator !== "function") {
+      return left.name.localeCompare(right.name, undefined, SORT_LOCALE_OPTIONS);
+    }
+    collator ??= new Intl.Collator(undefined, SORT_LOCALE_OPTIONS);
+    return collator.compare(left.name, right.name);
   }
 
-  return { segments, words };
-}
-
-function freezeNode(node: MutableFileTreeNode): FileTreeNode {
-  const searchTerms = buildNodeSearchTerms(node.path);
-  return {
-    path: node.path,
-    name: node.name,
-    kind: node.kind,
-    children: [...node.children.values()].sort(compareNodes).map(freezeNode),
-    searchSegments: searchTerms.segments,
-    searchWords: searchTerms.words,
-  };
-}
-
-function compareNodes(
-  left: Pick<FileTreeNode, "kind" | "name">,
-  right: Pick<FileTreeNode, "kind" | "name">,
-): number {
-  if (left.kind !== right.kind) {
-    return left.kind === "directory" ? -1 : 1;
+  function freezeChildren(
+    parent: MutableFileTreeNode,
+    parentSegments: ReadonlyArray<string>,
+    parentWords: ReadonlyArray<string>,
+  ): ReadonlyArray<FileTreeNode> {
+    return [...parent.children.values()].sort(compareNodes).map((node) => {
+      const searchSegments = [...parentSegments, node.name.toLowerCase()];
+      const searchWords = parentWords.concat(splitSearchWords(node.name));
+      return {
+        path: node.path,
+        name: node.name,
+        kind: node.kind,
+        children: node.children.size === 0 ? [] : freezeChildren(node, searchSegments, searchWords),
+        searchSegments,
+        searchWords,
+      };
+    });
   }
-  return left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: "base" });
+
+  return freezeChildren(root, [], []);
 }
 
 export function buildFileTree(entries: ReadonlyArray<ProjectEntry>): ReadonlyArray<FileTreeNode> {
@@ -100,12 +98,11 @@ export function buildFileTree(entries: ReadonlyArray<ProjectEntry>): ReadonlyArr
         continue;
       }
 
-      const path = parts.slice(0, index + 1).join("/");
       const isLeaf = index === parts.length - 1;
-      const kind = isLeaf ? entry.kind : "directory";
       let child = current.children.get(part);
       if (!child) {
-        child = createMutableNode(path, part, kind);
+        const path = current.path ? `${current.path}/${part}` : part;
+        child = createMutableNode(path, part, isLeaf ? entry.kind : "directory");
         current.children.set(part, child);
       } else if (isLeaf) {
         child.kind = entry.kind;
@@ -114,7 +111,7 @@ export function buildFileTree(entries: ReadonlyArray<ProjectEntry>): ReadonlyArr
     }
   }
 
-  return [...root.children.values()].sort(compareNodes).map(freezeNode);
+  return freezeTree(root);
 }
 
 export function countFileNodes(nodes: ReadonlyArray<FileTreeNode>): number {

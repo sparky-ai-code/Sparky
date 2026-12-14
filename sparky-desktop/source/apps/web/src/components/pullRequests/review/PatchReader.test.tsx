@@ -96,4 +96,14 @@ describe("PR code view", () => {
     expect(html).toContain("&lt;h2&gt;test&lt;/h2&gt;");
     expect(html).not.toContain("<h2>");
   });
+
+  it("offers an unchecked-file filter without claiming an AI result", () => {
+    const binary =
+      "diff --git a/chart.png b/chart.png\nBinary files a/chart.png and b/chart.png differ\n";
+    const html = renderToStaticMarkup(<PatchReader {...props} diff={first + binary} />);
+    expect(html).toContain("Only files without a verified inline target (1)");
+    expect(html).toContain("Binary file");
+    expect(html).toContain("eligibility, not whether a review ran");
+    expect(html).toContain("0 of 2 text hunks read");
+  });
 });

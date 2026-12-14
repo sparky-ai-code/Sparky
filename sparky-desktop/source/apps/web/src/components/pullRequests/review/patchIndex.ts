@@ -1,3 +1,5 @@
+import { getPullRequestAddedLineMap } from "@sparky/shared/pullRequestReview";
+
 // Keep offsets in the provider's original text. No trimming whitespace,
 // normalizing line endings or inventing paths for an ambiguous rename.
 export interface PatchFile {
@@ -8,6 +10,7 @@ export interface PatchFile {
   readonly first: number;
   readonly offset: number;
   readonly comparable: boolean;
+  readonly manualReason: string | null;
 }
 
 export interface PatchIndex {
@@ -40,6 +43,16 @@ function validHunk(text: string): boolean {
     }
   }
   return changed && before === 0 && after === 0;
+}
+
+// Inline eligibility is not a receipt that the provider actually saw a file.
+function manualReasonFor(raw: string, hunks: number, header: string): string | null {
+  if (/^(?:Binary files |GIT binary patch)/m.test(header)) return "Binary file";
+  if (hunks === 0) {
+    return /^@@/m.test(raw) ? "Incomplete or unsupported hunk" : "No text hunks";
+  }
+  if (getPullRequestAddedLineMap(raw).size > 0) return null;
+  return /^\+(?!\+\+ )/m.test(raw) ? "No supported anchor" : "No added lines";
 }
 
 function indexFile(raw: string, first: number, offset: number): PatchFile {
@@ -79,7 +92,8 @@ function indexFile(raw: string, first: number, offset: number): PatchFile {
     (to === `b/${title}` || to === "/dev/null") &&
     from !== to &&
     !raw.includes("\uFFFD");
-  return { title, raw, header, hunks, first, offset, comparable };
+  const manualReason = manualReasonFor(raw, hunks.length, header);
+  return { title, raw, header, hunks, first, offset, comparable, manualReason };
 }
 
 export function indexPatch(diff: string): PatchIndex {

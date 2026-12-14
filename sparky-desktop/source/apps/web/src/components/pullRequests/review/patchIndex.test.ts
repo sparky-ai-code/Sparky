@@ -107,3 +107,28 @@ describe("conservative comparison to a pinned PR range", () => {
     expect(diff.uncertain.size).toBe(2);
   });
 });
+
+describe("inline review eligibility", () => {
+  it("explains binary, deletion-only, metadata and cut-off exclusions individually", () => {
+    const metadata = "diff --git a/NOTICE b/NOTICE\nold mode 100644\nnew mode 100755\n";
+    const deletion = path("trim.ts") + "@@ -1 +0,0 @@\n-removed\n";
+    const cut = path("partial") + "@@ -1,2 +1,2 @@\n+still missing\n";
+    const index = indexPatch(binary + deletion + metadata + cut);
+    expect(index.files.map((file) => file.manualReason)).toEqual([
+      "Binary file",
+      "No added lines",
+      "No text hunks",
+      "Incomplete or unsupported hunk",
+    ]);
+  });
+  it("uses Sparky’s actual added-line mapping rather than guessing from file names", () => {
+    const generated = path("fixture.generated.ts") + one;
+    const unsupported = path("file").replace("+++ b/file", "+++ /dev/null") + one;
+    const index = indexPatch(chart + generated + unsupported);
+    expect(index.files.map((file) => file.manualReason)).toEqual([
+      null,
+      null,
+      "No supported anchor",
+    ]);
+  });
+});

@@ -90,6 +90,7 @@ function BoundReader({ range, index }: { range: ReadingRange; index: PatchIndex 
   const [saved, setSaved] = useState(() => resumeReading(range));
   const [search, setSearch] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
+  const [manualOnly, setManualOnly] = useState(false);
   const [limit, setLimit] = useState(40);
   const [full, setFull] = useState(false);
   const session = resumeReading(range, saved);
@@ -99,8 +100,11 @@ function BoundReader({ range, index }: { range: ReadingRange; index: PatchIndex 
     [index, range.base, range.head],
   );
   const comparison = useMemo(() => pin && comparePatch(pin, current), [pin, current]);
+  const manualTotal = index.files.filter((entry) => entry.manualReason !== null).length;
   const visible = findFiles(index, search).filter(
-    (file) => !changedOnly || !comparison?.matches.has(file.title),
+    (file) =>
+      (!changedOnly || !comparison?.matches.has(file.title)) &&
+      (!manualOnly || !manualTotal || file.manualReason !== null),
   );
   const selected = index.files[session.file];
   const file = selected && visible.includes(selected) ? selected : visible[0];
@@ -216,6 +220,21 @@ function BoundReader({ range, index }: { range: ReadingRange; index: PatchIndex 
                 Next unread
               </Button>
             </div>
+            {manualTotal > 0 && (
+              <div className="space-y-1">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={manualOnly}
+                    onChange={(event) => setManualOnly(event.currentTarget.checked)}
+                  />
+                  Only files without a verified inline target ({manualTotal})
+                </label>
+                <p className="text-muted-foreground">
+                  AI findings need an added line. This shows eligibility, not whether a review ran.
+                </p>
+              </div>
+            )}
             <details className="group">
               <summary className="cursor-pointer truncate py-1">
                 {visible.length} file{visible.length === 1 ? "" : "s"}
@@ -223,7 +242,7 @@ function BoundReader({ range, index }: { range: ReadingRange; index: PatchIndex 
                   <>
                     {" "}
                     · <span className="font-mono">{file.title}</span> · {fileProgress(file, read)}{" "}
-                    {delta(file)}
+                    {delta(file)} {file.manualReason}
                   </>
                 )}
               </summary>
@@ -240,7 +259,9 @@ function BoundReader({ range, index }: { range: ReadingRange; index: PatchIndex 
                     }}
                   >
                     <span className="min-w-0 flex-1 break-all font-mono">{entry.title}</span>
-                    <span>{delta(entry)}</span>
+                    <span>
+                      {delta(entry)} {entry.manualReason}
+                    </span>
                     <span>{fileProgress(entry, read)}</span>
                   </button>
                 ))}

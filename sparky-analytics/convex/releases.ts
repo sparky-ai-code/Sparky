@@ -8,6 +8,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { matchDraftUploads } from "./releaseUploads";
 
 const ADMIN_EMAIL = "soliamanmagbari@gmail.com";
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
@@ -31,7 +32,11 @@ const fileInputValidator = v.object({
   sha256: v.optional(v.string()),
 });
 const chunkInputValidator = v.object({ storageId: v.id("_storage"), size: v.number() });
-const completedFileValidator = v.object({ name: v.string(), chunks: v.array(chunkInputValidator) });
+const completedFileValidator = v.object({
+  name: v.string(),
+  platform: v.optional(platformValidator),
+  chunks: v.array(chunkInputValidator),
+});
 const publicFileValidator = v.object({
   name: v.string(),
   size: v.number(),
@@ -244,10 +249,9 @@ export const completeDraft = mutation({
     const release = await ctx.db.get(args.id);
     if (!release) throw new Error("Release not found.");
     if (release.status !== "draft") throw new Error("Published release files cannot be replaced.");
-    if (args.files.length !== release.files.length) throw new Error("Every selected file must finish uploading.");
-    const completedByName = new Map(args.files.map((file) => [file.name, file]));
-    const files = release.files.map((file) => {
-      const completed = completedByName.get(file.name);
+    const uploads = matchDraftUploads(release.files, args.files);
+    const files = release.files.map((file, index) => {
+      const completed = uploads[index];
       if (!completed || completed.chunks.length === 0) throw new Error(`Upload ${file.name} before completing the draft.`);
       const size = completed.chunks.reduce((total, chunk) => total + chunk.size, 0);
       if (size !== file.size || completed.chunks.some((chunk) => !Number.isSafeInteger(chunk.size) || chunk.size <= 0)) {

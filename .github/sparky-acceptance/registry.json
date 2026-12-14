@@ -1793,5 +1793,59 @@
     "cwd": "sparky-desktop/source/packages/ssh",
     "file": "src/tunnel.test.ts",
     "testName": "leaves a slow server alone and repairs only a confirmed lost local forward"
+  },
+  {
+    "id": "attention.result-replay",
+    "ideaIds": [
+      "F09A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/attention/catchUp.test.ts",
+    "testName": "keeps only B pending after reviewing C, restarting, reviewing A and replaying B"
+  },
+  {
+    "id": "attention.reply-anchor",
+    "ideaIds": [
+      "F09C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/attention/catchUp.test.ts",
+    "testName": "anchors the selected reply rather than a newer result and never focuses a question by guess"
+  },
+  {
+    "id": "attention.named-filter",
+    "ideaIds": [
+      "F09E"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/attention/catchUp.test.ts",
+    "testName": "restores a named question filter across sixty chats, tracks resolution and resets without review"
+  },
+  {
+    "id": "attention.return-checkpoint",
+    "ideaIds": [
+      "F09F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/attention/catchUp.test.ts",
+    "testName": "shows changes in two of ten projects, then includes the unavailable one only on reconnect"
+  },
+  {
+    "id": "attention.due-result",
+    "ideaIds": [
+      "F09H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/attention/catchUp.test.ts",
+    "testName": "recovers a selected result after a new question replaces the latest turn without a checkpoint"
+  },
+  {
+    "id": "attention.focused-delivery",
+    "ideaIds": [
+      "F09I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/attention/focusedCompletion.test.ts",
+    "testName": "silences only the exact focused chat at delivery and lets delayed replies follow a tab switch"
   }
 ]

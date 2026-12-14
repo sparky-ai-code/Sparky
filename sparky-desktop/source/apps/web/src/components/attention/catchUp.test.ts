@@ -51,7 +51,11 @@ const shell = {
   hasPendingUserInput: false,
 };
 const chat = visibleChats([project], [shell], live)[0]!;
-const checkpoints = ["A", "B", "C"].map((id) => ({ ...turn(id), status: "ready" as const }));
+const checkpoints = ["A", "B", "C"].map((id, index) => ({
+  ...turn(id),
+  status: "ready" as const,
+  checkpointTurnCount: index + 1,
+}));
 const messages = checkpoints.map((t) => ({
   id: t.assistantMessageId,
   turnId: t.turnId,
@@ -99,6 +103,7 @@ describe("Catch up", () => {
       true,
     )!;
     expect(replay).toHaveLength(3);
+    expect(replay.map((entry) => entry.kind === "result" && entry.ordinal)).toEqual([1, 2, 3]);
     const persisted = restart(review(emptyPreferences, entries[2]!, true));
     expect(attentionRows(replay, persisted, 0).filter((row) => row.pending)).toHaveLength(2);
     const after = restart(review(persisted, entries[0]!, true));
@@ -248,6 +253,46 @@ describe("Catch up", () => {
       later: false,
       reviewed: true,
       changed: false,
+    });
+  });
+
+  it("shows changes in two of ten projects, then includes the unavailable one only on reconnect", () => {
+    const ten = Array.from({ length: 10 }, (_, i) => ({
+      id: ProjectId.make("p-" + i),
+      title: "P" + i,
+      environmentId: i === 9 ? remote : env,
+    }));
+    const shells = ten.map((p, i) => ({
+      ...shell,
+      projectId: p.id,
+      environmentId: p.environmentId,
+      id: ThreadId.make("thread-" + i),
+      hasPendingUserInput: true,
+    }));
+    const entriesFor = (online: boolean) =>
+      visibleChats(ten, shells, online ? live : new Map([[env, "Local"]])).flatMap(signals);
+    const baseline = acknowledge(
+      emptyPreferences,
+      attentionRows(entriesFor(false).slice(0, 7), emptyPreferences, 0),
+    );
+    const recent = (online: boolean) =>
+      attentionRows(entriesFor(online), restart(baseline), 0)
+        .filter((row) => matches(row, { ...allEntries, changed: true }))
+        .map((row) => row.entry.chat.project)
+        .sort();
+    expect(recent(false)).toEqual(["P7", "P8"]);
+    expect(recent(false)).toEqual(["P7", "P8"]);
+    expect(recent(true)).toEqual(["P7", "P8", "P9"]);
+  });
+
+  it("does not replay an acknowledged due entry after its reminder is dismissed", () => {
+    const result = entries[0]!;
+    const scheduled = remind(emptyPreferences, result, 10);
+    const seen = acknowledge(scheduled, attentionRows([result], scheduled, 10));
+    const cleared = restart(remind(seen, result, null));
+    expect(attentionRows([result], cleared, 11)[0]).toMatchObject({
+      changed: false,
+      pending: true,
     });
   });
 });

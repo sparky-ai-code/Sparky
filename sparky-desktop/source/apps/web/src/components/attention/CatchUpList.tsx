@@ -86,6 +86,7 @@ function ResultActions({ row, update }: { row: Row; update: Update }) {
         >
           <input
             type="datetime-local"
+            max="9999-12-31T23:59"
             name="at"
             className={field}
             required
@@ -370,6 +371,9 @@ export function CatchUpList(props: {
                     >
                       <span className="block break-words text-sm">
                         <bdi>{entry.chat.shell.title}</bdi> · {kind[entry.kind]}
+                        {entry.kind === "result" &&
+                          entry.ordinal !== undefined &&
+                          " #" + entry.ordinal}
                         {entry.kind === "result" &&
                           (row.reviewed ? " · Reviewed" : " · Unreviewed")}{" "}
                         ↗

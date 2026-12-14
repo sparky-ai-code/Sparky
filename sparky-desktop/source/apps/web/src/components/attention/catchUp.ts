@@ -41,7 +41,7 @@ type Detail = Pick<
   checkpoints: ReadonlyArray<
     Pick<
       EnvironmentThread["checkpoints"][number],
-      "turnId" | "assistantMessageId" | "completedAt" | "status"
+      "turnId" | "assistantMessageId" | "completedAt" | "status" | "checkpointTurnCount"
     >
   >;
 };
@@ -60,7 +60,7 @@ export type Entry = {
   chat: Chat;
   key: string;
   time: string;
-} & ({ kind: Signal } | { kind: "result"; messageId: MessageId });
+} & ({ kind: Signal } | { kind: "result"; messageId: MessageId; ordinal?: number });
 
 // IDs may contain separators. Keep opaque keys out of routes and never decode
 // them to find chats: intersect preferences with the current visible list.
@@ -160,7 +160,12 @@ export function results(chat: Chat, detail: Detail | null, live: boolean): Entry
 
   const latest = shell.latestTurn;
   const rows = new Map<TurnId, Entry>();
-  const add = (turnId: TurnId, messageId: MessageId | null, time: string | null) => {
+  const add = (
+    turnId: TurnId,
+    messageId: MessageId | null,
+    time: string | null,
+    ordinal: number,
+  ) => {
     if (
       !time ||
       !messageId ||
@@ -175,15 +180,23 @@ export function results(chat: Chat, detail: Detail | null, live: boolean): Entry
       key: key(chat.key, "result", turnId),
       time,
       messageId,
+      ...(ordinal > 0 ? { ordinal } : {}),
     });
   };
+  let latestOrdinal = 0;
   for (const checkpoint of detail.checkpoints) {
-    if (checkpoint.turnId !== latest?.turnId && checkpoint.status !== "error") {
-      add(checkpoint.turnId, checkpoint.assistantMessageId, checkpoint.completedAt);
+    if (checkpoint.turnId === latest?.turnId) latestOrdinal = checkpoint.checkpointTurnCount;
+    else if (checkpoint.status !== "error") {
+      add(
+        checkpoint.turnId,
+        checkpoint.assistantMessageId,
+        checkpoint.completedAt,
+        checkpoint.checkpointTurnCount,
+      );
     }
   }
   if (latest?.state === "completed" && isLatestTurnSettled(latest, shell.session)) {
-    add(latest.turnId, latest.assistantMessageId, latest.completedAt);
+    add(latest.turnId, latest.assistantMessageId, latest.completedAt, latestOrdinal);
   }
   return [...rows.values()];
 }
@@ -217,7 +230,11 @@ export const CatchUpSchema = Schema.Struct({
   followed: Schema.Array(Schema.String),
   reviewed: Schema.Array(Schema.String),
   reminders: Schema.Array(
-    Schema.Struct({ key: Schema.String, chatKey: Schema.String, at: Schema.Finite }),
+    Schema.Struct({
+      key: Schema.String,
+      chatKey: Schema.String,
+      at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 253402300799999 })),
+    }),
   ),
   acknowledged: Schema.Array(Schema.String),
   filters: Schema.Array(Schema.Struct({ name: Schema.String, filter: FilterSchema })),
@@ -310,6 +327,11 @@ export function acknowledge(state: Preferences, shown: readonly Row[]): Preferen
   // Do not advance a global clock. Unavailable environments and filtered
   // entries must still surface on reconnect, even if their timestamps are old.
   const keys = new Set(state.acknowledged);
-  for (const row of shown) keys.add(row.changeKey);
+  for (const row of shown) {
+    // Acknowledging a reminder also covers its underlying entry. Clearing
+    // the due time must not make that same result appear new a second time.
+    keys.add(row.entry.key);
+    keys.add(row.changeKey);
+  }
   return { ...state, acknowledged: [...keys].slice(-4096) };
 }

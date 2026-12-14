@@ -1,0 +1,1653 @@
+[
+  {
+    "id": "worktree.inventory",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "counts partially staged edits, untracked paths and ignored entries without copying them"
+  },
+  {
+    "id": "worktree.ignored-child",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "keeps ignored nested checkouts even when ordinary Git status is empty"
+  },
+  {
+    "id": "worktree.nested-checkout",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "detects a nested Git directory inside otherwise clean tracked folders"
+  },
+  {
+    "id": "worktree.reject-force",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "rejects force even on a clean secondary checkout"
+  },
+  {
+    "id": "worktree.hidden-index",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "preserves edits hidden behind assume-unchanged flags"
+  },
+  {
+    "id": "worktree.locked-tree",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "protects the primary checkout, locked trees and stale folder names"
+  },
+  {
+    "id": "worktree.moved-head",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "rechecks the pinned revision and preserves local-only commits"
+  },
+  {
+    "id": "worktree.late-owner",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "rechecks active owners and refuses unknown ownership before removal"
+  },
+  {
+    "id": "worktree.late-ignored",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "preserves ignored files created while looking up owners"
+  },
+  {
+    "id": "worktree.exact-undo",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "restores a clean checkout to its original branch and saves the exact recovery commit"
+  },
+  {
+    "id": "worktree.unsafe-restore",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "never restores over a newly occupied folder or a moved branch"
+  },
+  {
+    "id": "worktree.truncated-status",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeSafety.test.ts",
+    "testName": "rejects truncated or unknown porcelain instead of reporting a clean tree"
+  },
+  {
+    "id": "worktree.default-keep",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/worktreeCleanupOffer.test.ts",
+    "testName": "keeps the folder without asking for deletion on thread removal"
+  },
+  {
+    "id": "worktree.unknown-or-dirty",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/worktreeCleanupOffer.test.ts",
+    "testName": "does not offer cleanup for unverifiable or locally modified trees"
+  },
+  {
+    "id": "worktree.live-draft",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/worktreeCleanupOffer.test.ts",
+    "testName": "cancels cleanup if a live draft appears during confirmation"
+  },
+  {
+    "id": "worktree.explicit-undo",
+    "ideaIds": [
+      "F02A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/worktreeCleanupOffer.test.ts",
+    "testName": "requires explicit approval and offers undo tied to the inspected revision"
+  },
+  {
+    "id": "worktree.burst-twenty",
+    "ideaIds": [
+      "F02B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeQueue.test.ts",
+    "testName": "launches twenty isolated checkouts with duplicate and colliding branch labels"
+  },
+  {
+    "id": "worktree.base-lifetime",
+    "ideaIds": [
+      "F02B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeQueue.test.ts",
+    "testName": "shares the pinned base only during an overlapping burst"
+  },
+  {
+    "id": "worktree.cancel-waiter",
+    "ideaIds": [
+      "F02B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeQueue.test.ts",
+    "testName": "interrupts a queued launch without touching its repository or leaking capacity"
+  },
+  {
+    "id": "worktree.lock-classification",
+    "ideaIds": [
+      "F02B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/WorktreeQueue.test.ts",
+    "testName": "retries only positively identified lock contention"
+  },
+  {
+    "id": "worktree.compare-twenty",
+    "ideaIds": [
+      "F02D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/CompareRefs.test.ts",
+    "testName": "compares twenty branches without touching HEAD, the index or live files"
+  },
+  {
+    "id": "worktree.remote-namespace",
+    "ideaIds": [
+      "F02D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/CompareRefs.test.ts",
+    "testName": "distinguishes local and remote-tracking refs without fetching or checking out"
+  },
+  {
+    "id": "worktree.compare-missing",
+    "ideaIds": [
+      "F02D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/vcs/CompareRefs.test.ts",
+    "testName": "fails closed on missing branches instead of falling back to the live diff"
+  },
+  {
+    "id": "worktree.running-picks",
+    "ideaIds": [
+      "F02D"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/BranchComparison.logic.test.ts",
+    "testName": "routes twenty picks during a live turn exclusively to inspection"
+  },
+  {
+    "id": "worktree.idle-compare",
+    "ideaIds": [
+      "F02D"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/BranchComparison.logic.test.ts",
+    "testName": "keeps idle Compare distinct from switch and ordinary checkout"
+  },
+  {
+    "id": "worktree.defer-turn",
+    "ideaIds": [
+      "F02D"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/BranchComparison.logic.test.ts",
+    "testName": "cancels a deferred switch if a new turn starts during confirmation"
+  },
+  {
+    "id": "worktree.confirm-switch",
+    "ideaIds": [
+      "F02D"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/BranchComparison.logic.test.ts",
+    "testName": "never switches on dismissal and requires an idle checkout and positive confirmation"
+  },
+  {
+    "id": "ci.stale-head",
+    "ideaIds": [
+      "F04B"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCli.test.ts",
+    "testName": "invalidates counts when the pull request changes after the final page"
+  },
+  {
+    "id": "ci.last-page",
+    "ideaIds": [
+      "F04B"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCi.test.ts",
+    "testName": "finds a sole failure at check 101 without counting names as identities"
+  },
+  {
+    "id": "ci.combined-status",
+    "ideaIds": [
+      "F04B"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCi.test.ts",
+    "testName": "pages statuses separately and preserves distinct check and status IDs"
+  },
+  {
+    "id": "ci.overlap",
+    "ideaIds": [
+      "F04B"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCi.test.ts",
+    "testName": "keeps only unique inspected rows on an overlapping page"
+  },
+  {
+    "id": "ci.early-end",
+    "ideaIds": [
+      "F04B"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCi.test.ts",
+    "testName": "never reports zero failures for an early end to the check list"
+  },
+  {
+    "id": "ci.provider-limit",
+    "ideaIds": [
+      "F04B"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCi.test.ts",
+    "testName": "surfaces the check suite ceiling even when visible rows fit on one page"
+  },
+  {
+    "id": "ci.redaction",
+    "ideaIds": [
+      "F04B",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCi.test.ts",
+    "testName": "keeps partial coverage without leaking rate limit response text"
+  },
+  {
+    "id": "ci.safe-links",
+    "ideaIds": [
+      "F04B",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCi.test.ts",
+    "testName": "does not pass through provider text or arbitrary job URLs"
+  },
+  {
+    "id": "ci.incomplete-ui",
+    "ideaIds": [
+      "F04B"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/ci/checkSummary.test.ts",
+    "testName": "renders inspected coverage instead of a passing count after page truncation"
+  },
+  {
+    "id": "ci.repository-switch",
+    "ideaIds": [
+      "F04B",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/ci/checkSummary.test.ts",
+    "testName": "never reuses check details after switching repository or pull request"
+  },
+  {
+    "id": "ci.diagnoses",
+    "ideaIds": [
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/ci/checkSummary.test.ts",
+    "testName": "does not diagnose rate limiting or a hidden resource as invalid credentials"
+  },
+  {
+    "id": "ci.on-demand",
+    "ideaIds": [
+      "F04D",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCli.test.ts",
+    "testName": "probes rules and log access only on explicit inspection"
+  },
+  {
+    "id": "ci.missing-context",
+    "ideaIds": [
+      "F04D"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "reports missing contexts without assuming a deleted or filtered workflow"
+  },
+  {
+    "id": "ci.truncated-policy",
+    "ideaIds": [
+      "F04B",
+      "F04D"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "does not infer missing requirements from a truncated scan"
+  },
+  {
+    "id": "ci.rules-visibility",
+    "ideaIds": [
+      "F04D",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "keeps unknown rules separate from readable classic protection"
+  },
+  {
+    "id": "ci.wrong-app",
+    "ideaIds": [
+      "F04D"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "identifies an unexpected provider without accepting a same-name job"
+  },
+  {
+    "id": "ci.blocked-log",
+    "ideaIds": [
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "keeps denied logs separate from readable checks and policy"
+  },
+  {
+    "id": "ci.no-log-download",
+    "ideaIds": [
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "never follows a signed job log URL or issues a write"
+  },
+  {
+    "id": "ci.job-wait",
+    "ideaIds": [
+      "F04D",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "does not probe unfinished jobs and explains queue or approval states separately"
+  },
+  {
+    "id": "ci.branch-switch",
+    "ideaIds": [
+      "F04D",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubCiDiagnostics.test.ts",
+    "testName": "drops policy evidence if the target branch changes during the probe"
+  },
+  {
+    "id": "ci.rules-ui",
+    "ideaIds": [
+      "F04D",
+      "F04K"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/ci/checkSummary.test.ts",
+    "testName": "renders uncertain rules and a blocked log probe without claiming a cause"
+  },
+  {
+    "id": "verify.summary-truncation",
+    "ideaIds": [
+      "F13A",
+      "F13I"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/audit.test.ts",
+    "testName": "shows the summary limit and lack of independent proof after a matching verdict"
+  },
+  {
+    "id": "verify.judge-vs-worker",
+    "ideaIds": [
+      "F13I"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/audit.test.ts",
+    "testName": "keeps evaluator errors distinct from worker failures and true mismatches"
+  },
+  {
+    "id": "verify.public-reasons",
+    "ideaIds": [
+      "F13I"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/audit.test.ts",
+    "testName": "never serializes arbitrary explanations from the evaluator"
+  },
+  {
+    "id": "verify.trigger-binding",
+    "ideaIds": [
+      "F13A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/audit.test.ts",
+    "testName": "counts only linked checks for the triggering worker and goal"
+  },
+  {
+    "id": "verify.assertion-sources",
+    "ideaIds": [
+      "F13D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/checkChanges.test.ts",
+    "testName": "locates removed assertions and revised expectations on the correct side"
+  },
+  {
+    "id": "verify.scope-markers",
+    "ideaIds": [
+      "F13D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/checkChanges.test.ts",
+    "testName": "surfaces new skips, selection narrowing and changed snapshots"
+  },
+  {
+    "id": "verify.coverage-additions",
+    "ideaIds": [
+      "F13D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/checkChanges.test.ts",
+    "testName": "leaves additional coverage and local variable renames out of the warning queue"
+  },
+  {
+    "id": "verify.review-scope",
+    "ideaIds": [
+      "F13D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/checkChanges.test.ts",
+    "testName": "keeps warnings after signoff and invalidates acceptance for the next diff"
+  },
+  {
+    "id": "verify.matched-reproduction",
+    "ideaIds": [
+      "F13E"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/compare.test.ts",
+    "testName": "proves a fix only after a matched failure on the unmodified reproduction"
+  },
+  {
+    "id": "verify.failure-attribution",
+    "ideaIds": [
+      "F13F"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/compare.test.ts",
+    "testName": "distinguishes new failures from earlier and materially different failures"
+  },
+  {
+    "id": "verify.baseline-identity",
+    "ideaIds": [
+      "F13F"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/compare.test.ts",
+    "testName": "refuses to reuse baselines from another environment, revision or fixture"
+  },
+  {
+    "id": "verify.rescore-history",
+    "ideaIds": [
+      "F13I"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/report.test.ts",
+    "testName": "retains both rubric scores and event references without rerunning anything"
+  },
+  {
+    "id": "verify.manifest-integrity",
+    "ideaIds": [
+      "F13A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/report.test.ts",
+    "testName": "rejects empty, ambiguous and mismatched verification manifests"
+  },
+  {
+    "id": "verify.finished-vs-verified",
+    "ideaIds": [
+      "F13A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/requirements.test.ts",
+    "testName": "separates five verified jobs from fifteen identical unsupported completion claims"
+  },
+  {
+    "id": "verify.worker-and-event",
+    "ideaIds": [
+      "F13A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/requirements.test.ts",
+    "testName": "rejects cross-worker, cross-requirement and wrong event evidence"
+  },
+  {
+    "id": "verify.named-review",
+    "ideaIds": [
+      "F13A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/requirements.test.ts",
+    "testName": "credits only the agreed named human review"
+  },
+  {
+    "id": "verify.input-expiry",
+    "ideaIds": [
+      "F13B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/requirements.test.ts",
+    "testName": "expires only dependent checks on edit and all checks on configuration change"
+  },
+  {
+    "id": "verify.concurrent-edit",
+    "ideaIds": [
+      "F13B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/requirements.test.ts",
+    "testName": "ignores passes spanning a concurrent edit or missing input scope"
+  },
+  {
+    "id": "verify.masked-ballot",
+    "ideaIds": [
+      "F13G"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/studies.test.ts",
+    "testName": "masks candidate identity and preserves the chosen patch when presentation reverses"
+  },
+  {
+    "id": "verify.comparison-boundary",
+    "ideaIds": [
+      "F13G"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/studies.test.ts",
+    "testName": "refuses a comparison from a different starting snapshot or test scope"
+  },
+  {
+    "id": "verify.trial-distribution",
+    "ideaIds": [
+      "F13H"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/studies.test.ts",
+    "testName": "preserves all fifteen trial IDs and distinguishes unscored runs from failures"
+  },
+  {
+    "id": "verify.retries-and-spend",
+    "ideaIds": [
+      "F13H"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/studies.test.ts",
+    "testName": "counts retries toward the cap but never toward independent successes"
+  },
+  {
+    "id": "verify.empty-selection",
+    "ideaIds": [
+      "F13C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/testReport.test.ts",
+    "testName": "distinguishes no collection from all skipped and partial runs"
+  },
+  {
+    "id": "verify.targeted-scope",
+    "ideaIds": [
+      "F13C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/testReport.test.ts",
+    "testName": "does not upgrade a targeted run to a suite pass"
+  },
+  {
+    "id": "verify.native-failure",
+    "ideaIds": [
+      "F13C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/testReport.test.ts",
+    "testName": "retains native failures when an output filter exits successfully"
+  },
+  {
+    "id": "verify.incomplete-report",
+    "ideaIds": [
+      "F13C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/verification/testReport.test.ts",
+    "testName": "rejects missing status, truncated data, shell text and inconsistent totals"
+  },
+  {
+    "id": "orchestration.plan-first-free",
+    "ideaIds": [
+      "F01A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "offers the fifth job when any earlier slot settles without waiting for the slowest"
+  },
+  {
+    "id": "orchestration.plan-provider-ceiling",
+    "ideaIds": [
+      "F01A"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "counts reservations outside the visible batch and respects a lower provider ceiling"
+  },
+  {
+    "id": "orchestration.plan-all-required",
+    "ideaIds": [
+      "F01B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "waits for every exact reviewed prerequisite and never accepts a stale or failed attempt"
+  },
+  {
+    "id": "orchestration.plan-cycle",
+    "ideaIds": [
+      "F01B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "rejects dependency cycles, self-links and duplicate row IDs instead of dropping work"
+  },
+  {
+    "id": "orchestration.plan-interface-suggestions",
+    "ideaIds": [
+      "F01I"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "reports three exact interface overlaps without adding prerequisites or mutating input"
+  },
+  {
+    "id": "orchestration.plan-batch-preview",
+    "ideaIds": [
+      "F01E"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "previews one hundred named rows, flags two incomplete scopes and attaches out-of-order outcomes by ID"
+  },
+  {
+    "id": "orchestration.plan-edit-boundary",
+    "ideaIds": [
+      "F01H"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "blocks edit candidates for a read-only source and preserves approval requirements on review"
+  },
+  {
+    "id": "orchestration.plan-mcp-capacity",
+    "ideaIds": [
+      "F01A",
+      "F01E"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/mcp/toolkits/threads/assignments.test.ts",
+    "testName": "keeps assignment preview local and inert and enforces an atomic worker ceiling on actual launches"
+  },
+  {
+    "id": "orchestration.plan-permission-race",
+    "ideaIds": [
+      "F01H",
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/mcp/toolkits/threads/assignments.test.ts",
+    "testName": "rechecks the origin after registration and holds a stale-permission reservation without dispatching the turn"
+  },
+  {
+    "id": "orchestration.plan-suggestion-cycle",
+    "ideaIds": [
+      "F01I",
+      "F01B"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "rejects an interface suggestion that would close a dependency cycle when applied"
+  },
+  {
+    "id": "orchestration.plan-counts",
+    "ideaIds": [
+      "F01G"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/assignmentPreview.test.ts",
+    "testName": "reconciles all states for 150 project assignments even with no preview rows"
+  },
+  {
+    "id": "orchestration.claim-migration",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/persistence/CommanderAssignments.test.ts",
+    "testName": "upgrades a version 41 database without touching existing inbox or heartbeat rows"
+  },
+  {
+    "id": "orchestration.claim-race",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/persistence/CommanderAssignments.test.ts",
+    "testName": "admits six distinct same-title assignments once across racing schedulers and four replays"
+  },
+  {
+    "id": "orchestration.claim-lost-ack",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/persistence/CommanderAssignments.test.ts",
+    "testName": "keeps a lost dispatch acknowledgement reserved and refuses to replace it"
+  },
+  {
+    "id": "orchestration.claim-next-attempt",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/persistence/CommanderAssignments.test.ts",
+    "testName": "requires a consecutive explicit attempt after failure and ignores superseded outcomes"
+  },
+  {
+    "id": "orchestration.claim-early-finish",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/persistence/CommanderAssignments.test.ts",
+    "testName": "never overwrites an early finish or admits another attempt after success"
+  },
+  {
+    "id": "orchestration.claim-intent-lock",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/persistence/CommanderAssignments.test.ts",
+    "testName": "binds replay identity to the resolved workspace, model, permissions and original prompt"
+  },
+  {
+    "id": "orchestration.claim-scope",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/persistence/CommanderAssignments.test.ts",
+    "testName": "scopes assignment identity to the originating environment, Commander and project"
+  },
+  {
+    "id": "orchestration.claim-mcp-replay",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/mcp/toolkits/threads/assignments.test.ts",
+    "testName": "deduplicates real MCP create calls without weakening inherited approval mode"
+  },
+  {
+    "id": "orchestration.claim-mcp-guard",
+    "ideaIds": [
+      "F01D"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/mcp/toolkits/threads/assignments.test.ts",
+    "testName": "rejects unsupported keyed scopes before relay, worktree mutation or dispatch"
+  },
+  {
+    "id": "orchestration.watch-ninety-minutes",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/agentStatusWatch.test.ts",
+    "testName": "watches 90 minutes of streamed progress and delivers exactly one finish"
+  },
+  {
+    "id": "orchestration.watch-reconnect",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/agentStatusWatch.test.ts",
+    "testName": "reports unknown once after two quiet intervals and accepts fresh tool progress"
+  },
+  {
+    "id": "orchestration.watch-hung-read",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/agentStatusWatch.test.ts",
+    "testName": "does not let a hung read freeze contact reporting or multiply pending reads"
+  },
+  {
+    "id": "orchestration.watch-active-turn",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/agentStatusWatch.test.ts",
+    "testName": "does not release a worker on a ready snapshot with an active turn"
+  },
+  {
+    "id": "orchestration.watch-stale-snapshot",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/agentStatusWatch.test.ts",
+    "testName": "discards stale terminal reads when the worker makes progress in flight"
+  },
+  {
+    "id": "orchestration.watch-handover",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/agentStatusWatch.test.ts",
+    "testName": "supersedes a held unknown notice if the agent completes during handover"
+  },
+  {
+    "id": "orchestration.watch-read-recovery",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/agentStatusWatch.test.ts",
+    "testName": "backs off after bounded read retries without failing or replacing the worker"
+  },
+  {
+    "id": "orchestration.watch-no-auto-wake",
+    "ideaIds": [
+      "F01C"
+    ],
+    "cwd": "sparky-desktop/source/apps/server",
+    "file": "src/commander/commanderAutomation.test.ts",
+    "testName": "logs unknown status without an inbox wake, trigger retry or replacement launch"
+  },
+  {
+    "id": "approvals.review-only",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/ApprovalList.test.tsx",
+    "testName": "renders only a review link and descriptive context, never a group decision"
+  },
+  {
+    "id": "approvals.offline-empty",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/ApprovalList.test.tsx",
+    "testName": "does not declare an empty inbox while disconnected or awaiting details"
+  },
+  {
+    "id": "approvals.request-context",
+    "ideaIds": [
+      "F05B"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "shows the originating worker, assigned checkout and actual queue position"
+  },
+  {
+    "id": "approvals.no-session-grant",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "never lets an inbox selection grant a session permission"
+  },
+  {
+    "id": "approvals.missing-details",
+    "ideaIds": [
+      "F05B"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "blocks both grants without details while retaining refusal and cancellation"
+  },
+  {
+    "id": "approvals.changed-request",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "replaces every decision button with a fresh review when selection expires"
+  },
+  {
+    "id": "approvals.disabled-while-waiting",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "disables all controls while offline or awaiting an earlier response"
+  },
+  {
+    "id": "approvals.held-decision-key",
+    "ideaIds": [
+      "F05H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "suppresses held activation keys but leaves deliberate keyboard decisions intact"
+  },
+  {
+    "id": "approvals.held-submit-key",
+    "ideaIds": [
+      "F05H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "consumes Enter through a queue of prompts and a held key after the last one"
+  },
+  {
+    "id": "approvals.draft-newline",
+    "ideaIds": [
+      "F05H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/decision.test.tsx",
+    "testName": "leaves draft edits and newline insertion with the editor instead of invoking a shortcut"
+  },
+  {
+    "id": "approvals.project-boundary",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "does not join a project with a same-id worker on another machine"
+  },
+  {
+    "id": "approvals.visibility",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "omits archived, hidden and non-blocked workers before subscribing"
+  },
+  {
+    "id": "approvals.cached-environment",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "does not list a stale shell while its environment reconnects"
+  },
+  {
+    "id": "approvals.twenty-prompts",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "keeps twenty lookalike requests on twelve workers distinct without copying inputs"
+  },
+  {
+    "id": "approvals.combined-filters",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "intersects action and scoped project filters without changing source order"
+  },
+  {
+    "id": "approvals.checkout-label",
+    "ideaIds": [
+      "F05B"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "shows the actual branch and environment for the same request on two checkouts"
+  },
+  {
+    "id": "approvals.exact-navigation",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "selects the requested second prompt without redirecting a different worker"
+  },
+  {
+    "id": "approvals.reissued-id",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "requires another deliberate review when the selected event is replaced under the same ID"
+  },
+  {
+    "id": "approvals.target-changed",
+    "ideaIds": [
+      "F05B",
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "refuses a changed target or changed turn even under an unchanged request ID"
+  },
+  {
+    "id": "approvals.reconnect-skew",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "does not treat cached or lagging details as current on reconnect"
+  },
+  {
+    "id": "approvals.mismatched-detail",
+    "ideaIds": [
+      "F05A",
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "rejects detail from a different project, thread, environment or deleted worker"
+  },
+  {
+    "id": "approvals.hidden-turns",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "does not surface internal Commander turns identified by stream or message"
+  },
+  {
+    "id": "approvals.hidden-resolution",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "retires a resolved request even if a hidden turn carried the resolution"
+  },
+  {
+    "id": "approvals.structured-project-id",
+    "ideaIds": [
+      "F05A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "keeps separator-containing environment and project IDs disjoint"
+  },
+  {
+    "id": "approvals.confirmed-empty",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "retires cached prompts only after matching shell and detail confirm an empty set"
+  },
+  {
+    "id": "approvals.visible-intersection",
+    "ideaIds": [
+      "F05I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/approvals/inbox.test.ts",
+    "testName": "intersects verified events with the visible chat without resurrecting a hidden event"
+  },
+  {
+    "id": "review.focused-entry",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "renders a single hunk on entry with an explicit path back to the full diff"
+  },
+  {
+    "id": "review.view-resume",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "restores the exact second hunk with partial file progress and no implicit mark"
+  },
+  {
+    "id": "review.view-incomplete",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "falls back to raw available code when GitHub reported additional files"
+  },
+  {
+    "id": "review.view-pagination",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "loads the index in bounded pages without discarding later matches"
+  },
+  {
+    "id": "review.view-rebase",
+    "ideaIds": [
+      "F03C",
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "warns about base changes and absent paths without migrating prior read marks"
+  },
+  {
+    "id": "review.view-binary",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "requires manual inspection instead of treating binary-only work as read"
+  },
+  {
+    "id": "review.literal-source",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "renders code and paths as literal text rather than interactive HTML"
+  },
+  {
+    "id": "review.view-scope",
+    "ideaIds": [
+      "F03G"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/PatchReader.test.tsx",
+    "testName": "offers an unchecked-file filter without claiming an AI result"
+  },
+  {
+    "id": "review.exact-hunks",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "keeps all original text and separates partially read files from duplicate hunk text"
+  },
+  {
+    "id": "review.file-search",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "finds a spaced path without treating search text as a regular expression"
+  },
+  {
+    "id": "review.next-unread",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "wraps next unread only within the visible file subset"
+  },
+  {
+    "id": "review.insert-delete",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "indexes deletion-only and insertion-only changes without dropping missing-newline metadata"
+  },
+  {
+    "id": "review.literal-diff",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "does not mistake a diff marker in added source code for a new file"
+  },
+  {
+    "id": "review.incomplete-hunks",
+    "ideaIds": [
+      "F03C",
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "sends binary and cut-off hunks to raw inspection instead of assigning read marks"
+  },
+  {
+    "id": "review.large-index",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "locates one hunk directly among a thousand files"
+  },
+  {
+    "id": "review.rebase-matches",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "recognizes byte-identical text after a reorder while flagging a changed base"
+  },
+  {
+    "id": "review.whitespace",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "keeps whitespace-only edits and shifted hunk headers visible"
+  },
+  {
+    "id": "review.ambiguous-path",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "never filters binary or ambiguous duplicate paths out of a re-review"
+  },
+  {
+    "id": "review.missing-path",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "reports files no longer present and keeps an ambiguous rename visible"
+  },
+  {
+    "id": "review.invalid-bytes",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "does not hide invalidly decoded text or an identical partial hunk"
+  },
+  {
+    "id": "review.excluded-anchors",
+    "ideaIds": [
+      "F03G"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "explains binary, deletion-only, metadata and cut-off exclusions individually"
+  },
+  {
+    "id": "review.inline-eligibility",
+    "ideaIds": [
+      "F03G"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/patchIndex.test.ts",
+    "testName": "uses Sparky\u2019s actual added-line mapping rather than guessing from file names"
+  },
+  {
+    "id": "review.require-range",
+    "ideaIds": [
+      "F03C",
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "requires a known account and both commit identifiers to bind read marks"
+  },
+  {
+    "id": "review.complete-count",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "does not offer a comparison when the file count is absent or incomplete"
+  },
+  {
+    "id": "review.position",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "restores an explicitly selected hunk after visiting another PR without auto-reading it"
+  },
+  {
+    "id": "review.explicit-hunk",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "only toggles one explicitly selected hunk and supports undo"
+  },
+  {
+    "id": "review.reset-on-base",
+    "ideaIds": [
+      "F03C",
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "resets read marks on a base-only rebase while retaining a comparison pin"
+  },
+  {
+    "id": "review.reset-on-head",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "forces a new read on edited bytes or head drift even for the same path"
+  },
+  {
+    "id": "review.account-scope",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "does not transfer progress across users repositories or PR numbers"
+  },
+  {
+    "id": "review.disconnect",
+    "ideaIds": [
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/pullRequests/review/readingSession.test.ts",
+    "testName": "drops old marks after disconnect and bounds retained comparisons"
+  },
+  {
+    "id": "review.range-receipt",
+    "ideaIds": [
+      "F03C",
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubPullRequestDiff.test.ts",
+    "testName": "carries the verified base and head with the exact changed file count"
+  },
+  {
+    "id": "review.base-drift",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubPullRequestDiff.test.ts",
+    "testName": "refuses a changed base even when the PR head stayed fixed"
+  },
+  {
+    "id": "review.head-drift",
+    "ideaIds": [
+      "F03C"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubPullRequestDiff.test.ts",
+    "testName": "refuses head drift during diff delivery"
+  },
+  {
+    "id": "review.count-drift",
+    "ideaIds": [
+      "F03C",
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubPullRequestDiff.test.ts",
+    "testName": "refuses file count drift even with stable commit identifiers"
+  },
+  {
+    "id": "review.unbound",
+    "ideaIds": [
+      "F03C",
+      "F03F"
+    ],
+    "cwd": "sparky-desktop/source/apps/desktop",
+    "file": "src/ipc/methods/githubPullRequestDiff.test.ts",
+    "testName": "keeps unbound raw diffs readable without inventing comparison metadata"
+  },
+  {
+    "id": "handoff.chosen-correction",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "carries only the checked correction and separates quoted history from the next assignment"
+  },
+  {
+    "id": "handoff.visible-only",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "does not offer system turns, placeholders, streaming text or sibling hidden replies"
+  },
+  {
+    "id": "handoff.project-scope",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "rejects unscoped, archived, deleted and pending-internal source contexts"
+  },
+  {
+    "id": "handoff.parent-visibility",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "excludes tool statuses and file references with unknown or now-hidden parent turns"
+  },
+  {
+    "id": "handoff.relative-file-references",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "offers only unique non-sensitive project-relative checkpoint paths, never file contents"
+  },
+  {
+    "id": "handoff.private-text-guard",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "keeps credential-shaped messages and bidi controls out of the picker and draft"
+  },
+  {
+    "id": "handoff.redacted-tool-outcome",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "reports a completed check without copying the command, raw transcript, IDs or hidden titles"
+  },
+  {
+    "id": "handoff.interrupted-action",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "preserves an interrupted change as unconfirmed without automatically replaying it"
+  },
+  {
+    "id": "handoff.uncertain-status",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "keeps uncertain, declined and failed tools distinct rather than inferring success"
+  },
+  {
+    "id": "handoff.interleaved-tool-events",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "resolves interleaved tool updates by turn and call, not event arrival order"
+  },
+  {
+    "id": "handoff.ten-source-boundaries",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "locks ten handoffs to the reviewed project, thread, host, checkout and model"
+  },
+  {
+    "id": "handoff.stale-choices",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "invalidates stale selections when a correction, file, or result changes or disappears"
+  },
+  {
+    "id": "handoff.forged-choices",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "rejects duplicate, fabricated or empty selections at draft creation"
+  },
+  {
+    "id": "handoff.no-clipped-rules",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "refuses an oversized brief as a whole rather than truncating a correction"
+  },
+  {
+    "id": "handoff.fresh-safe-draft",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "makes a fresh approval-required draft exactly matching the preview with no resume pointer"
+  },
+  {
+    "id": "handoff.no-source-options",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "drops both the source options and inherited same-model options from a portable draft"
+  },
+  {
+    "id": "handoff.hidden-at-confirmation",
+    "ideaIds": [
+      "F06A"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "does not create a draft if a selected item is hidden before confirmation"
+  },
+  {
+    "id": "handoff.existing-draft-safe",
+    "ideaIds": [
+      "F06H"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/selectiveHandoff.test.ts",
+    "testName": "preserves an unsent sibling draft sharing the same logical project slot"
+  }
+]

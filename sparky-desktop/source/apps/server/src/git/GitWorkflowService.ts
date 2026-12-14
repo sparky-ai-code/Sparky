@@ -21,6 +21,8 @@ import {
   type GitPullRequestRefInput,
   type VcsPullResult,
   type VcsRemoveWorktreeInput,
+  type VcsCompareRefsInput,
+  type VcsCompareRefsResult,
   type VcsInspectWorktreeInput,
   type VcsInspectWorktreeResult,
   type GitResolvePullRequestResult,
@@ -33,6 +35,7 @@ import {
 } from "@sparky/contracts";
 
 import * as GitManager from "./GitManager.ts";
+import { compareRefs } from "../vcs/CompareRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 
@@ -84,6 +87,9 @@ export class GitWorkflowService extends Context.Service<
       { readonly commitSha: string; readonly remoteRefName: string },
       GitCommandError
     >;
+    readonly compareRefs: (
+      input: VcsCompareRefsInput,
+    ) => Effect.Effect<VcsCompareRefsResult, GitCommandError>;
     readonly inspectWorktree: (
       input: VcsInspectWorktreeInput,
     ) => Effect.Effect<VcsInspectWorktreeResult, GitCommandError>;
@@ -318,6 +324,10 @@ export const make = Effect.gen(function* () {
     resolveRemoteTrackingCommit: (input) =>
       ensureGitCommand("GitWorkflowService.resolveRemoteTrackingCommit", input.cwd).pipe(
         Effect.andThen(git.resolveRemoteTrackingCommit(input)),
+      ),
+    compareRefs: (input) =>
+      ensureGitCommand("GitWorkflowService.compareRefs", input.cwd).pipe(
+        Effect.andThen(compareRefs(git.execute, input)),
       ),
     inspectWorktree: (input) =>
       ensureGitCommand("GitWorkflowService.inspectWorktree", input.cwd).pipe(

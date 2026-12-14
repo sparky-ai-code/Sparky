@@ -205,6 +205,20 @@ export const GitPreparePullRequestThreadInput = Schema.Struct({
 });
 export type GitPreparePullRequestThreadInput = typeof GitPreparePullRequestThreadInput.Type;
 
+export const VcsCompareRefsInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  refName: TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(1024)),
+  isRemote: Schema.Boolean,
+});
+export type VcsCompareRefsInput = typeof VcsCompareRefsInput.Type;
+export const VcsCompareRefsResult = Schema.Struct({
+  base: TrimmedNonEmptyStringSchema,
+  head: TrimmedNonEmptyStringSchema,
+  diff: Schema.String,
+  truncated: Schema.Boolean,
+});
+export type VcsCompareRefsResult = typeof VcsCompareRefsResult.Type;
+
 export const VcsInspectWorktreeInput = Schema.Struct({
   cwd: TrimmedNonEmptyStringSchema,
   path: TrimmedNonEmptyStringSchema,

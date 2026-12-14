@@ -194,6 +194,10 @@ export function createVcsEnvironmentAtoms<R, E>(
       scheduler: vcsCommandScheduler,
       concurrency: vcsCommandConcurrency,
     }),
+    compareRefs: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:compare-refs",
+      tag: WS_METHODS.vcsCompareRefs,
+    }),
     inspectWorktree: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:inspect-worktree",
       tag: WS_METHODS.vcsInspectWorktree,

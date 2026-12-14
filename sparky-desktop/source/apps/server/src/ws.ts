@@ -499,6 +499,7 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.gitPreparePullRequestThread, AuthOrchestrationOperateScope],
   [WS_METHODS.vcsListRefs, AuthOrchestrationReadScope],
   [WS_METHODS.vcsCreateWorktree, AuthOrchestrationOperateScope],
+  [WS_METHODS.vcsCompareRefs, AuthReviewWriteScope],
   [WS_METHODS.vcsInspectWorktree, AuthOrchestrationOperateScope],
   [WS_METHODS.vcsRemoveWorktree, AuthOrchestrationOperateScope],
   [WS_METHODS.vcsCreateRef, AuthOrchestrationOperateScope],
@@ -2479,6 +2480,10 @@ const makeWsRpcLayer = (
             gitWorkflow.createWorktree(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
             { "rpc.aggregate": "vcs" },
           ),
+        [WS_METHODS.vcsCompareRefs]: (input) =>
+          observeRpcEffect(WS_METHODS.vcsCompareRefs, gitWorkflow.compareRefs(input), {
+            "rpc.aggregate": "review",
+          }),
         [WS_METHODS.vcsInspectWorktree]: (input) =>
           observeRpcEffect(WS_METHODS.vcsInspectWorktree, gitWorkflow.inspectWorktree(input), {
             "rpc.aggregate": "vcs",

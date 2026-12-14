@@ -1,6 +1,5 @@
 import type { ProjectId } from "@sparky/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@sparky/contracts/settings";
-import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
 export interface ThreadSortInput {
@@ -69,23 +68,33 @@ export function getThreadSortTimestamp(
   return getLatestUserMessageTimestamp(thread);
 }
 
+function compareThreadKeys(
+  leftTimestamp: number,
+  leftId: string,
+  rightTimestamp: number,
+  rightId: string,
+): number {
+  // Invalid timestamps both sort at -Infinity and still need the ID tie-break.
+  return leftTimestamp === rightTimestamp
+    ? Order.String(rightId, leftId)
+    : rightTimestamp - leftTimestamp;
+}
+
 export function sortThreads<T extends { readonly id: string } & ThreadSortInput>(
   threads: readonly T[],
   sortOrder: SidebarThreadSortOrder,
 ): T[] {
-  return Arr.sort(
-    threads,
-    Order.mapInput(
-      Order.Struct({
-        timestamp: Order.flip(Order.Number),
-        id: Order.flip(Order.String),
-      }),
-      (thread: T) => ({
-        timestamp: getThreadSortTimestamp(thread, sortOrder),
-        id: thread.id,
-      }),
-    ),
+  if (threads.length < 2) return [...threads];
+
+  // Extract once per entry: the timestamp fallback can scan the entire message history.
+  const ranked = threads.map((thread) => ({
+    thread,
+    timestamp: getThreadSortTimestamp(thread, sortOrder),
+  }));
+  ranked.sort((left, right) =>
+    compareThreadKeys(left.timestamp, left.thread.id, right.timestamp, right.thread.id),
   );
+  return ranked.map(({ thread }) => thread);
 }
 
 export function getLatestThreadForProject<
@@ -95,10 +104,20 @@ export function getLatestThreadForProject<
     readonly archivedAt: string | null;
   } & ThreadSortInput,
 >(threads: readonly T[], projectId: ProjectId, sortOrder: SidebarThreadSortOrder): T | null {
-  return (
-    sortThreads(
-      threads.filter((thread) => thread.projectId === projectId && thread.archivedAt === null),
-      sortOrder,
-    )[0] ?? null
-  );
+  let latest: T | null = null;
+  let latestTimestamp: number | undefined;
+  for (const thread of threads) {
+    if (thread.projectId !== projectId || thread.archivedAt !== null) continue;
+    if (latest === null) {
+      latest = thread;
+      continue;
+    }
+    latestTimestamp ??= getThreadSortTimestamp(latest, sortOrder);
+    const timestamp = getThreadSortTimestamp(thread, sortOrder);
+    if (compareThreadKeys(timestamp, thread.id, latestTimestamp, latest.id) < 0) {
+      latest = thread;
+      latestTimestamp = timestamp;
+    }
+  }
+  return latest;
 }

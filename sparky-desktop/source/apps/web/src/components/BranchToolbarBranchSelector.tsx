@@ -22,7 +22,9 @@ import {
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { usePaginatedBranches } from "../state/queries";
-import { useProject, useThread } from "../state/entities";
+import { readThreadShell, useProject, useThread } from "../state/entities";
+import { BranchComparison } from "./BranchComparison";
+import { routeBranchPick } from "./BranchComparison.logic";
 import { useEnvironmentQuery } from "../state/query";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -216,6 +218,13 @@ export function BranchToolbarBranchSelector({
   // ---------------------------------------------------------------------------
   const [isBranchMenuOpen, setIsBranchMenuOpen] = useState(false);
   const [branchQuery, setBranchQuery] = useState("");
+  const [compareMode, setCompareMode] = useState(false);
+  const [comparison, setComparison] = useState<{
+    scope: string;
+    target: VcsRef;
+  } | null>(null);
+  const comparisonScope = JSON.stringify([environmentId, threadId, draftId, branchCwd]);
+  const running = serverSession?.activeTurnId != null;
   const deferredBranchQuery = useDeferredValue(branchQuery);
 
   const branchStatusQuery = useEnvironmentQuery(
@@ -264,9 +273,12 @@ export function BranchToolbarBranchSelector({
   const prReference = parsePullRequestReference(trimmedBranchQuery);
   const isSelectingWorktreeBase =
     effectiveEnvMode === "worktree" && !envLocked && !activeWorktreePath;
+  const comparing = !isSelectingWorktreeBase && (running || compareMode);
   const checkoutPullRequestItemValue =
-    prReference && onCheckoutPullRequestRequest ? `__checkout_pull_request__:${prReference}` : null;
-  const canCreateBranch = !isSelectingWorktreeBase && trimmedBranchQuery.length > 0;
+    !comparing && prReference && onCheckoutPullRequestRequest
+      ? `__checkout_pull_request__:${prReference}`
+      : null;
+  const canCreateBranch = !comparing && !isSelectingWorktreeBase && trimmedBranchQuery.length > 0;
   const hasExactBranchMatch = branchByName.has(trimmedBranchQuery);
   const createBranchItemValue = canCreateBranch
     ? `__create_new_branch__:${trimmedBranchQuery}`
@@ -623,7 +635,22 @@ export function BranchToolbarBranchSelector({
         index={index}
         value={itemValue}
         className="pe-1.5"
-        onClick={() => selectBranch(refName)}
+        onClick={() =>
+          routeBranchPick(
+            refName,
+            {
+              compare: comparing,
+              running: running || readThreadShell(threadRef)?.session?.activeTurnId != null,
+            },
+            {
+              inspect: (target) => {
+                setIsBranchMenuOpen(false);
+                setComparison({ scope: comparisonScope, target });
+              },
+              select: selectBranch,
+            },
+          )
+        }
       >
         <div className="flex w-full min-w-0 items-center justify-between gap-2">
           <span className="min-w-0 flex-1 truncate">{itemValue}</span>
@@ -743,6 +770,17 @@ export function BranchToolbarBranchSelector({
               />
             </ComboboxListVirtualized>
           </div>
+          {!isSelectingWorktreeBase && (
+            <label className="flex items-center justify-between gap-2 border-t border-border/60 px-3 py-2 text-xs">
+              {running ? "Compare only while the agent works" : "Compare instead of switching"}
+              <Switch
+                aria-label="Compare instead of switching"
+                checked={comparing}
+                disabled={running}
+                onCheckedChange={(checked) => setCompareMode(Boolean(checked))}
+              />
+            </label>
+          )}
           {isSelectingWorktreeBase ? (
             <Tooltip>
               <TooltipTrigger
@@ -774,6 +812,26 @@ export function BranchToolbarBranchSelector({
           {branchStatusText ? <ComboboxStatus>{branchStatusText}</ComboboxStatus> : null}
         </div>
       </ComboboxPopup>
+      {comparison && comparison.scope === comparisonScope && branchCwd && (
+        <BranchComparison
+          key={comparisonScope + comparison.target.name}
+          environmentId={environmentId}
+          cwd={branchCwd}
+          target={comparison.target}
+          running={running}
+          onClose={() => setComparison(null)}
+          canSwitch={() => {
+            if (!hasServerThread) return !running;
+            const live = readThreadShell(threadRef);
+            return (
+              !!live &&
+              live.worktreePath === activeWorktreePath &&
+              live.session?.activeTurnId == null
+            );
+          }}
+          onSwitch={() => selectBranch(comparison.target)}
+        />
+      )}
     </Combobox>
   );
 }

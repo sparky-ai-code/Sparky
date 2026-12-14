@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { isElectron } from "../../env";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import ChatMarkdown from "../ChatMarkdown";
 import { CommanderIcon } from "../CommanderIcon";
 import {
   buildChatBubbles,
@@ -166,16 +167,16 @@ export function CommanderGroupChatView(props: {
       </div>
 
       <div className="flex items-end gap-2 bg-background px-4 pt-2 pb-[calc(14px+env(safe-area-inset-bottom))] sm:px-6">
-        <div className="flex min-h-9 flex-1 items-end rounded-[18px] border border-input bg-card pr-1 pl-3">
+        <div className="chat-composer-glass flex min-h-9 flex-1 items-end rounded-[20px] border border-border px-3 transition-[border-color] duration-200 focus-within:border-foreground/15">
           <textarea
             aria-label="Message"
-            placeholder="iMessage"
+            placeholder="Message the group..."
             rows={1}
             value={draft}
             disabled={onSend === null}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
-            className="max-h-30 flex-1 resize-none bg-transparent py-2 text-base leading-5 outline-none"
+            className="max-h-30 flex-1 resize-none bg-transparent py-2 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground/70"
           />
         </div>
         <button
@@ -184,9 +185,9 @@ export function CommanderGroupChatView(props: {
           disabled={onSend === null || draft.trim().length === 0}
           onMouseDown={(event) => event.preventDefault()}
           onClick={send}
-          className="mb-px flex size-9 shrink-0 items-center justify-center rounded-full bg-[#0a84ff] text-white transition-opacity disabled:opacity-35"
+          className="mb-px flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/90 text-primary-foreground transition-opacity disabled:opacity-30"
         >
-          <ArrowUpIcon className="size-5" aria-hidden="true" />
+          <ArrowUpIcon className="size-4" aria-hidden="true" />
         </button>
       </div>
     </section>
@@ -206,27 +207,30 @@ function BubbleRow(props: {
   const { bubble, gap, picking, extraReactions, onOpenPicker, onPressStart, onPressEnd, onPick } = props;
   const reactions = [...new Set([...bubble.reactions, ...extraReactions])];
   const side = bubble.outgoing ? "items-end" : "items-start";
-  const bubbleColour = bubble.outgoing
-    ? "bg-[#0a84ff] text-white"
-    : "bg-muted text-foreground";
 
   return (
-    <div className={`flex flex-col ${side} ${gap ? "mt-2.5" : ""} ${reactions.length ? "mb-3" : ""}`}>
+    <div className={`flex min-w-0 flex-col ${side} ${gap ? "mt-2.5" : ""} ${reactions.length ? "mb-3" : ""}`}>
       <div
-        className="relative max-w-[72%]"
+        className="relative min-w-0 max-w-[80%]"
         onDoubleClick={onOpenPicker}
         onPointerDown={onPressStart}
         onPointerUp={onPressEnd}
         onPointerLeave={onPressEnd}
         onPointerCancel={onPressEnd}
       >
-        <div
-          className={`${bubble.jumbo ? "px-1 py-0.5 text-[44px] leading-tight" : `px-3 py-2 text-base leading-snug ${bubbleColour}`} break-words whitespace-pre-wrap rounded-[18px] ${
-            bubble.tail ? (bubble.outgoing ? "rounded-br-sm" : "rounded-bl-sm") : ""
-          }`}
-        >
-          {bubble.text}
-        </div>
+        {bubble.jumbo ? (
+          <div className="px-1 py-0.5 text-[44px] leading-tight">{bubble.text}</div>
+        ) : bubble.outgoing ? (
+          // Same surface as a user message in the thread view.
+          <div className="min-w-0 rounded-2xl border border-border bg-secondary px-3.5 py-3 shadow-(--surface-highlight) [overflow-wrap:anywhere]">
+            <ChatMarkdown text={bubble.text} cwd={undefined} lineBreaks />
+          </div>
+        ) : (
+          // Same plain surface as an assistant message in the thread view.
+          <div className="min-w-0 px-1 py-0.5 [overflow-wrap:anywhere]">
+            <ChatMarkdown text={bubble.text} cwd={undefined} />
+          </div>
+        )}
         {reactions.length > 0 ? (
           <span
             className={`absolute -bottom-3 ${bubble.outgoing ? "-right-2" : "-left-2"} rounded-full border-2 border-background bg-muted px-1.5 py-0.5 text-sm leading-tight shadow-sm`}
@@ -270,7 +274,7 @@ function BubbleRow(props: {
 function TypingIndicator() {
   return (
     <div className="mt-2.5 flex items-start">
-      <div className="inline-flex gap-1 rounded-[18px] bg-muted px-3.5 py-3" aria-label="Typing" role="status">
+      <div className="inline-flex gap-1 rounded-2xl border border-border bg-secondary px-3.5 py-3" aria-label="Typing" role="status">
         {[0, 1, 2].map((i) => (
           <span
             key={i}

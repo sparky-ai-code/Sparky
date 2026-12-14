@@ -314,6 +314,74 @@ describe("applyThreadDetailEvent", () => {
       }
     });
 
+    it("updates all matching rows but only rebinds checkpoints that change", () => {
+      const turnId = TurnId.make("turn-1");
+      const messageId = MessageId.make("msg-1");
+      const message = {
+        id: messageId,
+        role: "assistant",
+        text: "Hello",
+        turnId,
+        streaming: true,
+        createdAt: baseThread.createdAt,
+        updatedAt: baseThread.updatedAt,
+      } as const;
+      const other = { ...message, id: MessageId.make("msg-2") };
+      const checkpoint = {
+        turnId,
+        checkpointTurnCount: 1,
+        checkpointRef: CheckpointRef.make("ref-1"),
+        status: "ready",
+        files: [],
+        assistantMessageId: null,
+        completedAt: baseThread.createdAt,
+      } as const;
+      const unrelated = { ...checkpoint, turnId: TurnId.make("turn-2") };
+      const bound = { ...checkpoint, assistantMessageId: messageId };
+      const original = {
+        ...baseThread,
+        messages: Object.freeze([message, other, { ...message, text: "Hi" }]),
+        checkpoints: Object.freeze([checkpoint, unrelated, bound]),
+      };
+      const delta = {
+        ...baseEventFields,
+        sequence: 7,
+        occurredAt: "2026-04-01T06:01:00.000Z",
+        aggregateKind: "thread",
+        aggregateId: baseThread.id,
+        type: "thread.message-sent",
+        payload: {
+          threadId: baseThread.id,
+          messageId,
+          role: "assistant",
+          turnId,
+          text: "!",
+          streaming: true,
+          createdAt: baseThread.createdAt,
+          updatedAt: "2026-04-01T06:01:00.000Z",
+        },
+      } as const;
+
+      const first = applyThreadDetailEvent(original, delta);
+      if (first.kind !== "updated") throw new Error("expected an updated thread");
+      expect(first.thread.messages).toEqual([
+        { ...message, text: "Hello!" },
+        other,
+        { ...message, text: "Hi!" },
+      ]);
+      expect(first.thread.messages[1]).toBe(other);
+      expect(first.thread.checkpoints[0]).toEqual(bound);
+      expect(first.thread.checkpoints[1]).toBe(unrelated);
+      expect(first.thread.checkpoints[2]).toBe(bound);
+      expect(checkpoint.assistantMessageId).toBeNull();
+      expect(message.text).toBe("Hello");
+
+      const second = applyThreadDetailEvent(first.thread, { ...delta, sequence: 8 });
+      if (second.kind !== "updated") throw new Error("expected an updated thread");
+      expect(second.thread.messages[0]?.text).toBe("Hello!!");
+      expect(second.thread.checkpoints).toBe(first.thread.checkpoints);
+    });
+
     it("updates latestTurn for assistant messages with a turn", () => {
       const result = applyThreadDetailEvent(baseThread, {
         ...baseEventFields,
@@ -574,6 +642,49 @@ describe("applyThreadDetailEvent", () => {
       if (result.kind === "updated") {
         expect(result.thread.activities).toHaveLength(1);
         expect(result.thread.activities[0]?.kind).toBe("file-edit");
+      }
+    });
+
+    it("orders late events and replaces every stale copy even in unsorted snapshots", () => {
+      const activity = (id: string, sequence?: number, createdAt = baseThread.createdAt) => ({
+        id: EventId.make(id),
+        tone: "tool" as const,
+        kind: "command",
+        summary: id,
+        payload: {},
+        turnId: null,
+        sequence,
+        createdAt,
+      });
+      const first = activity("first", 0);
+      const stale = activity("replacement", 5);
+      const later = activity("later", 1, "2026-04-01T01:00:00.000Z");
+      const tied = activity("tied", 1);
+      const unsequenced = activity("unsequenced");
+      const replacement = activity("replacement", 1);
+      const event = {
+        ...baseEventFields,
+        sequence: 12,
+        occurredAt: "2026-04-01T11:01:00.000Z",
+        aggregateKind: "thread",
+        aggregateId: baseThread.id,
+        type: "thread.activity-appended",
+        payload: { threadId: baseThread.id, activity: replacement },
+      } as const;
+
+      for (const activities of [
+        [first, tied, later, stale, stale, unsequenced],
+        [unsequenced, stale, first, later, stale, tied],
+      ]) {
+        const result = applyThreadDetailEvent(
+          { ...baseThread, activities: Object.freeze(activities) },
+          event,
+        );
+        if (result.kind !== "updated") throw new Error("expected an updated thread");
+        const expected = [first, replacement, tied, later, unsequenced];
+        expect(result.thread.activities).toHaveLength(expected.length);
+        expected.forEach((entry, index) => expect(result.thread.activities[index]).toBe(entry));
+        expect(result.thread.updatedAt).toBe(event.occurredAt);
       }
     });
 

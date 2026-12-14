@@ -72,7 +72,7 @@ describe("offline studies", () => {
   });
 
   it("preserves all fifteen trial IDs and distinguishes unscored runs from failures", () => {
-    const result = summarizeStudy(plan, [...trials].reverse());
+    const result = summarizeStudy(plan, trials.toReversed());
     expect(result.cases).toMatchObject([
       { passed: 5, failed: 0, unscored: 0 },
       { passed: 2, failed: 3, unscored: 0 },

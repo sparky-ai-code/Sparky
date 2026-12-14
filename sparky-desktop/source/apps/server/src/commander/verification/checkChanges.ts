@@ -71,6 +71,14 @@ function scan(lines: readonly string[]) {
 
 export function reviewCheckChange(change: CheckChange) {
   const { path, before, after, acceptance, changeId } = change;
+  if (
+    typeof path !== "string" ||
+    !path.trim() ||
+    typeof changeId !== "string" ||
+    !changeId.trim()
+  ) {
+    throw new Error("Missing check-change identity.");
+  }
   const previous = before.split(/\r?\n/u);
   const next = after.split(/\r?\n/u);
   const warnings: Warning[] = [];
@@ -134,7 +142,7 @@ export function reviewCheckChange(change: CheckChange) {
     acceptance.path === path &&
     acceptance.reviewer.trim() &&
     acceptance.reason.trim()
-      ? acceptance
+      ? { changeId, path, reviewer: acceptance.reviewer, reason: acceptance.reason }
       : null;
   return {
     warnings,

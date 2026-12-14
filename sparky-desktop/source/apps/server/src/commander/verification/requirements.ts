@@ -66,6 +66,8 @@ export function freshness(
       !present(snapshot.revision) ||
       !present(snapshot.configuration) ||
       !snapshot.inputs ||
+      typeof snapshot.inputs !== "object" ||
+      Array.isArray(snapshot.inputs) ||
       !dependencies.every(
         (key) =>
           present(key) && Object.hasOwn(snapshot.inputs, key) && present(snapshot.inputs[key]),

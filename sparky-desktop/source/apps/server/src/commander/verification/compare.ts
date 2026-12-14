@@ -29,7 +29,11 @@ export function compareChecks(pair: Comparison) {
     candidateSnapshot,
     expectedFailure,
   } = pair;
-  const refs = { baselineEvent: before?.eventId ?? null, candidateEvent: after.eventId };
+  const refs = {
+    reproductionRequested: expectedFailure !== undefined,
+    baselineEvent: before?.eventId ?? null,
+    candidateEvent: after.eventId,
+  };
   function incomparable(reason: string) {
     return { ...refs, attribution: "no-comparable-baseline", reproduction: reason };
   }

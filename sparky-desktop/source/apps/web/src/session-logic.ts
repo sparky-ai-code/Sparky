@@ -349,7 +349,9 @@ function isStalePendingRequestFailureDetail(detail: string | undefined): boolean
 export function derivePendingApprovals(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): PendingApproval[] {
-  return derivePendingApprovalRecords(activities).map(({ eventId: _, turnId: _turn, ...approval }) => approval);
+  return derivePendingApprovalRecords(activities).map(
+    ({ eventId: _event, turnId: _turn, ...approval }) => approval,
+  );
 }
 
 /** Keep the opening event alongside the request: providers can reuse request IDs. */

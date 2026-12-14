@@ -75,7 +75,7 @@ import {
   parseStandaloneComposerSlashCommand,
 } from "../composer-logic";
 import {
-  derivePendingApprovals,
+  derivePendingApprovalRecords,
   derivePendingUserInputs,
   derivePhase,
   deriveTimelineEntries,
@@ -208,6 +208,9 @@ import {
   useThreadRefs,
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
+import { approvalKey, selectApproval } from "./approvals/inbox";
+import { decisionAvailable, type ApprovalReview } from "./approvals/decision";
+import { useApprovalFocus, useApprovalGuard } from "./approvals/review";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { QueuedMessageCard } from "./chat/QueuedMessageCard";
 import {
@@ -2059,7 +2062,7 @@ function ChatViewContent(props: ChatViewProps) {
   const threadActivities = activeThread?.activities ?? EMPTY_ACTIVITIES;
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
   const pendingApprovals = useMemo(
-    () => derivePendingApprovals(threadActivities),
+    () => derivePendingApprovalRecords(threadActivities),
     [threadActivities],
   );
   const pendingUserInputs = useMemo(
@@ -2128,7 +2131,28 @@ function ChatViewContent(props: ChatViewProps) {
     interactionMode === "plan" &&
     latestTurnSettled &&
     hasActionableProposedPlan(activeProposedPlan);
-  const activePendingApproval = pendingApprovals[0] ?? null;
+  const approvalFocus = useApprovalFocus((state) => state.target);
+  const { active: activePendingApproval, replaced } = selectApproval(
+    activeThread ?? null,
+    pendingApprovals,
+    approvalFocus,
+  );
+  const approvalGuard = useApprovalGuard(routeThreadRef, activePendingApproval);
+  const approvalReview: ApprovalReview | null = activeThread && activePendingApproval
+    ? {
+        key: approvalKey(activeThread, activePendingApproval),
+        worker: activeThread.title,
+        project: activeProject?.title ?? (isUnscopedChatThread ? "Chat" : "Project unavailable"),
+        environment: environmentById.get(environmentId)?.label ?? "Environment unavailable",
+        branch: activeThread.branch,
+        checkout: activeThread.worktreePath ?? activeProject?.workspaceRoot ?? null,
+        position: pendingApprovals.indexOf(activePendingApproval) + 1,
+        fromInbox: approvalFocus?.key === approvalKey(activeThread, activePendingApproval),
+        verified: approvalGuard.verified,
+        replaced,
+        reviewCurrent: () => useApprovalFocus.setState({ target: null }),
+      }
+    : null;
   const {
     beginLocalDispatch,
     resetLocalDispatch,
@@ -5509,9 +5533,19 @@ function ChatViewContent(props: ChatViewProps) {
     }
   };
 
+  const answeringApprovals = useRef(new Set<string>());
   const onRespondToApproval = useCallback(
     async (requestId: ApprovalRequestId, decision: ProviderApprovalDecision) => {
-      if (!activeThreadId) return;
+      if (
+        !activeThreadId ||
+        !approvalReview ||
+        !activePendingApproval ||
+        activePendingApproval.requestId !== requestId ||
+        !decisionAvailable(approvalReview, activePendingApproval, decision) ||
+        !approvalGuard.stillCurrent() ||
+        answeringApprovals.current.has(approvalReview.key)
+      ) return;
+      answeringApprovals.current.add(approvalReview.key);
 
       setRespondingRequestIds((existing) =>
         existing.includes(requestId) ? existing : [...existing, requestId],
@@ -5523,6 +5557,9 @@ function ChatViewContent(props: ChatViewProps) {
           requestId,
           decision,
         },
+      }).finally(() => {
+        answeringApprovals.current.delete(approvalReview.key);
+        setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -5531,10 +5568,17 @@ function ChatViewContent(props: ChatViewProps) {
           error instanceof Error ? error.message : "Failed to submit approval decision.",
         );
       }
-      setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
       return result;
     },
-    [activeThreadId, environmentId, respondToThreadApproval, setThreadError],
+    [
+      activeThreadId,
+      activePendingApproval,
+      approvalGuard,
+      approvalReview,
+      environmentId,
+      respondToThreadApproval,
+      setThreadError,
+    ],
   );
 
   const onRespondToUserInput = useCallback(
@@ -6659,6 +6703,7 @@ function ChatViewContent(props: ChatViewProps) {
                         isPreparingWorktree={isPreparingWorktree}
                         environmentUnavailable={activeEnvironmentUnavailableState}
                         activePendingApproval={activePendingApproval}
+                        approvalReview={approvalReview}
                         pendingApprovals={pendingApprovals}
                         pendingUserInputs={pendingUserInputs}
                         activePendingProgress={activePendingProgress}

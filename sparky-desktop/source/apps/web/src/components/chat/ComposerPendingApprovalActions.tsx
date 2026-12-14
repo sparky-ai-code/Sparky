@@ -1,9 +1,16 @@
 import { type ApprovalRequestId, type ProviderApprovalDecision } from "@sparky/contracts";
 import { memo } from "react";
+import type { PendingApproval } from "../../session-logic";
+import {
+  decisionAvailable,
+  suppressHeldDecision,
+  type ApprovalReview,
+} from "../approvals/decision";
 import { Button } from "../ui/button";
 
 interface ComposerPendingApprovalActionsProps {
-  requestId: ApprovalRequestId;
+  approval: PendingApproval;
+  review: ApprovalReview;
   isResponding: boolean;
   onRespondToApproval: (
     requestId: ApprovalRequestId,
@@ -12,42 +19,42 @@ interface ComposerPendingApprovalActionsProps {
 }
 
 export const ComposerPendingApprovalActions = memo(function ComposerPendingApprovalActions({
-  requestId,
+  approval,
+  review,
   isResponding,
   onRespondToApproval,
 }: ComposerPendingApprovalActionsProps) {
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={isResponding}
-        onClick={() => void onRespondToApproval(requestId, "cancel")}
-      >
-        Cancel turn
-      </Button>
-      <Button
-        size="sm"
-        variant="destructive-outline"
-        disabled={isResponding}
-        onClick={() => void onRespondToApproval(requestId, "decline")}
-      >
-        Decline
-      </Button>
+  if (review.replaced) {
+    return (
       <Button
         size="sm"
         variant="outline"
-        disabled={isResponding}
-        onClick={() => void onRespondToApproval(requestId, "acceptForSession")}
+        onKeyDown={suppressHeldDecision}
+        onClick={review.reviewCurrent}
       >
-        Always allow this session
+        Review current request
       </Button>
-      <Button
-        size="sm"
-        variant="default"
-        disabled={isResponding}
-        onClick={() => void onRespondToApproval(requestId, "accept")}
-      >
+    );
+  }
+  const controls = (decision: ProviderApprovalDecision) => ({
+    disabled: isResponding || !decisionAvailable(review, approval, decision),
+    onKeyDown: suppressHeldDecision,
+    onClick: () => void onRespondToApproval(approval.requestId, decision),
+  });
+  return (
+    <>
+      <Button size="sm" variant="ghost" {...controls("cancel")}>
+        Cancel turn
+      </Button>
+      <Button size="sm" variant="destructive-outline" {...controls("decline")}>
+        Decline
+      </Button>
+      {!review.fromInbox && (
+        <Button size="sm" variant="outline" {...controls("acceptForSession")}>
+          Always allow this session
+        </Button>
+      )}
+      <Button size="sm" variant="default" {...controls("accept")}>
         Approve once
       </Button>
     </>

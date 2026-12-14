@@ -94,6 +94,7 @@ import {
   serializePluginToken,
   type PluginDefinition,
 } from "../plugins/pluginCatalog";
+import type { ApprovalReview } from "../approvals/decision";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { getRuntimeModePresentation } from "./runtimeModePresentation";
@@ -529,6 +530,7 @@ export interface ChatComposerProps {
     readonly connection: EnvironmentConnectionPresentation;
   } | null;
   activePendingApproval: PendingApproval | null;
+  approvalReview: ApprovalReview | null;
   pendingApprovals: PendingApproval[];
   pendingUserInputs: PendingUserInput[];
   activePendingProgress: {
@@ -622,6 +624,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isPreparingWorktree,
     environmentUnavailable,
     activePendingApproval,
+    approvalReview,
     pendingApprovals,
     pendingUserInputs,
     activePendingProgress,
@@ -2254,6 +2257,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ],
   );
 
+  const approvalPanel = activePendingApproval && approvalReview && (
+    <ComposerPendingApprovalPanel
+      approval={activePendingApproval}
+      review={approvalReview}
+      pendingCount={pendingApprovals.length}
+    />
+  );
+  const approvalActions = activePendingApproval && approvalReview && (
+    <ComposerPendingApprovalActions
+      key={approvalReview.key}
+      approval={activePendingApproval}
+      review={approvalReview}
+      isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
+      onRespondToApproval={onRespondToApproval}
+    />
+  );
+
   return (
     <form
       ref={composerFormRef}
@@ -2306,10 +2326,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           {!isComposerCollapsedMobile &&
             (activePendingApproval ? (
               <div className="rounded-t-[19px] border-b border-border/65 bg-muted/20">
-                <ComposerPendingApprovalPanel
-                  approval={activePendingApproval}
-                  pendingCount={pendingApprovals.length}
-                />
+                {approvalPanel}
               </div>
             ) : pendingUserInputs.length > 0 ? (
               <div className="rounded-t-[19px] border-b border-border/65 bg-muted/20">
@@ -2336,16 +2353,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               className="rounded-t-[19px] border-b border-border/65 bg-muted/20"
               data-chat-composer-collapsed-controls="true"
             >
-              <ComposerPendingApprovalPanel
-                approval={activePendingApproval}
-                pendingCount={pendingApprovals.length}
-              />
+              {approvalPanel}
               <div className="flex flex-wrap items-center justify-end gap-2 px-3 pb-3 sm:px-4">
-                <ComposerPendingApprovalActions
-                  requestId={activePendingApproval.requestId}
-                  isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
-                  onRespondToApproval={onRespondToApproval}
-                />
+                {approvalActions}
               </div>
             </div>
           ) : isComposerCollapsedMobile && pendingUserInputs.length > 0 ? (
@@ -2708,12 +2718,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
 
           {isComposerCollapsedMobile ? null : activePendingApproval ? (
-            <div className="flex items-center justify-end gap-2 px-2.5 pb-2.5 sm:px-3 sm:pb-3">
-              <ComposerPendingApprovalActions
-                requestId={activePendingApproval.requestId}
-                isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
-                onRespondToApproval={onRespondToApproval}
-              />
+            <div className="flex flex-wrap items-center justify-end gap-2 px-2.5 pb-2.5 sm:px-3 sm:pb-3">
+              {approvalActions}
             </div>
           ) : (
             <div

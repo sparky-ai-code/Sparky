@@ -66,6 +66,44 @@ describe("scoreQueryMatch", () => {
     expect(containsScore).not.toBeNull();
     expect(boundaryScore!).toBeLessThan(containsScore!);
   });
+
+  it("prefers the earliest boundary over an earlier substring, regardless of marker order", () => {
+    expect(
+      scoreQueryMatch({
+        value: "xyab::ab/ab",
+        query: "ab",
+        exactBase: 0,
+        boundaryBase: 20,
+        includesBase: 30,
+        boundaryMarkers: ["/", "::"],
+      }),
+    ).toBe(41);
+  });
+
+  it("finds overlapping boundaries when prefix matching is disabled", () => {
+    expect(
+      scoreQueryMatch({
+        value: "aaa",
+        query: "aa",
+        exactBase: 0,
+        boundaryBase: 20,
+        boundaryMarkers: ["a"],
+      }),
+    ).toBe(23);
+  });
+
+  it("falls through to fuzzy scoring when no literal match exists", () => {
+    expect(
+      scoreQueryMatch({
+        value: "gh-fix-ci",
+        query: "gfc",
+        exactBase: 0,
+        boundaryBase: 20,
+        includesBase: 30,
+        fuzzyBase: 100,
+      }),
+    ).toBe(126);
+  });
 });
 
 describe("scoreSubsequenceMatch", () => {
@@ -76,6 +114,20 @@ describe("scoreSubsequenceMatch", () => {
     expect(compact).not.toBeNull();
     expect(spread).not.toBeNull();
     expect(compact!).toBeLessThan(spread!);
+  });
+
+  it("uses the first greedy match and counts gaps and positions in UTF-16 units", () => {
+    expect(scoreSubsequenceMatch("zzabac", "ac")).toBe(16);
+    expect(scoreSubsequenceMatch("é🚀/x", "🚀x")).toBe(8);
+    expect(scoreSubsequenceMatch("ab" + "x".repeat(100), "ab")).toBe(64);
+  });
+
+  it("handles empty, equal, too-long and incomplete subsequences", () => {
+    expect(scoreSubsequenceMatch("abc", "")).toBe(0);
+    expect(scoreSubsequenceMatch("abc", "abc")).toBe(0);
+    expect(scoreSubsequenceMatch("abc", "abcd")).toBeNull();
+    expect(scoreSubsequenceMatch("aba", "aa")).toBe(5);
+    expect(scoreSubsequenceMatch("abc", "aa")).toBeNull();
   });
 });
 

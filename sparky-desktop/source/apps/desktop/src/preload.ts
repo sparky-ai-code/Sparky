@@ -136,6 +136,7 @@ type ExtendedDesktopBridge = DesktopBridge & {
     scope: "all" | "authored";
   }) => Promise<GitHubPullRequestListResult>;
   getGitHubPullRequest: (input: {
+    inspectCi?: boolean;
     repository: string;
     number: number;
   }) => Promise<GitHubPullRequestDetailResult>;

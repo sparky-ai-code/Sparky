@@ -41,7 +41,34 @@ const Check = Schema.Struct({
 });
 export type GitHubCiCheck = typeof Check.Type;
 
+export const GitHubCiDiagnostics = Schema.Struct({
+  branch: Schema.String,
+  rulesIssue: Schema.NullOr(GitHubCiIssue),
+  classicIssue: Schema.NullOr(GitHubCiIssue),
+  logJobId: Schema.NullOr(Schema.Number),
+  logIssue: Schema.NullOr(GitHubCiIssue),
+  contexts: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      appId: Schema.NullOr(Schema.Number),
+      state: Schema.Literals([
+        "missing",
+        "other-app",
+        "unknown",
+        "failed",
+        "action",
+        "waiting",
+        "queued",
+        "pending",
+        "reported",
+      ]),
+    }),
+  ),
+});
+export type GitHubCiDiagnostics = typeof GitHubCiDiagnostics.Type;
+
 export const GitHubCiSnapshot = Schema.Struct({
+  diagnostics: Schema.optional(GitHubCiDiagnostics),
   repository: Schema.String,
   number: Schema.Number,
   headSha: Schema.String,

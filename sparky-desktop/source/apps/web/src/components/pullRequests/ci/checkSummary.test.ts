@@ -28,6 +28,31 @@ const ci: GitHubCiSnapshot = {
 };
 
 describe("PR Checks row", () => {
+  it("renders uncertain rules and a blocked log probe without claiming a cause", () => {
+    const markup = renderToStaticMarkup(
+      createElement(PullRequestChecks, {
+        snapshot: {
+          ...ci,
+          diagnostics: {
+            branch: "main",
+            rulesIssue: "forbidden",
+            classicIssue: null,
+            logIssue: "not-found",
+            logJobId: 92,
+            contexts: [{ name: "deploy", appId: null, state: "missing" }],
+          },
+        },
+        refreshing: false,
+        stale: false,
+        onRefresh: () => {},
+        openExternal: () => {},
+      }),
+    );
+    expect(markup).toContain("GitHub denied this request");
+    expect(markup).toContain("No logs downloaded.");
+    expect(markup).toContain("Not reported here.");
+    expect(markup).toContain("test merge");
+  });
   it("renders inspected coverage instead of a passing count after page truncation", () => {
     const snapshot = {
       ...ci,

@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { GitHubCiSnapshot, PositiveInt, TrimmedNonEmptyString } from "@sparky/contracts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { inspectCi } from "./githubCiDiagnostics.ts";
 import { matchesPull, scanPullRequestChecks, type ReadGitHubCi } from "./githubCi.ts";
 import { GITHUB_OAUTH_SCOPE, githubUserRepositoriesPath } from "./githubOAuth.ts";
 import { isDefinitiveGitHubAuthFailure } from "./githubResilience.ts";
@@ -107,6 +108,7 @@ const ListPullRequestsInputSchema = Schema.Struct({
   scope: PullRequestScopeSchema,
 });
 const GetPullRequestInputSchema = Schema.Struct({
+  inspectCi: Schema.optional(Schema.Boolean),
   repository: Schema.String,
   number: Schema.Number,
 });
@@ -925,6 +927,7 @@ async function listPullRequests(input: {
 }
 
 async function getPullRequest(input: {
+  inspectCi?: boolean | undefined;
   repository: string;
   number: number;
 }): Promise<GitHubPullRequestDetailResult> {
@@ -956,6 +959,21 @@ async function getPullRequest(input: {
     const signal = AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS);
     const read: ReadGitHubCi = (path, init) => githubFetch(path, { ...init, signal });
     const checks = await scanPullRequestChecks(read, ref, Date.now);
+    if (input.inspectCi && !checks.ci.headIssue) {
+      const diagnostics = await inspectCi(read, checks.ci, pullRequest.baseRefName);
+      if (!diagnostics)
+        return {
+          pullRequest: {
+            ...pullRequest,
+            ci: { ...checks.ci, headIssue: "incomplete", complete: false },
+          },
+          error: null,
+        };
+      return {
+        pullRequest: { ...pullRequest, ...checks, ci: { ...checks.ci, diagnostics } },
+        error: null,
+      };
+    }
     return { pullRequest: { ...pullRequest, ...checks }, error: null };
   } catch (error) {
     const auth = error instanceof GitHubApiError && error.status === 401;

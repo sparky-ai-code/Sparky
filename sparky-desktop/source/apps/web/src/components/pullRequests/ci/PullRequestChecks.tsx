@@ -1,11 +1,12 @@
 import type { GitHubCiSnapshot } from "@sparky/contracts";
+import { CheckDiagnostics } from "./CheckDiagnostics.tsx";
 import { ciCoverage, ciFailure, ciIssue, ciJobUrl, ciPending, ciSummary } from "./checkSummary.ts";
 
 type Props = {
   snapshot: GitHubCiSnapshot | null;
   stale: boolean;
   refreshing: boolean;
-  onRefresh: () => void;
+  onRefresh: (inspect: boolean) => void;
   openExternal: (url: string) => void;
 };
 
@@ -21,11 +22,21 @@ export function PullRequestChecks({ snapshot, stale, refreshing, onRefresh, open
         <button
           type="button"
           className="underline underline-offset-2 disabled:opacity-60"
-          onClick={onRefresh}
+          onClick={() => onRefresh(false)}
           disabled={refreshing}
         >
           Refresh checks
         </button>
+        {snapshot && !snapshot.headIssue ? (
+          <button
+            type="button"
+            className="ml-3 underline underline-offset-2 disabled:opacity-60"
+            disabled={refreshing}
+            onClick={() => onRefresh(true)}
+          >
+            Inspect required checks and log access
+          </button>
+        ) : null}
         {snapshot ? (
           <>
             <p className="break-words text-muted-foreground">
@@ -44,6 +55,13 @@ export function PullRequestChecks({ snapshot, stale, refreshing, onRefresh, open
                 <li>Check suite coverage: {ciIssue(snapshot.suiteIssue)}</li>
               ) : null}
             </ul>
+            {!stale && !refreshing && snapshot.diagnostics ? (
+              <CheckDiagnostics
+                diagnostics={snapshot.diagnostics}
+                repository={snapshot.repository}
+                openExternal={openExternal}
+              />
+            ) : null}
             {!stale && !snapshot.headIssue && actionable.length > 0 ? (
               <ul className="max-h-48 space-y-1 overflow-y-auto">
                 {actionable.map((row) => (

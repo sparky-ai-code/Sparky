@@ -57,6 +57,11 @@ function setupGitHubMock(headShas: string[]): void {
   fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.pathname === "/user") return makeGitHubResponse({ login: "sparky-test" });
+    if (url.pathname.endsWith("/rules/branches/main")) return makeGitHubResponse([]);
+    if (url.pathname.endsWith("/protection/required_status_checks"))
+      return makeGitHubResponse({ contexts: ["matrix", "release"] });
+    if (url.pathname.endsWith("/actions/jobs/82/logs"))
+      return new Response("private error", { status: 403 });
     if (url.pathname.endsWith("/check-suites")) return makeGitHubResponse({ total_count: 1 });
     if (url.pathname.endsWith("/check-runs")) {
       return makeGitHubResponse({
@@ -64,6 +69,8 @@ function setupGitHubMock(headShas: string[]): void {
         check_runs: ["success", "failure"].map((conclusion, index) => ({
           id: index + 1,
           name: "matrix",
+          app: { slug: "github-actions", id: 11 },
+          html_url: "https://github.com/example/project/actions/runs/81/job/82",
           status: "completed",
           head_sha: HEAD_SHA,
           conclusion,
@@ -135,6 +142,37 @@ afterEach(async () => {
 });
 
 describe("GitHub pull request details", () => {
+  effectIt.effect("probes rules and log access only on explicit inspection", () =>
+    Effect.gen(function* () {
+      setupGitHubMock([HEAD_SHA]);
+      const { getPullRequestMethod } = yield* Effect.promise(() => loadGitHubCli());
+      const input = { repository: "example/project", number: 17 };
+      yield* getPullRequestMethod.handler(input);
+      expect(
+        fetchMock.mock.calls.some(
+          ([path]) => String(path).includes("/logs") || String(path).includes("/rules/"),
+        ),
+      ).toBe(false);
+      const result = yield* getPullRequestMethod.handler({ ...input, inspectCi: true });
+      expect(result).toMatchObject({
+        pullRequest: {
+          failedChecksCount: 2,
+          ci: {
+            complete: true,
+            diagnostics: {
+              logIssue: "forbidden",
+              logJobId: 82,
+              contexts: [
+                { name: "matrix", state: "failed" },
+                { name: "release", state: "missing" },
+              ],
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(result)).not.toContain("private error");
+    }),
+  );
   effectIt.effect("invalidates counts when the pull request changes after the final page", () =>
     Effect.gen(function* () {
       setupGitHubMock([HEAD_SHA, "b".repeat(40)]);

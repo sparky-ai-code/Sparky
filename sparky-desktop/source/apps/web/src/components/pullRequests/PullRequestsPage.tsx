@@ -170,6 +170,7 @@ type GitHubDesktopBridge = {
     scope: PullRequestScope;
   }) => Promise<GitHubPullRequestListResult>;
   getGitHubPullRequest: (input: {
+    inspectCi?: boolean;
     repository: string;
     number: number;
   }) => Promise<GitHubPullRequestDetailResult>;
@@ -525,6 +526,7 @@ export function PullRequestsPage() {
   const [loadingRepositories, setLoadingRepositories] = useState(false);
   const [loadingPullRequests, setLoadingPullRequests] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const inspectCiKey = useRef<string | null>(null);
   const [checkRefresh, setCheckRefresh] = useState(0);
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
@@ -861,8 +863,10 @@ export function PullRequestsPage() {
     // Check-run status can change without the pull request's updated_at changing.
     const requestId = ++detailRequestRef.current;
     setLoadingDetail(true);
+    const inspectCi = inspectCiKey.current === key;
+    inspectCiKey.current = null;
     void bridge
-      .getGitHubPullRequest({ repository: selectedRepository, number: selectedNumber })
+      .getGitHubPullRequest({ repository: selectedRepository, number: selectedNumber, inspectCi })
       .then((result) => {
         if (requestId !== detailRequestRef.current) return;
         const nextError = result.pullRequest === null ? result.error : null;
@@ -1727,7 +1731,10 @@ export function PullRequestsPage() {
                         )}
                         stale={detailError !== null}
                         refreshing={loadingDetail}
-                        onRefresh={() => setCheckRefresh((value) => value + 1)}
+                        onRefresh={(inspect) => {
+                          inspectCiKey.current = inspect ? selectedReviewKey : null;
+                          setCheckRefresh((value) => value + 1);
+                        }}
                         openExternal={(url) => void getGitHubBridge()?.openExternal(url)}
                       />
                     </DetailRow>

@@ -1,3 +1,6 @@
+mod context_window;
+
+use crate::context_window::parse_context_window_tokens;
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use clap::Parser;
 use futures::StreamExt;
@@ -99,7 +102,7 @@ struct Cli {
 
     #[arg(
         long,
-        help = "Provider-advertised context window, in tokens or k/m notation"
+        help = "Provider-advertised context window, in tokens or k/m/b notation"
     )]
     context_window: Option<String>,
 
@@ -219,38 +222,6 @@ fn configured_base_url(cli_value: Option<&str>, default: &str) -> String {
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| default.to_string())
-}
-
-fn parse_context_window_tokens(value: Option<&str>) -> anyhow::Result<Option<usize>> {
-    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-    let normalized = value.to_ascii_lowercase().replace(',', "");
-    let (number, multiplier) = if let Some(number) = normalized.strip_suffix('b') {
-        (number, 1_000_000_000_f64)
-    } else if let Some(number) = normalized.strip_suffix('m') {
-        (number, 1_000_000_f64)
-    } else if let Some(number) = normalized.strip_suffix('k') {
-        (number, 1_000_f64)
-    } else if let Some(number) = normalized.strip_suffix("tokens") {
-        (number, 1_f64)
-    } else {
-        (normalized.as_str(), 1_f64)
-    };
-    let amount: f64 = number
-        .trim()
-        .parse()
-        .map_err(|_| anyhow::anyhow!("Invalid context window '{value}'"))?;
-    let tokens = amount * multiplier;
-    anyhow::ensure!(
-        tokens.is_finite() && tokens > 0.0 && tokens.fract() == 0.0,
-        "Context window must be a positive whole number of tokens"
-    );
-    anyhow::ensure!(
-        tokens <= usize::MAX as f64,
-        "Context window is too large for this platform"
-    );
-    Ok(Some(tokens as usize))
 }
 
 fn write_stream_event(event: &AssistantMessageEvent) {
@@ -836,6 +807,14 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    // Reject invalid limits before touching the workspace or announcing a session.
+    // The desktop supplies provider/model metadata through --context-window.
+    // The standalone CLI has no discovery handshake before its first request,
+    // so this conservative value is only a local compaction estimate when
+    // metadata is unavailable; it is not advertised as provider capacity.
+    let context_window_tokens = parse_context_window_tokens(cli.context_window.as_deref())?
+        .or(Some(DEFAULT_CONTEXT_WINDOW_TOKENS));
+
     let project_free_memory_dir = cli.no_workspace_context.then(|| {
         Path::new(&cli.cwd)
             .join(".sparky")
@@ -1017,13 +996,6 @@ async fn main() -> anyhow::Result<()> {
         "plan" => InteractionMode::Plan,
         _ => InteractionMode::Build,
     };
-    // The desktop supplies provider/model metadata through --context-window.
-    // The standalone CLI has no discovery handshake before its first request,
-    // so this conservative value is only a local compaction estimate when
-    // metadata is unavailable; it is not advertised as provider capacity.
-    let context_window_tokens = parse_context_window_tokens(cli.context_window.as_deref())?
-        .or(Some(DEFAULT_CONTEXT_WINDOW_TOKENS));
-
     const DEFAULT_PROMPT: &str = "Summarize your available tools and environment.";
     let prompt_from_stdin = if cli.prompt_stdin {
         let mut prompt = String::new();

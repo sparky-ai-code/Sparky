@@ -15,6 +15,7 @@ vi.mock("electron", () => ({
   app: { getPath: getPathMock },
   safeStorage: {
     isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => "gnome_libsecret",
     encryptString: (value: string) => Buffer.from(value),
     decryptString: (value: Buffer) => value.toString("utf8"),
   },

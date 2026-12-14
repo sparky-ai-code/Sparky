@@ -29,11 +29,10 @@ const checkpointOrder = O.mapInput(
     cp.checkpointTurnCount ?? Number.MAX_SAFE_INTEGER,
 );
 
-const activityOrder = O.combineAll<OrchestrationThreadActivity>([
-  O.mapInput(O.Number, (a) => a.sequence ?? Number.MAX_SAFE_INTEGER),
-  O.mapInput(O.String, (a) => a.createdAt),
-  O.mapInput(O.String, (a) => a.id),
-]);
+const activityOrder: O.Order<OrchestrationThreadActivity> = (a, b) =>
+  O.Number(a.sequence ?? Number.MAX_SAFE_INTEGER, b.sequence ?? Number.MAX_SAFE_INTEGER) ||
+  O.String(a.createdAt, b.createdAt) ||
+  O.String(a.id, b.id);
 
 /**
  * Apply a single orchestration event to an `OrchestrationThread`, returning
@@ -204,27 +203,32 @@ export function applyThreadDetailEvent(
         updatedAt: event.payload.updatedAt,
       };
 
-      const existingMessage = thread.messages.find((entry) => entry.id === message.id);
-      const messages = existingMessage
-        ? Arr.map(thread.messages, (entry) =>
-            entry.id !== message.id
-              ? entry
-              : {
-                  ...entry,
-                  text: message.streaming
-                    ? `${entry.text}${message.text}`
-                    : message.text.length > 0
-                      ? message.text
-                      : entry.text,
-                  streaming: message.streaming,
-                  ...(message.turnId !== undefined ? { turnId: message.turnId } : {}),
-                  ...(message.streaming ? {} : { updatedAt: message.updatedAt }),
-                  ...(message.attachments !== undefined
-                    ? { attachments: message.attachments }
-                    : {}),
-                },
-          )
-        : Arr.append(thread.messages, message);
+      // Update every matching row on a private copy, without a separate lookup per delta.
+      let matched = false;
+      const messages = thread.messages.slice();
+      for (let i = 0; i < messages.length; i++) {
+        const entry = messages[i];
+        if (entry?.id !== message.id) {
+          continue;
+        }
+        matched = true;
+        messages[i] = {
+          ...entry,
+          text: message.streaming
+            ? `${entry.text}${message.text}`
+            : message.text.length > 0
+              ? message.text
+              : entry.text,
+          streaming: message.streaming,
+          ...(message.turnId !== undefined ? { turnId: message.turnId } : {}),
+          ...(message.streaming ? {} : { updatedAt: message.updatedAt }),
+          ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
+        };
+      }
+      if (!matched) {
+        messages.push(message);
+      }
+
       // Update latestTurn for assistant messages bound to a turn. A completed
       // assistant message only settles the turn once the session is no longer
       // running it — providers may emit several assistant messages per turn
@@ -477,12 +481,7 @@ export function applyThreadDetailEvent(
 
     // ── Activities ──────────────────────────────────────────────────
     case "thread.activity-appended": {
-      const activities = pipe(
-        thread.activities,
-        Arr.filter((activity) => activity.id !== event.payload.activity.id),
-        Arr.append(event.payload.activity),
-        Arr.sort(activityOrder),
-      );
+      const activities = upsertActivity(thread.activities, event.payload.activity);
 
       return {
         kind: "updated",
@@ -564,10 +563,17 @@ function rebindCheckpointAssistantMessage(
   checkpoints: ReadonlyArray<OrchestrationCheckpointSummary>,
   turnId: TurnId,
   messageId: MessageId,
-): OrchestrationCheckpointSummary[] {
-  return Arr.map(checkpoints, (entry) =>
-    entry.turnId === turnId ? { ...entry, assistantMessageId: messageId } : entry,
-  );
+): OrchestrationThread["checkpoints"] {
+  // Most deltas either precede the checkpoint or repeat a binding we already have.
+  let updated: OrchestrationCheckpointSummary[] | undefined;
+  for (let i = 0; i < checkpoints.length; i++) {
+    const entry = checkpoints[i];
+    if (entry?.turnId === turnId && entry.assistantMessageId !== messageId) {
+      updated ??= checkpoints.slice();
+      updated[i] = { ...entry, assistantMessageId: messageId };
+    }
+  }
+  return updated ?? checkpoints;
 }
 
 function retainMessagesAfterRevert(
@@ -585,4 +591,30 @@ function retainMessagesAfterRevert(
     }
     return retainedTurnIds.has(message.turnId);
   });
+}
+
+function upsertActivity(
+  entries: ReadonlyArray<OrchestrationThreadActivity>,
+  incoming: OrchestrationThreadActivity,
+): OrchestrationThreadActivity[] {
+  // Check retained order while dropping prior versions. Snapshots may be unsorted,
+  // and a late or replacement event may need to move earlier in the history.
+  const next: OrchestrationThreadActivity[] = [];
+  let previous: OrchestrationThreadActivity | undefined;
+  let sorted = true;
+  for (const entry of entries) {
+    if (entry.id === incoming.id) {
+      continue;
+    }
+    if (sorted && previous !== undefined && activityOrder(previous, entry) > 0) {
+      sorted = false;
+    }
+    next.push(entry);
+    previous = entry;
+  }
+  next.push(incoming);
+  if (!sorted || (previous !== undefined && activityOrder(previous, incoming) > 0)) {
+    next.sort(activityOrder);
+  }
+  return next;
 }

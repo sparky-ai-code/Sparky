@@ -61,7 +61,8 @@ const readPersistedPreviewSessions = (): Record<string, Record<string, PreviewSe
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     return Object.fromEntries(
       Object.entries(parsed).flatMap(([threadKey, rawSessions]) => {
-        if (!rawSessions || typeof rawSessions !== "object" || Array.isArray(rawSessions)) return [];
+        if (!rawSessions || typeof rawSessions !== "object" || Array.isArray(rawSessions))
+          return [];
         const sessions = Object.fromEntries(
           Object.entries(rawSessions).filter(([, value]) => {
             if (!value || typeof value !== "object") return false;
@@ -90,6 +91,9 @@ const persistPreviewSessions = (
   sessions: Record<string, PreviewSessionSnapshot>,
 ): void => {
   if (typeof window === "undefined") return;
+  // Overlay, focus and history updates retain the session map. Compare with
+  // the last successful write so a failed write is retried on the next update.
+  if (persistedPreviewSessions[threadKey] === sessions) return;
   try {
     const next = { ...persistedPreviewSessions };
     if (Object.keys(sessions).length === 0) delete next[threadKey];
@@ -114,10 +118,7 @@ export const previewStateAtom = Atom.family((threadKey: string) =>
       Object.values(persistedPreviewSessions[threadKey] ?? {})
         .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt))
         .at(-1)?.tabId ?? null,
-  }).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`preview:thread:${threadKey}`),
-  ),
+  }).pipe(Atom.keepAlive, Atom.withLabel(`preview:thread:${threadKey}`)),
 );
 
 // Only the Electron browser host needs a cross-thread view. Keep that index

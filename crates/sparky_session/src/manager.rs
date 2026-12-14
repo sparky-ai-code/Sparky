@@ -442,23 +442,39 @@ impl SessionManager {
     }
 
     pub fn first_entry_id_for_recent_tokens(&self, max_tokens: usize) -> Option<String> {
+        Self::recent_message_start(&self.entries, max_tokens, |_| true)
+    }
+
+    /// Reserve at least one stored entry for the summarizer. A prior summary
+    /// and synthetic tool results in the rebuilt context are not stored turns.
+    pub fn first_entry_id_for_compaction(&self, max_tokens: usize) -> Option<String> {
+        // Starting the retained suffix at a tool result would orphan it from
+        // its call, and the protocol repair pass would discard the result.
+        Self::recent_message_start(self.entries.get(1..)?, max_tokens, |message| {
+            message.role != Role::Tool
+        })
+    }
+
+    fn recent_message_start(
+        entries: &[SessionEntry],
+        max_tokens: usize,
+        can_start: impl Fn(&Message) -> bool,
+    ) -> Option<String> {
         let mut estimated_tokens = 0;
-        let mut first_kept_entry_id = None;
-
-        for entry in self.entries.iter().rev() {
-            let message = match entry {
-                SessionEntry::Message { message, .. } => message,
-                _ => continue,
+        let mut first_kept = None;
+        for entry in entries.iter().rev() {
+            let SessionEntry::Message { message, .. } = entry else {
+                continue;
             };
-
-            first_kept_entry_id = Some(entry.id().to_string());
             estimated_tokens += message.estimated_tokens();
-            if estimated_tokens >= max_tokens {
-                break;
+            if can_start(message) {
+                first_kept = Some(entry.id());
+                if estimated_tokens >= max_tokens {
+                    break;
+                }
             }
         }
-
-        first_kept_entry_id
+        first_kept.map(str::to_owned)
     }
 
     pub fn trim_entries_before(&mut self, first_kept_entry_id: &str) -> anyhow::Result<usize> {

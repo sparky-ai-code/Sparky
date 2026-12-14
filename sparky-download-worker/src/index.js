@@ -362,6 +362,10 @@ function updateRequest(path) {
   if (decoded.some((part) => !part || part === "." || part === ".." || part.includes("\\"))) return null;
   if (decoded.length === 1) {
     if (decoded[0] === "latest-mac.yml" || decoded[0] === "beta-mac.yml" || decoded[0] === "nightly-mac.yml") return { platform: "macos-arm64", name: decoded[0] === "beta-mac.yml" ? "beta-mac-arm64.yml" : decoded[0] === "nightly-mac.yml" ? "nightly-mac-arm64.yml" : decoded[0] };
+    // A redirected legacy feed can contain relative URLs. The updater
+    // requests those against its original flat base, not the redirect target.
+    const macPlatform = GITHUB_RELEASE_ASSETS.get(decoded[0]);
+    if (macPlatform?.startsWith("macos-")) return { platform: macPlatform, name: decoded[0] };
     if (decoded[0] === "latest-linux.yml") return { platform: "linux-x64", name: decoded[0] };
     return { platform: "windows-x64", name: decoded[0] };
   }

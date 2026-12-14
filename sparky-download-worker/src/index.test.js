@@ -363,3 +363,26 @@ test("invalid AWS release configuration fails closed", async () => {
   const response = await worker.fetch(new Request("https://sparky.llc/get"), {});
   assert.equal(response.status, 502);
 });
+
+test("a redirected legacy macOS feed can download its relative assets on the flat updater path", async () => {
+  const base = "https://downloads.example.test/releases/1.2.0";
+  const settings = {
+    RELEASE_PUBLIC_BASE_URL: base,
+    RELEASE_VERSION: "1.2.0",
+    RELEASE_MAC_ARM64_SIZE: "100",
+    RELEASE_MAC_X64_SIZE: "120",
+    RELEASE_MAC_ARM64_YML_NAME: "latest-mac-arm64.yml",
+    RELEASE_MAC_X64_YML_NAME: "latest-mac-x64.yml",
+  };
+  const feed = new URL("https://sparky.llc/get/updates/latest-mac.yml");
+  assert.equal((await handleRequest(new Request(feed), settings)).status, 302);
+  for (const name of ["Sparky-arm64.zip", "Sparky-x64.zip", "Sparky-arm64.dmg", "Sparky-x64.dmg.blockmap"]) {
+    const result = await handleRequest(new Request(new URL(name, feed)), settings);
+    assert.equal(result.status, 302, name);
+    assert.equal(result.headers.get("location"), `${base}/${name}`, name);
+  }
+  for (const name of ["unknown.zip", "macos/arm64/Sparky-x64.zip", "windows/Sparky-arm64.zip"]) {
+    const result = await handleRequest(new Request(new URL(name, feed)), settings);
+    assert.equal(result.status, 404, name);
+  }
+});

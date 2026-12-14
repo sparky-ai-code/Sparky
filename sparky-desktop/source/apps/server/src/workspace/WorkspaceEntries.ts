@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import type * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 
@@ -212,33 +213,43 @@ export const make = Effect.gen(function* () {
           ? prefix.length > 0 && prefix.startsWith(".")
           : endsWithSeparator || prefix.startsWith(".");
       const lowerPrefix = prefix.toLowerCase();
-      const entries: Array<{
-        readonly name: string;
-        readonly fullPath: string;
-        readonly kind?: "file" | "directory";
-      }> = [];
+      const { limit } = input;
+      const matches: NodeFS.Dirent[] = [];
+      const byName = (left: NodeFS.Dirent, right: NodeFS.Dirent) =>
+        left.name.localeCompare(right.name);
+      let cutoff: string | undefined;
       for (const dirent of dirents) {
-        const isDirectory = dirent.isDirectory();
-        const isIncludedFile = input.includeFiles === true && dirent.isFile();
         if (
-          (isDirectory || isIncludedFile) &&
-          dirent.name.toLowerCase().startsWith(lowerPrefix) &&
-          (showHidden || !dirent.name.startsWith("."))
+          (!dirent.isDirectory() && !(input.includeFiles === true && dirent.isFile())) ||
+          (!showHidden && dirent.name.startsWith(".")) ||
+          (lowerPrefix !== "" && !dirent.name.toLowerCase().startsWith(lowerPrefix)) ||
+          (cutoff !== undefined && dirent.name.localeCompare(cutoff) >= 0)
         ) {
-          entries.push({
-            name: dirent.name,
-            fullPath: path.join(parentPath, dirent.name),
-            ...(input.includeFiles === true
-              ? { kind: isDirectory ? ("directory" as const) : ("file" as const) }
-              : {}),
-          });
+          continue;
+        }
+        matches.push(dirent);
+        // Keep at most two preview pages. Stable sort favors earlier entries on
+        // locale ties, so later names at or beyond the cutoff can be skipped.
+        if (limit && matches.length === 2 * limit) {
+          matches.sort(byName);
+          matches.length = limit;
+          cutoff = matches.at(-1)?.name;
         }
       }
 
-      const sortedEntries = entries.toSorted((left, right) => left.name.localeCompare(right.name));
+      matches.sort(byName);
+      if (limit && matches.length > limit) {
+        matches.length = limit;
+      }
       return {
         parentPath,
-        entries: input.limit ? sortedEntries.slice(0, input.limit) : sortedEntries,
+        entries: matches.map((dirent) => ({
+          name: dirent.name,
+          fullPath: path.join(parentPath, dirent.name),
+          ...(input.includeFiles === true
+            ? { kind: dirent.isDirectory() ? ("directory" as const) : ("file" as const) }
+            : {}),
+        })),
       };
     },
   );

@@ -1100,6 +1100,52 @@ describe("getFallbackThreadIdAfterDelete", () => {
   });
 });
 describe("sortProjectsForSidebar", () => {
+  it("reads each project's activity once per sort and refreshes it on the next sort", () => {
+    const first = makeProject({ id: ProjectId.make("first"), updatedAt: "2026-03-09T10:02:00Z" });
+    const second = makeProject({ id: ProjectId.make("second") });
+    const third = makeProject({ id: ProjectId.make("third"), updatedAt: "2026-03-09T10:01:00Z" });
+    const projects = Object.freeze([first, second, third]);
+    const readMessages = vi.fn(() => [{ role: "user", createdAt: "2026-03-09T10:03:00Z" }]);
+    const thread = {
+      ...makeThread({ projectId: second.id }),
+      get messages() {
+        return readMessages();
+      },
+    };
+
+    const sorted = sortProjectsForSidebar(projects, [thread], "updated_at");
+    expect(readMessages).toHaveBeenCalledTimes(1);
+    expect(sorted[0]).toBe(second);
+    expect(sorted[1]).toBe(first);
+    expect(sorted[2]).toBe(third);
+
+    readMessages.mockReturnValue([{ role: "user", createdAt: "2026-03-09T09:00:00Z" }]);
+    const refreshed = sortProjectsForSidebar(projects, [thread], "updated_at");
+    expect(readMessages).toHaveBeenCalledTimes(2);
+    expect(refreshed[2]).toBe(second);
+  });
+
+  it("skips thread grouping when sorting cannot change the project order", () => {
+    const first = makeProject({ id: ProjectId.make("first") });
+    const second = makeProject({ id: ProjectId.make("second") });
+    const projects = [first, second];
+    const readProjectId = vi.fn(() => first.id);
+    const thread = {
+      ...makeThread(),
+      get projectId() {
+        return readProjectId();
+      },
+    };
+
+    const manual = sortProjectsForSidebar(projects, [thread], "manual");
+    expect(manual).not.toBe(projects);
+    expect(manual).toEqual(projects);
+    expect(sortScopedProjectsForSidebar(projects, [thread], "manual")).toEqual(projects);
+    expect(sortProjectsForSidebar([first], [thread], "updated_at")).toEqual([first]);
+    expect(sortScopedProjectsForSidebar([], [thread], "created_at")).toEqual([]);
+    expect(readProjectId).not.toHaveBeenCalled();
+  });
+
   it("sorts projects by the most recent user message across their threads", () => {
     const projects = [
       makeProject({ id: ProjectId.make("project-1"), title: "Older project" }),

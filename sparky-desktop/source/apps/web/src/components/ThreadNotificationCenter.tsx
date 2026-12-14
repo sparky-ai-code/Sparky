@@ -1,9 +1,12 @@
 import { scopedThreadKey } from "@sparky/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@sparky/client-runtime/state/shell";
 import type { ScopedThreadRef, TurnId } from "@sparky/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { useEffect, useMemo } from "react";
 
+import { useAccountState } from "../account/AccountAuthProvider";
+import { getLocalStorageItem } from "../hooks/useLocalStorage";
 import { useClientSettings, useClientSettingsPreferencesKnown } from "../hooks/useSettings";
 import { renderNotificationBadgeDataUrl, isWindowsUserAgent } from "../notificationBadgeIcon";
 import {
@@ -26,6 +29,8 @@ import {
   resolveAssistantMessageForTurn,
   type TurnTrackingState,
 } from "./agentCompletionNotification";
+import { quietCompletionKey, silenceFocusedCompletion } from "./attention/focusedCompletion";
+import { chatRouteTargetFromMatch, findChatRouteMatch } from "./chat/retainedChatStage.logic";
 
 // Lives outside React so tracking survives the watcher unmounting when the
 // sidebar list changes. Without this, a finished turn could be announced twice.
@@ -87,6 +92,12 @@ function CompletedReplyNotifier(props: {
 }) {
   const { threadRef, title, turnId } = props;
   const detail = useThreadDetail(threadRef);
+  const router = useRouter();
+  const account = useAccountState();
+  const preferenceKey =
+    account.status === "loading" || account.status === "error"
+      ? null
+      : quietCompletionKey(account.user?.id ?? null);
 
   useEffect(() => {
     if (detail === null) return;
@@ -97,6 +108,30 @@ function CompletedReplyNotifier(props: {
     const threadKey = scopedThreadKey(threadRef);
     if (!useThreadNotificationStore.getState().claimAwaitingReply(threadKey, turnId)) return;
 
+    // Only a successful completion is quieted. Always claim it first so a
+    // later focus change cannot replay it. Attention and failures are separate.
+    let quiet = false;
+    if (preferenceKey !== null) {
+      try {
+        quiet = getLocalStorageItem(preferenceKey, Schema.Boolean) === true;
+      } catch {
+        // Unavailable preferences retain the previous banner behavior.
+      }
+    }
+    if (
+      quiet &&
+      silenceFocusedCompletion({
+        enabled: quiet,
+        ref: threadRef,
+        current: chatRouteTargetFromMatch(findChatRouteMatch(router.state.matches)),
+        viewedThreadKey: useThreadNotificationStore.getState().viewedThreadKey,
+        focused: document.hasFocus(),
+        visible: document.visibilityState === "visible",
+        covered: document.querySelector('[role="dialog"], [role="alertdialog"]') !== null,
+      })
+    )
+      return;
+
     // If the detail has already moved on to a newer turn, this turn's reply is
     // either in the history or never arrives, so the fallback body is used.
     const reply = resolveAssistantMessageForTurn(detail.messages, turnId);
@@ -105,7 +140,7 @@ function CompletedReplyNotifier(props: {
       title,
       body: reply ? buildAgentNotificationBody(reply.text) : AGENT_NOTIFICATION_FALLBACK_BODY,
     });
-  }, [detail, threadRef, title, turnId]);
+  }, [detail, preferenceKey, router, threadRef, title, turnId]);
 
   return null;
 }

@@ -1,9 +1,11 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { Atom } from "effect/unstable/reactivity";
 import { ListChecksIcon } from "lucide-react";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useAccountState } from "../../account/AccountAuthProvider";
+import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useProjects } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
@@ -20,6 +22,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../ui/sidebar";
+import { quietCompletionKey } from "./focusedCompletion";
 import { CatchUpList } from "./CatchUpList";
 import {
   attentionRows,
@@ -58,7 +61,18 @@ function useReminderClock(reminders: Preferences["reminders"]) {
   return now;
 }
 
-function AccountCatchUp({ storageKey }: { storageKey: string }) {
+function DesktopPreference({ userId }: { userId: string | null }) {
+  const [quiet, setQuiet] = useLocalStorage(quietCompletionKey(userId), false, Schema.Boolean);
+  return (
+    <label className="mb-3 flex items-center gap-2 text-xs">
+      <input type="checkbox" checked={quiet} onChange={(event) => setQuiet(event.target.checked)} />
+      Mute completion banners only for the chat I’m viewing
+    </label>
+  );
+}
+
+function AccountCatchUp({ userId }: { userId: string | null }) {
+  const storageKey = deviceKey(userId);
   const [open, setOpen] = useState(false);
   const [stale, setStale] = useState(false);
   const [state, update] = useLocalStorage(storageKey, emptyPreferences, CatchUpSchema);
@@ -160,6 +174,7 @@ function AccountCatchUp({ storageKey }: { storageKey: string }) {
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
+            {open && isElectron && <DesktopPreference userId={userId} />}
             {stale && (
               <p role="status" className="mb-2 text-xs">
                 That entry changed or is no longer available.
@@ -184,6 +199,6 @@ function AccountCatchUp({ storageKey }: { storageKey: string }) {
 export function CatchUp() {
   const account = useAccountState();
   if (account.status === "loading" || account.status === "error") return null;
-  const storageKey = deviceKey(account.user?.id ?? null);
-  return <AccountCatchUp key={storageKey} storageKey={storageKey} />;
+  const userId = account.user?.id ?? null;
+  return <AccountCatchUp key={deviceKey(userId)} userId={userId} />;
 }

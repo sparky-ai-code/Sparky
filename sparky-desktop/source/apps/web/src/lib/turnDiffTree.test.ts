@@ -113,6 +113,21 @@ describe("buildTurnDiffTree", () => {
     ]);
   });
 
+  it("skips empty segments and separator-only paths without trimming file names", () => {
+    const tree = buildTurnDiffTree([
+      { path: "/src//\\docs/ note.md /", kind: "modified", additions: 1, deletions: 0 },
+      { path: "\\///", kind: "modified", additions: 2, deletions: 0 },
+    ]);
+
+    expect(tree).toMatchObject([
+      {
+        path: "src/docs",
+        stat: { additions: 1, deletions: 0 },
+        children: [{ name: " note.md ", path: "src/docs/ note.md " }],
+      },
+    ]);
+  });
+
   it("compacts only single-directory chains and stops at branch points", () => {
     const tree = buildTurnDiffTree([
       { path: "apps/server/src/index.ts", kind: "modified", additions: 2, deletions: 1 },
@@ -149,6 +164,43 @@ describe("buildTurnDiffTree", () => {
         ],
       },
     ]);
+  });
+
+  it("sorts directories before files, using original segment names and stable numeric ties", () => {
+    const files = [
+      "doc10.ts",
+      "pkg10/index.ts",
+      "pkg2/z/index.ts",
+      "PKG2/a/index.ts",
+      "doc2.ts",
+      "DOC2.ts",
+    ].map((path) => ({ path, kind: "modified", additions: 1, deletions: 0 }));
+
+    expect(buildTurnDiffTree(files).map((node) => node.name)).toEqual([
+      "pkg2/z",
+      "PKG2/a",
+      "pkg10",
+      "doc2.ts",
+      "DOC2.ts",
+      "doc10.ts",
+    ]);
+  });
+
+  it("compacts chains on both sides of a branch with distinct paths and totals", () => {
+    const [root] = buildTurnDiffTree([
+      { path: "app/src/ui/buttons/a.ts", kind: "modified", additions: 3, deletions: 1 },
+      { path: "app/src/lib/utils/b.ts", kind: "modified", additions: 0, deletions: 2 },
+    ]);
+
+    expect(root).toMatchObject({
+      name: "app/src",
+      path: "app/src",
+      stat: { additions: 3, deletions: 3 },
+      children: [
+        { name: "lib/utils", path: "app/src/lib/utils", stat: { additions: 0, deletions: 2 } },
+        { name: "ui/buttons", path: "app/src/ui/buttons", stat: { additions: 3, deletions: 1 } },
+      ],
+    });
   });
 
   it("preserves leading/trailing whitespace in path segments", () => {

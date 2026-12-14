@@ -1,4 +1,3 @@
-import { scopedProjectKey } from "@sparky/client-runtime/environment";
 import type {
   EnvironmentProject,
   EnvironmentThread,
@@ -75,16 +74,13 @@ export function waitingWorkers(
   liveEnvironments: ReadonlyMap<EnvironmentId, string>,
 ): ApprovalWorker[] {
   const visible = new Map(
-    projects.map((project) => [
-      scopedProjectKey({ environmentId: project.environmentId, projectId: project.id }),
-      project.title,
-    ]),
+    projects.map((project) => [JSON.stringify([project.environmentId, project.id]), project.title]),
   );
   const workers: ApprovalWorker[] = [];
   for (const shell of shells) {
     if (!shell.hasPendingApprovals || shell.hidden || shell.archivedAt !== null) continue;
     const environment = liveEnvironments.get(shell.environmentId);
-    const projectKey = scopedProjectKey(shell);
+    const projectKey = JSON.stringify([shell.environmentId, shell.projectId]);
     const project = visible.get(projectKey);
     if (environment === undefined || project === undefined) continue;
     workers.push({
@@ -107,7 +103,7 @@ export function currentApprovals(
 ): PendingApprovalRecord[] | null {
   if (
     !live ||
-    !shell?.hasPendingApprovals ||
+    shell === null ||
     shell.hidden ||
     shell.archivedAt !== null ||
     detail === null ||
@@ -121,6 +117,7 @@ export function currentApprovals(
   )
     return null;
 
+  if (!shell.hasPendingApprovals) return [];
   const hidden = new Set(detail.hiddenTurnIds);
   for (const message of detail.messages) {
     if (message.hidden && message.turnId !== null) hidden.add(message.turnId);
@@ -213,4 +210,14 @@ export function canAnswerApproval(
         request.detail === selected.detail,
     ) === true
   );
+}
+
+// A synchronized empty set is authoritative. Unknown data must not be mistaken
+// for an empty set, or the composer would let a draft through while offline.
+export function reconcileApprovals(
+  visible: PendingApprovalRecord[],
+  current: ReadonlyArray<PendingApprovalRecord> | null,
+): PendingApprovalRecord[] {
+  if (current === null) return visible;
+  return visible.filter((request) => canAnswerApproval(current, request));
 }

@@ -208,7 +208,7 @@ import {
   useThreadRefs,
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
-import { approvalKey, selectApproval } from "./approvals/inbox";
+import { approvalKey, reconcileApprovals, selectApproval } from "./approvals/inbox";
 import { decisionAvailable, type ApprovalReview } from "./approvals/decision";
 import { useApprovalFocus, useApprovalGuard } from "./approvals/review";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
@@ -2061,9 +2061,14 @@ function ChatViewContent(props: ChatViewProps) {
   const phase = derivePhase(activeThread?.session ?? null);
   const threadActivities = activeThread?.activities ?? EMPTY_ACTIVITIES;
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
-  const pendingApprovals = useMemo(
+  const activityApprovals = useMemo(
     () => derivePendingApprovalRecords(threadActivities),
     [threadActivities],
+  );
+  const approvalGuard = useApprovalGuard(routeThreadRef, activityApprovals.length > 0);
+  const pendingApprovals = useMemo(
+    () => reconcileApprovals(activityApprovals, approvalGuard.current),
+    [activityApprovals, approvalGuard.current],
   );
   const pendingUserInputs = useMemo(
     () => derivePendingUserInputs(threadActivities),
@@ -2137,7 +2142,6 @@ function ChatViewContent(props: ChatViewProps) {
     pendingApprovals,
     approvalFocus,
   );
-  const approvalGuard = useApprovalGuard(routeThreadRef, activePendingApproval);
   const approvalReview: ApprovalReview | null = activeThread && activePendingApproval
     ? {
         key: approvalKey(activeThread, activePendingApproval),
@@ -2148,9 +2152,11 @@ function ChatViewContent(props: ChatViewProps) {
         checkout: activeThread.worktreePath ?? activeProject?.workspaceRoot ?? null,
         position: pendingApprovals.indexOf(activePendingApproval) + 1,
         fromInbox: approvalFocus?.key === approvalKey(activeThread, activePendingApproval),
-        verified: approvalGuard.verified,
+        verified: approvalGuard.current !== null,
         replaced,
-        reviewCurrent: () => useApprovalFocus.setState({ target: null }),
+        reviewCurrent: () => useApprovalFocus.setState({
+          target: { ref: routeThreadRef, key: approvalKey(activeThread, activePendingApproval) },
+        }),
       }
     : null;
   const {
@@ -5544,7 +5550,7 @@ function ChatViewContent(props: ChatViewProps) {
         !activePendingApproval ||
         activePendingApproval.requestId !== requestId ||
         !decisionAvailable(approvalReview, activePendingApproval, decision) ||
-        !approvalGuard.stillCurrent() ||
+        !approvalGuard.stillCurrent(activePendingApproval) ||
         answeringApprovals.current.has(approvalReview.key)
       ) return;
       answeringApprovals.current.add(approvalReview.key);

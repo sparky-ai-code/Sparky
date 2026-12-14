@@ -13,6 +13,7 @@ import {
   currentApprovals,
   filterInbox,
   inboxRows,
+  reconcileApprovals,
   selectApproval,
   waitingWorkers,
 } from "./inbox";
@@ -145,7 +146,7 @@ describe("approval freshness", () => {
       currentApprovals(shell, { ...detail, updatedAt: "2026-04-02T00:00:00Z" }, true),
     ).toBeNull();
     expect(currentApprovals(shell, null, true)).toBeNull();
-    expect(currentApprovals({ ...shell, hasPendingApprovals: false }, detail, true)).toBeNull();
+    expect(currentApprovals({ ...shell, hasPendingApprovals: false }, detail, true)).toEqual([]);
   });
   it("rejects detail from a different project, thread, environment or deleted worker", () => {
     for (const patch of [
@@ -184,5 +185,27 @@ describe("approval freshness", () => {
     );
     expect(open).toEqual([pending[0]]);
     expect(canAnswerApproval(open, pending[1]!)).toBe(false);
+  });
+});
+
+describe("approval reconciliation", () => {
+  it("keeps separator-containing environment and project IDs disjoint", () => {
+    const local = { ...project, id: ProjectId.make("branch:p") };
+    const other = EnvironmentId.make("office:branch");
+    expect(
+      waitingWorkers([local], [{ ...shell, environmentId: other }], new Map([[other, "Other"]])),
+    ).toEqual([]);
+  });
+  it("retires cached prompts only after matching shell and detail confirm an empty set", () => {
+    const closed = { ...shell, hasPendingApprovals: false };
+    expect(reconcileApprovals(pending, currentApprovals(closed, detail, false))).toEqual(pending);
+    expect(reconcileApprovals(pending, currentApprovals(closed, detail, true))).toEqual([]);
+  });
+  it("intersects verified events with the visible chat without resurrecting a hidden event", () => {
+    expect(reconcileApprovals([pending[0]!], pending)).toEqual([pending[0]]);
+    expect(reconcileApprovals(pending, [pending[1]!])).toEqual([pending[1]]);
+    expect(
+      reconcileApprovals(pending, [{ ...pending[0]!, eventId: EventId.make("reissued") }]),
+    ).toEqual([]);
   });
 });

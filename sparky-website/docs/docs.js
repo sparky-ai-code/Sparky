@@ -41,16 +41,29 @@ document.querySelectorAll('.copy-prompt').forEach(button => {
 const headings = [...document.querySelectorAll('main h2[id]')];
 const toc = [...document.querySelectorAll('.docs-toc a')];
 function updateToc() {
-  const current = headings.filter(heading => heading.getBoundingClientRect().top <= 160).at(-1) || headings[0];
+  const page = document.documentElement;
+  const maxScroll = page.scrollHeight - page.clientHeight;
+  let current = headings.findLast(heading => heading.getBoundingClientRect().top <= 160) || headings[0];
+  if (page.scrollTop >= maxScroll - 1) {
+    // Several anchors can land at the same scroll limit. Prefer the requested
+    // section if the browser couldn't scroll it to the usual anchor offset.
+    const offset = parseFloat(getComputedStyle(page).scrollPaddingTop) || 0;
+    const target = headings.find(heading => `#${heading.id}` === location.hash);
+    if (target && target.getBoundingClientRect().top >= offset - 1) current = target;
+    else if (maxScroll > 0) current = headings.at(-1);
+  }
   for (const link of toc) {
     if (link.hash === `#${current?.id}`) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
   }
 }
 let scheduled = false;
-addEventListener('scroll', () => {
+function scheduleTocUpdate() {
   if (scheduled) return;
   scheduled = true;
   requestAnimationFrame(() => { updateToc(); scheduled = false; });
-}, { passive: true });
+}
+addEventListener('scroll', scheduleTocUpdate, { passive: true });
+addEventListener('hashchange', scheduleTocUpdate);
+addEventListener('resize', scheduleTocUpdate);
 updateToc();

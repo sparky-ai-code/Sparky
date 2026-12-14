@@ -39,13 +39,10 @@ function checkArtwork(bytes: Buffer, size: number, inset = 0, source = false) {
 }
 
 describe("Sparky production artwork", () => {
-  it("centers the master, loading artwork, compact logo, and desktop exports", () => {
+  it("centers the master and system desktop icon exports", () => {
     const master = read("assets/prod/sparky-logo-source.png");
     expect(master.equals(read("../../sparky-logo.png"))).toBe(true);
     checkArtwork(master, 1024, 0, true);
-    checkArtwork(read("apps/web/public/sparky-logo.png"), 256);
-    checkArtwork(read("apps/web/public/sparky-logo-compact.png"), 96);
-    checkArtwork(read(assets.productionWebAppleTouchIconPng), 180);
     checkArtwork(read(assets.productionLinuxIconPng), 1024);
     checkArtwork(read(assets.productionMacIconPng), 1024, 100);
   });
@@ -74,8 +71,6 @@ describe("Sparky production artwork", () => {
       expect(ico[entry] || 256).toBe(size);
       const png = ico.subarray(start, start + ico.readUInt32LE(entry + 8));
       checkArtwork(png, size);
-      if (size === 16) expect(png.equals(read(assets.productionWebFavicon16Png))).toBe(true);
-      if (size === 32) expect(png.equals(read(assets.productionWebFavicon32Png))).toBe(true);
     });
   });
 

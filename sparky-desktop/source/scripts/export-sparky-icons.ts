@@ -112,12 +112,6 @@ export function exportSparkyIcons(root: string) {
   files.set(paths.productionMacIconPng, mac);
   files.set("assets/prod/sparky-macos.icns", icns);
   files.set(paths.productionWindowsIconIco, ico);
-  files.set(paths.productionWebFaviconIco, ico);
-  files.set(paths.productionWebFavicon16Png, resize(compact, 16));
-  files.set(paths.productionWebFavicon32Png, resize(compact, 32));
-  files.set(paths.productionWebAppleTouchIconPng, resize(full, 180));
-  files.set("apps/web/public/sparky-logo.png", resize(full, 256));
-  files.set("apps/web/public/sparky-logo-compact.png", resize(compact, 96));
   for (const folder of ["assets", "resources"]) {
     files.set(`apps/desktop/${folder}/icon.png`, linux);
     files.set(`apps/desktop/${folder}/icon.ico`, ico);

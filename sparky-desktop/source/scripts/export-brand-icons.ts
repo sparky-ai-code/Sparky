@@ -589,15 +589,6 @@ const renderVariant = Effect.fn("iconExport.renderVariant")(function* (
   });
 
   const ios = yield* render("iOS", 1024);
-  // The production desktop mark is not the legacy iOS Icon Composer artwork.
-  if (variant.label === "production") {
-    const assets = yield* Effect.try({
-      try: () => exportSparkyIcons(repositoryRoot),
-      catch: (cause) => new IconExportEncodingError({ variant: variant.label, cause }),
-    });
-    assets.set(variant.outputs.ios, ios);
-    return assets;
-  }
   const icoRenditions = yield* Effect.forEach(
     WINDOWS_ICON_SIZES,
     (size) => render("iOS", size).pipe(Effect.map((contents) => ({ size, contents }))),
@@ -608,7 +599,7 @@ const renderVariant = Effect.fn("iconExport.renderVariant")(function* (
     catch: (cause) => new IconExportEncodingError({ variant: variant.label, cause }),
   });
 
-  return new Map<string, Buffer>([
+  const assets = new Map<string, Buffer>([
     [variant.outputs.ios, ios],
     [variant.outputs.universal, ios],
     [variant.outputs.appleTouch, yield* render("iOS", 180)],
@@ -617,6 +608,16 @@ const renderVariant = Effect.fn("iconExport.renderVariant")(function* (
     [variant.outputs.faviconIco, ico],
     [variant.outputs.windowsIco, ico],
   ]);
+  // Gold is a system application icon. The app renderer and web favicons
+  // retain their original artwork regardless of the desktop packager export.
+  if (variant.label === "production") {
+    const systemIcons = yield* Effect.try({
+      try: () => exportSparkyIcons(repositoryRoot),
+      catch: (cause) => new IconExportEncodingError({ variant: variant.label, cause }),
+    });
+    for (const [path, bytes] of systemIcons) assets.set(path, bytes);
+  }
+  return assets;
 });
 
 const logManualMacOsExportInstructions = Effect.fn("iconExport.logManualMacOsExportInstructions")(

@@ -17,7 +17,7 @@ export function AuthLoadingScreen() {
   return (
     <div className="flex h-dvh max-h-dvh items-center justify-center bg-background px-5 text-foreground sm:px-8">
       <div aria-label="Loading Sparky" className="flex items-center justify-center" role="status">
-        <SparkyLogo rendition="splash" role="img" aria-label="Sparky" className="size-20" />
+        <SparkyLogo role="img" aria-label="Sparky" className="size-20" />
         <span className="sr-only">Loading Sparky</span>
       </div>
     </div>

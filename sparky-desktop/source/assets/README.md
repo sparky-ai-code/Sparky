@@ -1,10 +1,10 @@
 # Brand icons
 
-## Production Sparky desktop and app shell
+## Production Sparky system app icons
 
 Run `node scripts/export-sparky-icons.ts` from the source root with ImageMagick 7 (tested with 7.1.1-43). The checked-in PNG, ICO and ICNS exports are used directly by builds. ImageMagick is only needed for regenerating or comparing artwork, never at runtime.
 
-The master is the repository root’s `sparky-logo.png`. The desktop source copy at `prod/sparky-logo-source.png` must be byte-identical. Its **full** transparent 1024px square is optically centered; never trim or center it by its bounding box. The exporter puts its white silhouette over `prod/sparky-gold-background.png` at 590px for the splash and 858px for compact surfaces on the 1254px canvas. It also maintains the 100px macOS safe area and both desktop resource folders.
+The master is the repository root’s `sparky-logo.png`. The desktop source copy at `prod/sparky-logo-source.png` must be byte-identical. Its **full** transparent 1024px square is optically centered; never trim or center it by its bounding box. The exporter puts its white silhouette over `prod/sparky-gold-background.png` at 590px for standard icons and 858px for small taskbar/dock renditions on the 1254px canvas. It writes only system icon assets; the monochrome header, loading screen, and browser icons are unchanged. It also maintains the 100px macOS safe area and both desktop resource folders.
 
 ## Development, preview and iOS
 

@@ -3,7 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@sparky/contracts";
 
 import { groupProjectsByRepository } from "./repositoryGroups";
-import { EnvironmentProject, EnvironmentThreadShell } from "@sparky/client-runtime/state/shell";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@sparky/client-runtime/state/models";
 
 function makeProject(
   input: Partial<EnvironmentProject> & Pick<EnvironmentProject, "environmentId" | "id" | "title">,
@@ -169,6 +172,61 @@ describe("groupProjectsByRepository", () => {
       "newer-thread",
       "older-thread",
     ]);
+  });
+
+  it("keeps input metadata and stable ties when several environments share a project id", () => {
+    const projectId = ProjectId.make("shared");
+    const projects = Object.freeze(
+      ["local", "remote", "staging"].map((name) =>
+        makeProject({
+          environmentId: EnvironmentId.make(name),
+          id: projectId,
+          title: name,
+          repositoryIdentity: {
+            canonicalKey: "github.com/team/repo",
+            locator: {
+              source: "git-remote",
+              remoteName: "origin",
+              remoteUrl: "git@github.com:team/repo.git",
+            },
+            displayName: name,
+          },
+        }),
+      ),
+    );
+    const task = (env: string, id: string, updatedAt: string) =>
+      makeThread({
+        environmentId: EnvironmentId.make(env),
+        id: ThreadId.make(id),
+        projectId,
+        title: id,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        updatedAt,
+      });
+    const threads = Object.freeze([
+      task("remote", "invalid", "invalid"),
+      task("remote", "older", "2026-04-04T09:59:00Z"),
+      task("remote", "first", "2026-04-04T12:00:00+02:00"),
+      task("remote", "tie", "2026-04-04T10:00:00Z"),
+      task("staging", "stage", "2026-04-04T10:00:00Z"),
+      task("other", "orphan", "2026-04-05T12:00:00Z"),
+    ]);
+
+    const groups = groupProjectsByRepository({ projects, threads });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({
+      title: "local",
+      projectCount: 3,
+      threadCount: 5,
+      latestActivityAt: "2026-04-04T12:00:00+02:00",
+    });
+    expect(groups[0]?.projects.map((entry) => [entry.key, entry.threads.map((t) => t.id)])).toEqual(
+      [
+        ["remote:shared", ["first", "tie", "older", "invalid"]],
+        ["staging:shared", ["stage"]],
+        ["local:shared", []],
+      ],
+    );
   });
 
   it("falls back to a scoped project key when repository identity is unavailable", () => {

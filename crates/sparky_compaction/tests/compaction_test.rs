@@ -233,3 +233,78 @@ async fn compaction_times_out_without_writing_a_partial_summary() {
     assert!(error.to_string().contains("timed out"));
     assert_eq!(session.entry_count(), 4);
 }
+
+#[tokio::test]
+async fn consecutive_overflows_advance_past_real_messages_not_just_the_summary() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    for text in ["old", "middle", "current"] {
+        session.append_message(Message::user(text)).await.unwrap();
+    }
+    let engine = CompactionEngine::default();
+    for count in [3, 2] {
+        assert!(engine
+            .compact_now(
+                &mut session,
+                Arc::new(SummaryProvider),
+                "test-model",
+                64_000
+            )
+            .await
+            .unwrap());
+        session = SessionManager::load(cwd, session.session_id())
+            .await
+            .unwrap();
+        let context = session.build_context_messages();
+        assert_eq!(context.len(), count);
+        assert_eq!(context.last().unwrap().text(), "current");
+    }
+    let entries = session.entry_count();
+    assert!(!engine
+        .compact_now(
+            &mut session,
+            Arc::new(SummaryProvider),
+            "test-model",
+            64_000
+        )
+        .await
+        .unwrap());
+    assert_eq!(session.entry_count(), entries);
+}
+
+#[tokio::test]
+async fn a_cutoff_inside_parallel_tool_results_keeps_the_whole_exchange() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    session.append_message(Message::user("old")).await.unwrap();
+    let calls = ["a", "b"].map(|id| sparky_ai::ToolCall {
+        id: id.into(),
+        name: "read".into(),
+        arguments: serde_json::json!({}),
+    });
+    session
+        .append_message(Message::assistant("", Some(calls.into())))
+        .await
+        .unwrap();
+    for id in ["a", "b"] {
+        session
+            .append_message(Message::tool_result(id, id.repeat(200), false))
+            .await
+            .unwrap();
+    }
+    session
+        .append_message(Message::user("current"))
+        .await
+        .unwrap();
+    let before = session.build_context_messages();
+    assert!(CompactionEngine::default()
+        .compact_now(&mut session, Arc::new(SummaryProvider), "test-model", 120)
+        .await
+        .unwrap());
+    let reloaded = SessionManager::load(cwd, session.session_id())
+        .await
+        .unwrap();
+    assert_eq!(reloaded.build_context_messages()[1..], before[1..]);
+}

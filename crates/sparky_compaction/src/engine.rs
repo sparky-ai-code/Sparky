@@ -111,16 +111,11 @@ impl CompactionEngine {
             return Ok(false);
         }
 
-        // The provider can overflow even if our estimate fits inside the tail
-        // budget. Leave at least the oldest message available to summarize.
-        let tail_tokens = usage.estimated_tokens - messages[0].estimated_tokens();
-        let keep_recent_tokens = KEEP_RECENT_TOKENS
-            .min(max_context_window / 3)
-            .min(tail_tokens)
-            .max(1);
-        let first_kept_entry_id = session
-            .first_entry_id_for_recent_tokens(keep_recent_tokens)
-            .ok_or_else(|| anyhow::anyhow!("Cannot compact a session without message entries"))?;
+        let keep_recent_tokens = KEEP_RECENT_TOKENS.min((max_context_window / 3).max(1));
+        let Some(first_kept_entry_id) = session.first_entry_id_for_compaction(keep_recent_tokens)
+        else {
+            return Ok(false);
+        };
 
         let history_messages = session.build_compaction_messages(&first_kept_entry_id);
         // Not every context message corresponds to a selectable session entry.

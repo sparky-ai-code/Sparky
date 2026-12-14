@@ -14,8 +14,28 @@ const GetPullRequestDiffInputSchema = Schema.Struct({
 const PullRequestDiffResultSchema = Schema.Struct({
   diff: Schema.NullOr(Schema.String),
   headSha: Schema.NullOr(Schema.String),
+  baseSha: Schema.optional(Schema.String),
+  changedFiles: Schema.optional(Schema.Number),
   error: Schema.NullOr(Schema.String),
 });
+
+function commitId(ref: unknown): string | null {
+  if (typeof ref !== "object" || !ref || !("sha" in ref) || typeof ref.sha !== "string") {
+    return null;
+  }
+  return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(ref.sha) ? ref.sha : null;
+}
+
+function readRange(value: unknown) {
+  const pull = typeof value === "object" && value !== null ? value : {};
+  const changed = "changed_files" in pull ? pull.changed_files : null;
+  return {
+    headSha: commitId("head" in pull ? pull.head : null),
+    baseSha: commitId("base" in pull ? pull.base : null),
+    changedFiles:
+      typeof changed === "number" && Number.isSafeInteger(changed) && changed >= 0 ? changed : null,
+  };
+}
 
 async function getPullRequestDiff(input: {
   repository: string;
@@ -50,15 +70,7 @@ async function getPullRequestDiff(input: {
         error: `Could not load pull request ${input.repository}#${input.number}. GitHub API ${pullRequestResponse.status}: ${detail || pullRequestResponse.statusText}`,
       };
     }
-    const pullRequest: unknown = await pullRequestResponse.json();
-    const head =
-      typeof pullRequest === "object" && pullRequest !== null && "head" in pullRequest
-        ? pullRequest.head
-        : null;
-    const headSha =
-      typeof head === "object" && head !== null && "sha" in head && typeof head.sha === "string"
-        ? head.sha
-        : null;
+    const { headSha, baseSha, changedFiles } = readRange(await pullRequestResponse.json());
     if (!headSha) {
       return {
         diff: null,
@@ -100,23 +112,29 @@ async function getPullRequestDiff(input: {
         error: `Could not verify the pull request head for ${input.repository}#${input.number}. GitHub API ${headCheckResponse.status}: ${detail || headCheckResponse.statusText}`,
       };
     }
-    const latestPullRequest: unknown = await headCheckResponse.json();
-    const latestHead =
-      typeof latestPullRequest === "object" && latestPullRequest !== null && "head" in latestPullRequest
-        ? latestPullRequest.head
-        : null;
-    const latestHeadSha =
-      typeof latestHead === "object" && latestHead !== null && "sha" in latestHead && typeof latestHead.sha === "string"
-        ? latestHead.sha
-        : null;
-    if (!latestHeadSha || latestHeadSha !== headSha) {
+    // A retarget or rebase can change this patch without changing the head.
+    const latest = readRange(await headCheckResponse.json());
+    if (
+      latest.headSha !== headSha ||
+      latest.baseSha !== baseSha ||
+      latest.changedFiles !== changedFiles
+    ) {
       return {
         diff: null,
         headSha: null,
-        error: "The pull request changed while its code changes were loading. Reload the pull request and try again.",
+        error:
+          "The pull request changed while its code changes were loading. Reload the pull request and try again.",
       };
     }
-    return { diff, headSha, error: null };
+    // An incomplete provider response can still be read as raw text. It must
+    // not be reused as a known comparison range or as proof of file coverage.
+    return {
+      diff,
+      headSha,
+      ...(baseSha !== null ? { baseSha } : {}),
+      ...(changedFiles !== null ? { changedFiles } : {}),
+      error: null,
+    };
   } catch (error) {
     return {
       diff: null,

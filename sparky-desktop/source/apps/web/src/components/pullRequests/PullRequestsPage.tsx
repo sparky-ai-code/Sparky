@@ -135,6 +135,8 @@ type GitHubPullRequestDetailResult = {
 };
 
 type GitHubPullRequestDiffResult = {
+  baseSha?: string;
+  changedFiles?: number;
   diff: string | null;
   headSha: string | null;
   error: string | null;

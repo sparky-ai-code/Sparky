@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
 
 const { getPathMock } = vi.hoisted(() => ({
@@ -21,6 +22,8 @@ vi.mock("electron", () => ({
   },
   shell: { openExternal: vi.fn() },
 }));
+
+const encodeUnknownJson = Schema.encodeUnknownEffect(Schema.UnknownFromJsonString);
 
 const HEAD_SHA = "a".repeat(40);
 const PULL_REQUEST_PATH = "/repos/example/project/pulls/17";
@@ -170,7 +173,7 @@ describe("GitHub pull request details", () => {
           },
         },
       });
-      expect(JSON.stringify(result)).not.toContain("private error");
+      expect(yield* encodeUnknownJson(result)).not.toContain("private error");
     }),
   );
   effectIt.effect("invalidates counts when the pull request changes after the final page", () =>

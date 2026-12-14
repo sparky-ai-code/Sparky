@@ -2351,7 +2351,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     if (input.path === null && input.newRefName) {
       // HEAD and other relative revisions are scoped to their source
       // checkout even when two siblings share the same Git directory.
-      const baseKey = JSON.stringify([path.resolve(input.cwd), input.refName]);
+      // A length prefix preserves both boundaries even when the checkout
+      // or ref contains punctuation used in a composite key.
+      const sourcePath = path.resolve(input.cwd);
+      const baseKey = `${sourcePath.length}:${sourcePath}${input.refName}`;
       const pinned = bases.get(baseKey);
       if (pinned) {
         base = pinned;

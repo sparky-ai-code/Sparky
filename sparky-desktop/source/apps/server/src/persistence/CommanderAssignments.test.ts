@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import { ProviderInstanceId } from "@sparky/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { describe, expect, it } from "@effect/vitest";
 
@@ -14,6 +15,8 @@ import {
 } from "./CommanderAssignments.ts";
 import { runMigrations } from "./Migrations.ts";
 import * as Sqlite from "./NodeSqliteClient.ts";
+
+const encodeUnknownJson = Schema.encodeUnknownEffect(Schema.UnknownFromJsonString);
 
 const resolved = {
   title: "Implement",
@@ -191,7 +194,7 @@ describe("Commander assignment ledger", () => {
           }
           const rows = yield* sql`SELECT * FROM commander_assignments`;
           expect(rows).toHaveLength(1);
-          expect(JSON.stringify(rows)).not.toContain(resolved.prompt);
+          expect(yield* encodeUnknownJson(rows)).not.toContain(resolved.prompt);
         }),
       ),
   );

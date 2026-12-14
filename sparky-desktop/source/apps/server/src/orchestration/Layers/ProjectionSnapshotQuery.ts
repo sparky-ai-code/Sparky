@@ -825,39 +825,25 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
 
   // Newest-first; callers reverse the result to get chronological order.
   const listThreadMessageRowsNewestFirst = SqlSchema.findAll({
-    Request: Schema.Struct({ threadId: ThreadId, limit: Schema.Number }),
-    Result: ProjectionThreadMessageDbRowSchema,
-    execute: ({ threadId, limit }) =>
-      sql`
-        SELECT
-          message_id AS "messageId",
-          thread_id AS "threadId",
-          turn_id AS "turnId",
-          role,
-          text,
-          attachments_json AS "attachments",
-          is_streaming AS "isStreaming",
-          hidden AS "hidden",
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM projection_thread_messages
-        WHERE thread_id = ${threadId}
-        ORDER BY created_at DESC, message_id DESC
-        LIMIT ${limit}
-      `,
-  });
-
-  // Messages strictly older than the cursor message, newest-first. A cursor
-  // that does not belong to this thread matches nothing, so the page is empty.
-  const listThreadMessagePageRows = SqlSchema.findAll({
     Request: Schema.Struct({
       threadId: ThreadId,
       beforeMessageId: Schema.NullOr(MessageId),
       limit: Schema.Number,
     }),
     Result: ProjectionThreadMessageDbRowSchema,
-    execute: ({ threadId, beforeMessageId, limit }) =>
-      sql`
+    execute: ({ threadId, beforeMessageId, limit }) => {
+      // Keep the no-cursor case out of the predicate so SQLite can seek directly
+      // into (thread_id, created_at, message_id), even when timestamps tie.
+      // A missing or foreign cursor yields NULL and therefore matches no rows.
+      const beforeCursor =
+        beforeMessageId === null
+          ? sql``
+          : sql`AND (created_at, message_id) < (
+              (SELECT created_at FROM projection_thread_messages
+               WHERE thread_id = ${threadId} AND message_id = ${beforeMessageId}),
+              ${beforeMessageId}
+            )`;
+      return sql`
         SELECT
           message_id AS "messageId",
           thread_id AS "threadId",
@@ -871,23 +857,11 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           updated_at AS "updatedAt"
         FROM projection_thread_messages
         WHERE thread_id = ${threadId}
-          AND (
-            ${beforeMessageId} IS NULL
-            OR created_at < (
-              SELECT cursor.created_at FROM projection_thread_messages AS cursor
-              WHERE cursor.thread_id = ${threadId} AND cursor.message_id = ${beforeMessageId}
-            )
-            OR (
-              created_at = (
-                SELECT cursor.created_at FROM projection_thread_messages AS cursor
-                WHERE cursor.thread_id = ${threadId} AND cursor.message_id = ${beforeMessageId}
-              )
-              AND message_id < ${beforeMessageId}
-            )
-          )
+          ${beforeCursor}
         ORDER BY created_at DESC, message_id DESC
         LIMIT ${limit}
-      `,
+      `;
+    },
   });
 
   // Threads at or under the threshold load in full. Longer threads load only
@@ -902,6 +876,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     }
     return listThreadMessageRowsNewestFirst({
       threadId,
+      beforeMessageId: null,
       limit: Math.max(THREAD_MESSAGE_WINDOW_THRESHOLD, messageLimit) + 1,
     }).pipe(
       Effect.map((rows) =>
@@ -2165,7 +2140,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         return Option.none<OrchestrationThreadMessagePage>();
       }
       // Fetch one extra row to learn whether older messages exist beyond this page.
-      const rows = yield* listThreadMessagePageRows({
+      const rows = yield* listThreadMessageRowsNewestFirst({
         threadId,
         beforeMessageId: input.beforeMessageId ?? null,
         limit: input.limit + 1,

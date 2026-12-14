@@ -136,6 +136,9 @@ impl Message {
     }
 
     pub fn text(&self) -> String {
+        if let [ContentPart::Text { text }] = self.content.as_slice() {
+            return text.clone();
+        }
         if self.content.is_empty() {
             if let Some(result) = &self.tool_result {
                 return result.output.clone();

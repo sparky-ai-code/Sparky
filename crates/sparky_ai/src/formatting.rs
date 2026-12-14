@@ -1,6 +1,15 @@
 use crate::types::{ContentPart, Message, Role, ToolParamSchema};
 use serde_json::{json, Value};
 
+// Interpolating an owned Value in json! serializes it into a second JSON tree.
+// Move the payload instead, especially for images and batches of tool results.
+fn role_message(role: &str, field: &str, payload: Value) -> Value {
+    let mut message = serde_json::Map::with_capacity(2);
+    message.insert("role".into(), Value::String(role.into()));
+    message.insert(field.into(), payload);
+    Value::Object(message)
+}
+
 pub fn openai_messages(messages: &[Message]) -> Vec<Value> {
     fn openai_user_content(message: &Message) -> Value {
         if !message
@@ -16,12 +25,12 @@ pub fn openai_messages(messages: &[Message]) -> Vec<Value> {
                 .iter()
                 .filter_map(|part| match part {
                     ContentPart::Text { text } => Some(json!({ "type": "text", "text": text })),
-                    ContentPart::Image { data, mime_type } => Some(json!({
-                        "type": "image_url",
-                        "image_url": {
-                            "url": format!("data:{mime_type};base64,{data}"),
-                        },
-                    })),
+                    ContentPart::Image { data, mime_type } => {
+                        let mut image = json!({ "type": "image_url", "image_url": {} });
+                        image["image_url"]["url"] =
+                            Value::String(format!("data:{mime_type};base64,{data}"));
+                        Some(image)
+                    }
                     ContentPart::Thinking { thinking, .. } => {
                         Some(json!({ "type": "text", "text": thinking }))
                     }
@@ -34,48 +43,53 @@ pub fn openai_messages(messages: &[Message]) -> Vec<Value> {
     messages
         .iter()
         .filter_map(|message| match &message.role {
-            Role::System => Some(json!({ "role": "system", "content": message.text() })),
-            Role::User | Role::Custom(_) => {
-                Some(json!({ "role": "user", "content": openai_user_content(message) }))
-            }
+            Role::System => Some(role_message(
+                "system",
+                "content",
+                Value::String(message.text()),
+            )),
+            Role::User | Role::Custom(_) => Some(role_message(
+                "user",
+                "content",
+                openai_user_content(message),
+            )),
             Role::Assistant => {
                 let text = message.text();
-                let has_tool_calls = message
-                    .tool_calls
-                    .as_ref()
-                    .map(|calls| !calls.is_empty())
-                    .unwrap_or(false);
+                let tool_calls = message.tool_calls.as_deref().unwrap_or_default();
 
                 // Skip assistant messages with no text and no tool calls — they'd
                 // produce an empty "content" field that strict OpenAI-compatible
                 // endpoints reject with HTTP 400.
-                if text.is_empty() && !has_tool_calls {
+                if text.is_empty() && tool_calls.is_empty() {
                     return None;
                 }
 
                 // The OpenAI API spec says content should be `null` when there are
                 // tool calls and no text, NOT an empty string. Strict-compatible
                 // endpoints reject `"content": ""`.
-                let mut value = if text.is_empty() {
-                    json!({ "role": "assistant", "content": null })
+                let content = if text.is_empty() {
+                    Value::Null
                 } else {
-                    json!({ "role": "assistant", "content": text })
+                    Value::String(text)
                 };
+                let mut value = role_message("assistant", "content", content);
 
-                if let Some(tool_calls) = &message.tool_calls {
-                    if !tool_calls.is_empty() {
-                        value["tool_calls"] = json!(tool_calls
+                if !tool_calls.is_empty() {
+                    value["tool_calls"] = Value::Array(
+                        tool_calls
                             .iter()
-                            .map(|call| json!({
-                                "id": call.id,
-                                "type": "function",
-                                "function": {
-                                    "name": call.name,
-                                    "arguments": call.arguments.to_string(),
-                                }
-                            }))
-                            .collect::<Vec<_>>());
-                    }
+                            .map(|call| {
+                                json!({
+                                    "id": call.id,
+                                    "type": "function",
+                                    "function": {
+                                        "name": call.name,
+                                        "arguments": call.arguments.to_string(),
+                                    }
+                                })
+                            })
+                            .collect(),
+                    );
                 }
                 Some(value)
             }
@@ -117,10 +131,11 @@ pub fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
         if results.is_empty() {
             return;
         }
-        formatted.push(json!({
-            "role": "user",
-            "content": std::mem::take(results),
-        }));
+        formatted.push(role_message(
+            "user",
+            "content",
+            Value::Array(std::mem::take(results)),
+        ));
     }
 
     for message in messages {
@@ -154,15 +169,18 @@ pub fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
                         ContentPart::ProviderState { .. } => {}
                     }
                 }
-                formatted.push(json!({ "role": "user", "content": content }));
+                formatted.push(role_message("user", "content", Value::Array(content)));
             }
             Role::Assistant => {
                 flush_tool_results(&mut formatted, &mut pending_tool_results);
                 let mut content = Vec::new();
-                if !message.text().is_empty() {
-                    content.push(json!({ "type": "text", "text": message.text() }));
+                let text = message.text();
+                if !text.is_empty() {
+                    let mut block = json!({ "type": "text" });
+                    block["text"] = Value::String(text);
+                    content.push(block);
                 }
-                for call in message.tool_calls.clone().unwrap_or_default() {
+                for call in message.tool_calls.as_deref().unwrap_or_default() {
                     content.push(json!({
                         "type": "tool_use",
                         "id": call.id,
@@ -173,7 +191,7 @@ pub fn anthropic_messages(messages: &[Message]) -> (String, Vec<Value>) {
                 // Skip assistant messages with no text and no tool calls — empty content
                 // would cause Anthropic to reject the request with HTTP 400.
                 if !content.is_empty() {
-                    formatted.push(json!({ "role": "assistant", "content": content }));
+                    formatted.push(role_message("assistant", "content", Value::Array(content)));
                 }
             }
             Role::Tool => {
@@ -216,9 +234,8 @@ pub fn gemini_messages(messages: &[Message]) -> (Option<Value>, Vec<Value>) {
             Role::System => {
                 system = Some(json!({ "parts": [{ "text": message.text() }] }));
             }
-            Role::User | Role::Custom(_) => contents.push(json!({
-                "role": "user",
-                "parts": message
+            Role::User | Role::Custom(_) => {
+                let parts = message
                     .content
                     .iter()
                     .filter_map(|part| match part {
@@ -231,19 +248,21 @@ pub fn gemini_messages(messages: &[Message]) -> (Option<Value>, Vec<Value>) {
                         })),
                         ContentPart::ProviderState { .. } => None,
                     })
-                    .collect::<Vec<_>>(),
-            })),
+                    .collect();
+                contents.push(role_message("user", "parts", Value::Array(parts)));
+            }
             Role::Assistant => {
                 let mut parts = Vec::new();
-                if !message.text().is_empty() {
-                    parts.push(json!({ "text": message.text() }));
+                let text = message.text();
+                if !text.is_empty() {
+                    parts.push(json!({ "text": text }));
                 }
-                for call in message.tool_calls.clone().unwrap_or_default() {
+                for call in message.tool_calls.as_deref().unwrap_or_default() {
                     parts.push(json!({
                         "functionCall": { "name": call.name, "args": call.arguments }
                     }));
                 }
-                contents.push(json!({ "role": "model", "parts": parts }));
+                contents.push(role_message("model", "parts", Value::Array(parts)));
             }
             Role::Tool => {
                 if let Some(result) = &message.tool_result {
@@ -285,6 +304,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn multipart_payloads_preserve_order_and_provider_specific_shapes() {
+        let mut user = Message::user_with_content(vec![
+            ContentPart::Text { text: "A".into() },
+            ContentPart::ProviderState {
+                provider: "other".into(),
+                data: json!({"opaque": true}),
+            },
+            ContentPart::Image {
+                data: "YQ==".into(),
+                mime_type: "image/png".into(),
+            },
+            ContentPart::Thinking {
+                thinking: "B".into(),
+                signature: None,
+            },
+        ]);
+        user.role = Role::Custom("note".into());
+        let messages = [user, Message::assistant("OK", Some(vec![]))];
+
+        assert_eq!(
+            openai_messages(&messages),
+            vec![
+                json!({"role": "user", "content": [
+                    {"type": "text", "text": "A"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,YQ=="}},
+                    {"type": "text", "text": "B"},
+                ]}),
+                json!({"role": "assistant", "content": "OK"}),
+            ]
+        );
+        assert_eq!(
+            anthropic_messages(&messages).1,
+            vec![
+                json!({"role": "user", "content": [
+                    {"type": "text", "text": "A"},
+                    {"type": "image", "source": {
+                        "type": "base64", "media_type": "image/png", "data": "YQ=="
+                    }},
+                    {"type": "text", "text": "B"},
+                ]}),
+                json!({"role": "assistant", "content": [{"type": "text", "text": "OK"}]}),
+            ]
+        );
+        assert_eq!(
+            gemini_messages(&messages).1,
+            vec![
+                json!({"role": "user", "parts": [
+                    {"text": "A"},
+                    {"inline_data": {"mime_type": "image/png", "data": "YQ=="}},
+                    {"text": "B"},
+                ]}),
+                json!({"role": "model", "parts": [{"text": "OK"}]}),
+            ]
+        );
+    }
+
+    #[test]
     fn openai_preserves_assistant_tool_calls_and_results() {
         let messages = vec![
             Message::assistant(
@@ -300,6 +376,10 @@ mod tests {
 
         let formatted = openai_messages(&messages);
         assert_eq!(formatted[0]["tool_calls"][0]["function"]["name"], "read");
+        assert_eq!(
+            formatted[0]["tool_calls"][0]["function"]["arguments"],
+            r#"{"path":"README.md"}"#
+        );
         assert_eq!(formatted[1]["tool_call_id"], "call-1");
     }
 

@@ -4595,6 +4595,7 @@ function ChatViewContent(props: ChatViewProps) {
   const onSend = async (e?: { preventDefault: () => void }) => {
     e?.preventDefault();
     if (
+      activePendingApproval ||
       !activeThread ||
       isSendBusy ||
       isConnecting ||
@@ -5267,6 +5268,7 @@ function ChatViewContent(props: ChatViewProps) {
   // start a turn: QueuedTurnDispatcher starts it later.
   const onQueueForNextTurn = async () => {
     if (
+      activePendingApproval ||
       !activeThread ||
       activeThreadKey === null ||
       !isServerThread ||

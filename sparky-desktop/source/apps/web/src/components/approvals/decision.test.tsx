@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { type PendingApproval } from "../../session-logic";
 import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 import { ComposerPendingApprovalPanel } from "../chat/ComposerPendingApprovalPanel";
-import { decisionAvailable, suppressHeldDecision, type ApprovalReview } from "./decision";
+import {
+  approvalEditorKey,
+  decisionAvailable,
+  suppressHeldDecision,
+  type ApprovalReview,
+} from "./decision";
 
 const request: PendingApproval = {
   requestId: ApprovalRequestId.make("request"),
@@ -95,5 +100,23 @@ describe("approval review", () => {
     }
     expect(preventDefault).toHaveBeenCalledTimes(2);
     expect(stopPropagation).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("draft keyboard ownership", () => {
+  it("consumes Enter through a queue of prompts and a held key after the last one", () => {
+    const keys = [true, true, true, false].map((pending, index) =>
+      approvalEditorKey(pending, "Enter", { repeat: index > 0, shiftKey: false }),
+    );
+    expect(keys).toEqual(["block", "block", "block", "block"]);
+    expect(approvalEditorKey(false, "Enter", { repeat: false, shiftKey: false })).toBe("normal");
+  });
+  it("leaves draft edits and newline insertion with the editor instead of invoking a shortcut", () => {
+    for (const key of ["KeyDown", "ArrowUp", "ArrowDown", "Tab", "Enter"] as const) {
+      expect(approvalEditorKey(true, key, { repeat: false, shiftKey: key === "Enter" })).toBe(
+        "edit",
+      );
+    }
+    expect(approvalEditorKey(false, "KeyDown", { repeat: false, shiftKey: false })).toBe("normal");
   });
 });

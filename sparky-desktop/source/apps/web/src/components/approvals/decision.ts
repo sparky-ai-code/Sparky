@@ -45,3 +45,14 @@ export function suppressHeldDecision(event: {
     event.stopPropagation();
   }
 }
+
+// Lexical's Enter and general KeyDown paths can both match the user's queue shortcut.
+// A draft remains editable, including Shift+Enter, but cannot send, queue or pick a slash command.
+export function approvalEditorKey(
+  pending: boolean,
+  key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab" | "KeyDown",
+  event: Pick<KeyboardEvent, "repeat" | "shiftKey">,
+): "block" | "edit" | "normal" {
+  if (key === "Enter" && !event.shiftKey && (pending || event.repeat)) return "block";
+  return pending ? "edit" : "normal";
+}

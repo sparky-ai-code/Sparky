@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { compareSemverVersions, normalizeSemverVersion, satisfiesSemverRange } from "./semver.ts";
+import {
+  compareSemverVersions,
+  normalizeSemverVersion,
+  parseSemver,
+  satisfiesSemverRange,
+} from "./semver.ts";
 
 describe("semver helpers", () => {
   it("matches supported range groups", () => {
@@ -16,6 +21,47 @@ describe("semver helpers", () => {
 
   it("normalizes versions with a missing patch segment", () => {
     expect(normalizeSemverVersion("2.1")).toBe("2.1.0");
+  });
+
+  it("adds a missing patch before the full prerelease and build suffix", () => {
+    expect(normalizeSemverVersion("v2.1-rc-hotfix.5+linux-x64")).toBe(
+      "v2.1.0-rc-hotfix.5+linux-x64",
+    );
+    expect(normalizeSemverVersion("2.1+build.7")).toBe("2.1.0+build.7");
+  });
+
+  it("compares the entire prerelease even when an identifier contains a hyphen", () => {
+    expect(compareSemverVersions("1.0.0-rc-hotfix.5", "1.0.0-rc-hotfix.10")).toBeLessThan(0);
+  });
+
+  it("compares timestamp-sized prerelease identifiers without losing precision", () => {
+    const earlier = "1.2.3-nightly.20261214083812000+linux";
+    const later = "1.2.3-nightly.20261214083812001+mac";
+    expect(compareSemverVersions(earlier, later)).toBeLessThan(0);
+    expect(compareSemverVersions(later, earlier)).toBeGreaterThan(0);
+    expect(compareSemverVersions(earlier, earlier)).toBe(0);
+  });
+
+  it("rejects empty prerelease identifiers instead of treating them as a release", () => {
+    expect(parseSemver("1.2.3-+linux")).toBe(null);
+    expect(parseSemver("1.2.3-rc..1+linux")).toBe(null);
+    expect(parseSemver("1.2.3-rc.")).toBe(null);
+  });
+
+  it("orders nonnumeric prerelease identifiers by ASCII rather than locale", () => {
+    expect(compareSemverVersions("1.0.0-A", "1.0.0-a")).toBeLessThan(0);
+  });
+
+  it("ignores build metadata without falling back to lexical version comparison", () => {
+    expect(compareSemverVersions("2.1.9+win-x64", "2.1.10")).toBeLessThan(0);
+    expect(compareSemverVersions("2.1.9+win-x64", "2.1.9")).toBe(0);
+    expect(compareSemverVersions("2.1.9-rc.5+linux-x64", "2.1.9-rc.5+win-x64")).toBe(0);
+  });
+
+  it("rejects malformed build metadata instead of dropping arbitrary suffixes", () => {
+    expect(parseSemver("2.1.9+")).toBe(null);
+    expect(parseSemver("2.1.9+build..7")).toBe(null);
+    expect(parseSemver("2.1.9+linux+win")).toBe(null);
   });
 
   it("compares prerelease versions before stable versions", () => {

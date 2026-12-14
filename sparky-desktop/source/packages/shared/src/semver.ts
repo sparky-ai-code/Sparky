@@ -6,11 +6,17 @@ interface ParsedSemver {
 }
 
 const SEMVER_NUMBER_SEGMENT = /^\d+$/;
+// Only the core and prerelease affect ordering. Hyphens inside identifiers are significant.
+const SEMVER_PARTS =
+  /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 export function normalizeSemverVersion(version: string): string {
-  const [main, prerelease] = version.trim().split("-", 2);
+  const trimmedVersion = version.trim();
+  const suffixStart = trimmedVersion.search(/[-+]/);
+  const main = suffixStart < 0 ? trimmedVersion : trimmedVersion.slice(0, suffixStart);
+  const suffix = suffixStart < 0 ? "" : trimmedVersion.slice(suffixStart);
   const segments: string[] = [];
-  for (const segment of (main ?? "").split(".")) {
+  for (const segment of main.split(".")) {
     const trimmed = segment.trim();
     if (trimmed.length > 0) {
       segments.push(trimmed);
@@ -21,32 +27,19 @@ export function normalizeSemverVersion(version: string): string {
     segments.push("0");
   }
 
-  return prerelease ? `${segments.join(".")}-${prerelease}` : segments.join(".");
+  return segments.join(".") + suffix;
 }
 
 export function parseSemver(value: string): ParsedSemver | null {
-  const normalized = normalizeSemverVersion(value).replace(/^v/, "");
-  const [main = "", prerelease] = normalized.split("-", 2);
-  const segments = main.split(".");
-  if (segments.length !== 3) {
+  const match = SEMVER_PARTS.exec(normalizeSemverVersion(value));
+  if (!match) {
     return null;
   }
 
-  const [majorSegment, minorSegment, patchSegment] = segments;
-  if (majorSegment === undefined || minorSegment === undefined || patchSegment === undefined) {
-    return null;
-  }
-  if (
-    !SEMVER_NUMBER_SEGMENT.test(majorSegment) ||
-    !SEMVER_NUMBER_SEGMENT.test(minorSegment) ||
-    !SEMVER_NUMBER_SEGMENT.test(patchSegment)
-  ) {
-    return null;
-  }
-
-  const major = Number.parseInt(majorSegment, 10);
-  const minor = Number.parseInt(minorSegment, 10);
-  const patch = Number.parseInt(patchSegment, 10);
+  const [, majorSegment, minorSegment, patchSegment, prerelease] = match;
+  const major = Number(majorSegment);
+  const minor = Number(minorSegment);
+  const patch = Number(patchSegment);
   if (![major, minor, patch].every(Number.isInteger)) {
     return null;
   }
@@ -55,22 +48,8 @@ export function parseSemver(value: string): ParsedSemver | null {
     major,
     minor,
     patch,
-    prerelease: parsePrereleaseSegments(prerelease),
+    prerelease: prerelease?.split(".") ?? [],
   };
-}
-
-function parsePrereleaseSegments(prerelease: string | undefined): ReadonlyArray<string> {
-  if (prerelease === undefined) {
-    return [];
-  }
-  const segments: string[] = [];
-  for (const segment of prerelease.split(".")) {
-    const trimmed = segment.trim();
-    if (trimmed.length > 0) {
-      segments.push(trimmed);
-    }
-  }
-  return segments;
 }
 
 function comparePrereleaseIdentifier(left: string, right: string): number {
@@ -78,7 +57,10 @@ function comparePrereleaseIdentifier(left: string, right: string): number {
   const rightNumeric = SEMVER_NUMBER_SEGMENT.test(right);
 
   if (leftNumeric && rightNumeric) {
-    return Number.parseInt(left, 10) - Number.parseInt(right, 10);
+    // Timestamp identifiers can exceed Number.MAX_SAFE_INTEGER.
+    const leftValue = BigInt(left);
+    const rightValue = BigInt(right);
+    return leftValue === rightValue ? 0 : leftValue < rightValue ? -1 : 1;
   }
   if (leftNumeric) {
     return -1;
@@ -86,7 +68,8 @@ function comparePrereleaseIdentifier(left: string, right: string): number {
   if (rightNumeric) {
     return 1;
   }
-  return left.localeCompare(right);
+  // SemVer's nonnumeric identifiers use ASCII order, independent of the host locale.
+  return left === right ? 0 : left < right ? -1 : 1;
 }
 
 export function compareSemverVersions(left: string, right: string): number {

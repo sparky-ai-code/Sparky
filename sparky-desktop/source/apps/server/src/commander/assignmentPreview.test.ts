@@ -134,3 +134,27 @@ describe("Commander assignment preview", () => {
     expect(approval.rows.filter((r) => "needsApproval" in r && r.needsApproval)).toHaveLength(14);
   });
 });
+
+it("rejects an interface suggestion that would close a dependency cycle when applied", () => {
+  const producer = { ...row("a"), changes: ["User.id"], after: ["b"] };
+  const consumer = { ...row("b"), consumes: ["User.id"] };
+  const plan = { workerLimit: 2, rows: [producer, consumer] };
+  expect(preview(plan).suggestions).toEqual([{ before: "a", after: "b", symbol: "User.id" }]);
+  const reviewed = { ...plan, rows: [producer, { ...consumer, after: ["a"] }] };
+  expect(previewAssignments(reviewed, [], "edits")).toMatchObject({
+    kind: "invalid",
+    problem: expect.stringContaining("cycle"),
+  });
+});
+
+it("reconciles all states for 150 project assignments even with no preview rows", () => {
+  const ledger = Array.from({ length: 150 }, (_, i) =>
+    worker(String(i), i < 50 ? "finished" : i < 90 ? "running" : i < 120 ? "failed" : "reserved"),
+  );
+  expect(preview({ workerLimit: 80, rows: [] }, ledger)).toMatchObject({
+    counts: { finished: 50, running: 40, failed: 30, reserved: 30 },
+    slots: 10,
+    offered: 0,
+    rows: [],
+  });
+});

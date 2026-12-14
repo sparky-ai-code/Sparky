@@ -65,12 +65,15 @@ const source: OrchestrationThreadShell = {
   hasActionableProposedPlan: false,
 };
 
-const tools = (commands: OrchestrationCommand[]) =>
+const tools = (
+  commands: OrchestrationCommand[],
+  readSource: () => OrchestrationThreadShell = () => source,
+) =>
   Layer.mergeAll(
     McpServer.McpServer.layer,
     Sqlite.layerMemory(),
     Layer.mock(ProjectionSnapshotQuery)({
-      getThreadShellById: () => Effect.succeed(Option.some(source)),
+      getThreadShellById: () => Effect.succeed(Option.some(readSource())),
     }),
     Layer.mock(OrchestrationEngineService)({
       dispatch: (command) => Effect.sync(() => ({ sequence: commands.push(command) })),
@@ -218,5 +221,29 @@ it.effect(
         setCommanderThreadResolver(() => false);
       }
     }).pipe(Effect.scoped, Effect.provide(tools(commands)));
+  },
+);
+
+it.effect(
+  "rechecks the origin after registration and holds a stale-permission reservation without dispatching the turn",
+  () => {
+    const commands: OrchestrationCommand[] = [];
+    let reads = 0;
+    const readSource = (): OrchestrationThreadShell =>
+      ++reads === 2 ? { ...source, interactionMode: "plan" } : source;
+    return Effect.gen(function* () {
+      yield* runMigrations();
+      yield* registerThreadTools();
+      setCommanderThreadResolver(() => true);
+      try {
+        expect((yield* call(job)).isError).toBe(true);
+        expect((yield* call(job)).structuredContent).toMatchObject({
+          result: { replayed: true, assignmentState: "reserved", turnRequested: false },
+        });
+        expect(commands.map((c) => c.type)).toEqual(["thread.create"]);
+      } finally {
+        setCommanderThreadResolver(() => false);
+      }
+    }).pipe(Effect.scoped, Effect.provide(tools(commands, readSource)));
   },
 );

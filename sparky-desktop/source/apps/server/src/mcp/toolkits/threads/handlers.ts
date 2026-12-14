@@ -756,6 +756,19 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
         );
       }
 
+      if (input.assignmentId) {
+        // Registration can suspend on I/O. Recheck the caller after it returns;
+        // never use a stale privilege snapshot to run a newly created thread.
+        const current = yield* requireMutableSource(scope);
+        if (current.projectId !== source.projectId || current.runtimeMode !== source.runtimeMode ||
+            current.interactionMode !== source.interactionMode ||
+            !(yield* Effect.promise(() => isCommanderThread(String(scope.threadId))))) {
+          return yield* Effect.fail(invalid(
+            "The assignment's Commander or permissions changed. No turn was requested; inspect the reservation.",
+          ));
+        }
+      }
+
       if (input.initialMessage) {
         const messageId = MessageId.make(NodeCrypto.randomUUID());
         yield* engine.dispatch(

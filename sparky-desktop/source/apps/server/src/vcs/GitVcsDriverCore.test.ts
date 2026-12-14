@@ -364,6 +364,49 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("combines staged and unstaged counts with binary and untracked paths in order", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* writeTextFile(cwd, "README.md", "staged\nextra\n");
+        yield* writeTextFile(cwd, "z.bin", "\0binary");
+        yield* git(cwd, ["add", "README.md", "z.bin"]);
+        yield* writeTextFile(cwd, "README.md", "unstaged\nextra\n");
+        yield* writeTextFile(cwd, "a note.txt", "untracked\n");
+
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const status = yield* driver.statusDetailsLocal(cwd);
+
+        assert.deepStrictEqual(status.workingTree, {
+          files: [
+            { path: "a note.txt", insertions: 0, deletions: 0 },
+            { path: "README.md", insertions: 3, deletions: 2 },
+            { path: "z.bin", insertions: 0, deletions: 0 },
+          ],
+          insertions: 3,
+          deletions: 2,
+        });
+      }),
+    );
+
+    it.effect("merges staged rename counts with edits at the destination", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* git(cwd, ["mv", "README.md", "guide.md"]);
+        yield* writeTextFile(cwd, "guide.md", "# test\nnew\n");
+        yield* git(cwd, ["add", "guide.md"]);
+        yield* writeTextFile(cwd, "guide.md", "# test\nnew\nmore\n");
+
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const { workingTree } = yield* driver.statusDetailsLocal(cwd);
+
+        assert.deepInclude(workingTree.files, { path: "guide.md", insertions: 2, deletions: 0 });
+        assert.equal(workingTree.insertions, 2);
+        assert.equal(workingTree.deletions, 0);
+      }),
+    );
+
     it.effect("reports default-branch delta separately from upstream delta", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();

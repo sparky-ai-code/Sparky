@@ -1,7 +1,12 @@
-import { COMMANDER_LUCIDE_ICON_NAMES, type CommanderIcon as CommanderIconValue, type CommanderLucideIconName } from "@sparky/contracts";
+import {
+  COMMANDER_LUCIDE_ICON_NAMES,
+  type CommanderIcon as CommanderIconValue,
+  type CommanderLucideIconName,
+} from "@sparky/contracts";
 import { useEffect, useRef, useState } from "react";
 
 import { useCommanderActions } from "../hooks/useCommanderActions";
+import { COMMANDER_MASCOT_ICONS } from "../lib/commanderMascots";
 import { COMMANDER_ICON_COMPONENTS, resizeImageToIconDataUrl } from "../lib/commanderSidebar";
 import { requestCommanderIcon, useCommanderIconRequest } from "./commanderIconRequest";
 import { Button } from "./ui/button";
@@ -104,6 +109,33 @@ export function CommanderIconPicker(props: {
           <DialogDescription>Choose an icon, or upload your own.</DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false} className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <p id="commander-mascot-label" className="text-muted-foreground text-xs font-medium">
+              Sparky mascots
+            </p>
+            <div
+              role="group"
+              aria-labelledby="commander-mascot-label"
+              className="grid grid-cols-6 gap-1"
+            >
+              {COMMANDER_MASCOT_ICONS.map(({ id, label, dataUrl }) => {
+                const active = selected.kind === "image" && selected.dataUrl === dataUrl;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={`${label} mascot`}
+                    title={label}
+                    aria-pressed={active}
+                    onClick={() => setSelected({ kind: "image", dataUrl })}
+                    className={tileClass(active)}
+                  >
+                    <img src={dataUrl} alt="" className="size-7 object-contain" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div role="group" aria-label="Icons" className="grid grid-cols-6 gap-1">
             {COMMANDER_LUCIDE_ICON_NAMES.map((name) => {
               const Glyph = COMMANDER_ICON_COMPONENTS[name];
@@ -133,7 +165,7 @@ export function CommanderIconPicker(props: {
             {selected.kind === "image" ? (
               <img
                 src={selected.dataUrl}
-                alt="Uploaded icon"
+                alt="Selected icon"
                 className="size-8 rounded-md object-cover ring-1 ring-border"
               />
             ) : null}

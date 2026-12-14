@@ -526,7 +526,21 @@ export interface HiddenStartMessage {
   readonly createdAt: string;
 }
 
-const NO_HIDDEN_TURN_STARTS: ReadonlyArray<HiddenTurnStart> = [];
+type TimedHiddenTurnStart = HiddenTurnStart & { readonly ms: number };
+const NO_HIDDEN_TURN_STARTS: ReadonlyArray<TimedHiddenTurnStart> = [];
+
+// Status-based and hidden-only dividers use the same wake times.
+function sortHiddenTurnStarts(
+  turns: ReadonlyArray<HiddenTurnStart> | undefined,
+): ReadonlyArray<TimedHiddenTurnStart> {
+  if (!turns?.length) return NO_HIDDEN_TURN_STARTS;
+  const starts: TimedHiddenTurnStart[] = [];
+  for (const turn of turns) {
+    const ms = Date.parse(turn.startedAt);
+    if (Number.isFinite(ms)) starts.push({ ...turn, ms });
+  }
+  return starts.sort((a, b) => a.ms - b.ms);
+}
 
 /**
  * Every Commander-internal turn starts with a hidden user prompt, and every wake
@@ -554,12 +568,9 @@ export function deriveHiddenTurnStarts(
 function deriveContinuedWorkingEntryIds(
   timelineEntries: ReadonlyArray<TimelineEntry>,
   unsettledTurnId: TurnId | null,
-  hiddenTurnStarts: ReadonlyArray<HiddenTurnStart>,
+  hiddenStarts: ReadonlyArray<TimedHiddenTurnStart>,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
-  const hiddenStarts = hiddenTurnStarts
-    .map((turn) => ({ turnId: turn.turnId, ms: Date.parse(turn.startedAt) }))
-    .filter((turn) => Number.isFinite(turn.ms));
   // A hidden start has no turn id yet, so it always counts as a different turn.
   // A hidden turn that began after the status and no later than `untilMs` means
   // the status resumed the Commander. A turn already running before it does not.
@@ -585,10 +596,7 @@ function deriveContinuedWorkingEntryIds(
     if (entry.kind === "message") {
       if (entry.message.role === "user") {
         // A hidden continuation that began before this user message still counts.
-        if (
-          candidate !== null &&
-          hiddenTurnStartedWithin(candidate, Date.parse(entry.createdAt))
-        ) {
+        if (candidate !== null && hiddenTurnStartedWithin(candidate, Date.parse(entry.createdAt))) {
           ids.add(candidate.entryId);
         }
         // A user message starts its own turn, so this run is not an agent resume.
@@ -655,27 +663,38 @@ function deriveContinuedWorkingEntryIds(
 function deriveHiddenResumes(
   timelineEntries: ReadonlyArray<TimelineEntry>,
   unsettledTurnId: TurnId | null,
-  hiddenTurnStarts: ReadonlyArray<HiddenTurnStart>,
-): ReadonlyArray<{ readonly key: string; readonly startedAt: string; readonly ms: number }> {
-  const statusMs = timelineEntries.flatMap((entry) =>
-    entry.kind === "work" && isAgentStatusWorkEntry(entry.entry)
-      ? [Date.parse(entry.createdAt)]
-      : [],
-  );
-  const starts = hiddenTurnStarts
-    .map((turn) => ({ ...turn, ms: Date.parse(turn.startedAt) }))
-    .filter((turn) => Number.isFinite(turn.ms))
-    .toSorted((a, b) => a.ms - b.ms);
-  const resumes: Array<{ key: string; startedAt: string; ms: number }> = [];
+  starts: ReadonlyArray<TimedHiddenTurnStart>,
+): ReadonlyArray<TimedHiddenTurnStart> {
+  if (starts.length === 0) return [];
+
+  // Each wake wants the last message in timeline order at or before its start.
+  // Walk backwards so even out-of-order timestamps and ties pick that message.
+  // A message claims a suffix of the remaining (time-sorted) wakes just once.
+  const replies: Array<Extract<TimelineEntry, { kind: "message" }>> = [];
+  let wakeIndex = starts.length - 1;
+  let latestStatusMs = Number.NEGATIVE_INFINITY;
+  for (let index = timelineEntries.length - 1; index >= 0; index -= 1) {
+    const entry = timelineEntries[index];
+    if (entry?.kind === "work" && isAgentStatusWorkEntry(entry.entry)) {
+      const ms = Date.parse(entry.createdAt);
+      if (ms > latestStatusMs) latestStatusMs = ms;
+    } else if (entry?.kind === "message" && wakeIndex >= 0) {
+      const ms = Date.parse(entry.createdAt);
+      let wake = starts[wakeIndex];
+      while (wake && ms <= wake.ms) {
+        replies[wakeIndex] = entry;
+        wakeIndex -= 1;
+        wake = starts[wakeIndex];
+      }
+    }
+  }
+
+  const resumes: TimedHiddenTurnStart[] = [];
   const resumedReplyIds = new Set<string>();
 
-  for (const turn of starts) {
-    // The last visible message created before this wake began.
-    let reply: Extract<TimelineEntry, { kind: "message" }> | null = null;
-    for (const entry of timelineEntries) {
-      if (entry.kind === "message" && Date.parse(entry.createdAt) <= turn.ms) reply = entry;
-    }
-    if (reply === null || reply.message.role !== "assistant") continue;
+  for (const [index, turn] of starts.entries()) {
+    const reply = replies[index];
+    if (reply?.message.role !== "assistant") continue;
     const replyTurnId = reply.message.turnId;
     if (
       replyTurnId === null ||
@@ -687,10 +706,9 @@ function deriveHiddenResumes(
       continue;
     }
     // A status after that reply is explained by the status-based divider instead.
-    const replyMs = Date.parse(reply.createdAt);
-    if (statusMs.some((ms) => ms >= replyMs)) continue;
+    if (latestStatusMs >= Date.parse(reply.createdAt)) continue;
     resumedReplyIds.add(reply.id);
-    resumes.push({ key: turn.key, startedAt: turn.startedAt, ms: turn.ms });
+    resumes.push(turn);
   }
   return resumes;
 }
@@ -752,7 +770,7 @@ export function deriveMessagesTimelineRows(input: {
   /** Hidden Commander turns and when each began; they are absent from timelineEntries. */
   hiddenTurnStarts?: ReadonlyArray<HiddenTurnStart> | undefined;
 }): MessagesTimelineRow[] {
-  const nextRows: MessagesTimelineRow[] = [];
+  let nextRows: MessagesTimelineRow[] = [];
   const durationStartByMessageId = computeMessageDurationStart(
     input.timelineEntries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
   );
@@ -808,8 +826,9 @@ export function deriveMessagesTimelineRows(input: {
   const completedAssistantTail =
     !input.runningTurnId && hasCompletedAssistantTail(input.timelineEntries, unsettledTurnId);
   const effectiveUnsettledTurnId = completedAssistantTail ? null : unsettledTurnId;
-  const hiddenTurnStarts = input.hiddenTurnStarts ?? NO_HIDDEN_TURN_STARTS;
   const commanderName = input.commanderName;
+  const hiddenTurnStarts =
+    commanderName != null ? sortHiddenTurnStarts(input.hiddenTurnStarts) : NO_HIDDEN_TURN_STARTS;
   const continuedWorkingEntryIds =
     commanderName != null
       ? deriveContinuedWorkingEntryIds(
@@ -878,10 +897,7 @@ export function deriveMessagesTimelineRows(input: {
 
     // Placed before the collapsed check so the divider stays visible even when
     // its agent-status entry sits inside a folded earlier turn.
-    if (
-      input.commanderName != null &&
-      continuedWorkingEntryIds?.has(timelineEntry.id) === true
-    ) {
+    if (input.commanderName != null && continuedWorkingEntryIds?.has(timelineEntry.id) === true) {
       nextRows.push({
         kind: "continued-working",
         id: `continued-working:${timelineEntry.id}`,
@@ -1002,11 +1018,29 @@ export function deriveMessagesTimelineRows(input: {
     });
   }
 
-  // Each wake divider goes before the first row that starts at or after its wake.
-  for (const { ms, row } of hiddenResumeDividers) {
-    const at = nextRows.findIndex((existing) => Date.parse(existing.createdAt ?? "") >= ms);
-    if (at === -1) nextRows.push(row);
-    else nextRows.splice(at, 0, row);
+  // Wakes are time-sorted. Insert all due dividers before the first qualifying
+  // row without repeatedly scanning or splicing the already-built timeline.
+  if (hiddenResumeDividers.length > 0) {
+    const visibleRows = nextRows;
+    nextRows = [];
+    let index = 0;
+    let divider = hiddenResumeDividers[index];
+    for (const row of visibleRows) {
+      if (divider) {
+        const ms = Date.parse(row.createdAt ?? "");
+        while (divider && divider.ms <= ms) {
+          nextRows.push(divider.row);
+          index += 1;
+          divider = hiddenResumeDividers[index];
+        }
+      }
+      nextRows.push(row);
+    }
+    while (divider) {
+      nextRows.push(divider.row);
+      index += 1;
+      divider = hiddenResumeDividers[index];
+    }
   }
 
   if (input.isWorking && !completedAssistantTail && !hasVisibleStreamingAssistant) {
@@ -1063,13 +1097,17 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
 
     case "continued-working":
       return (
-        a.createdAt === (b as typeof a).createdAt && a.commanderName === (b as typeof a).commanderName
+        a.createdAt === (b as typeof a).createdAt &&
+        a.commanderName === (b as typeof a).commanderName
       );
 
     case "agent-status": {
       const bs = b as typeof a;
       return (
-        a.createdAt === bs.createdAt && a.label === bs.label && a.detail === bs.detail && a.tone === bs.tone
+        a.createdAt === bs.createdAt &&
+        a.label === bs.label &&
+        a.detail === bs.detail &&
+        a.tone === bs.tone
       );
     }
 

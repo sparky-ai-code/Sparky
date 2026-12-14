@@ -265,6 +265,80 @@ describe("continued-working divider", () => {
     expect(rows.filter((row) => row.kind === "continued-working")).toHaveLength(1);
   });
 
+  it("places wakes before ties, deduplicates them stably and keeps the working indicator last", () => {
+    const rows = derive(
+      [
+        message("a", "assistant", "turn-a"),
+        { ...message("invalid", "user", null), createdAt: "invalid" },
+        { ...message("b", "assistant", "turn-b"), createdAt: "2026-01-01T00:00:20Z" },
+        { ...message("c", "assistant", "turn-c"), createdAt: "2026-01-01T00:00:30Z" },
+      ],
+      {
+        commanderName: "Atlas",
+        isWorking: true,
+        hiddenTurnStarts: [
+          { key: "late", turnId: null, startedAt: "2026-01-01T00:00:31Z" },
+          { key: "first", turnId: null, startedAt: "2026-01-01T00:00:06Z" },
+          { key: "bad", turnId: null, startedAt: "invalid" },
+          { key: "same", turnId: null, startedAt: "2026-01-01T00:00:06Z" },
+          { key: "early", turnId: null, startedAt: "2025-12-31T23:59:59Z" },
+          { key: "tied", turnId: null, startedAt: "2026-01-01T00:00:20Z" },
+        ],
+      },
+    );
+    expect(rows.map((row) => row.id)).toEqual([
+      "a",
+      "invalid",
+      "continued-working:hidden:first",
+      "continued-working:hidden:tied",
+      "b",
+      "c",
+      "continued-working:hidden:late",
+      "working-indicator-row",
+    ]);
+  });
+
+  it("uses the last eligible message in timeline order even if clocks go backwards", () => {
+    const rows = derive(
+      [
+        { ...message("a", "assistant", "turn-a"), createdAt: "2026-01-01T00:00:20Z" },
+        { ...message("u", "user", null), createdAt: "2026-01-01T00:00:05Z" },
+        message("b", "assistant", "turn-b"),
+      ],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [
+          { key: "first", turnId: null, startedAt: "2026-01-01T00:00:06Z" },
+          { key: "second", turnId: null, startedAt: "2026-01-01T00:00:25Z" },
+        ],
+      },
+    );
+    expect(rows.map((row) => row.id)).toEqual(["continued-working:hidden:first", "a", "u", "b"]);
+  });
+
+  it("uses the latest valid status to suppress only wakes already explained by a status", () => {
+    const rows = derive(
+      [
+        { ...message("a", "assistant", "turn-a"), createdAt: "2026-01-01T00:00:03Z" },
+        agentStatus("status"),
+        { ...agentStatus("invalid"), createdAt: "invalid" },
+        { ...agentStatus("older"), createdAt: "2026-01-01T00:00:01Z" },
+        { ...message("b", "assistant", "turn-b"), createdAt: "2026-01-01T00:00:10Z" },
+      ],
+      {
+        commanderName: "Atlas",
+        hiddenTurnStarts: [
+          { key: "suppressed", turnId: null, startedAt: "2026-01-01T00:00:04Z" },
+          { key: "after", turnId: null, startedAt: "2026-01-01T00:00:12Z" },
+        ],
+      },
+    );
+    expect(rows.filter((row) => row.kind === "continued-working").map((row) => row.id)).toEqual([
+      "continued-working:status",
+      "continued-working:hidden:after",
+    ]);
+  });
+
   it("shows no wake divider when the last reply is still running", () => {
     const rows = derive(
       [message("user-1", "user", null), message("assistant-1", "assistant", "turn-1", true)],
@@ -733,7 +807,13 @@ describe("deriveMessagesTimelineRows", () => {
           id: "tool-1-entry",
           kind: "work",
           createdAt: "2026-01-01T00:00:00Z",
-          entry: { id: "tool-1", createdAt: "2026-01-01T00:00:00Z", label: "Ran a command", tone: "tool", command: "ls" },
+          entry: {
+            id: "tool-1",
+            createdAt: "2026-01-01T00:00:00Z",
+            label: "Ran a command",
+            tone: "tool",
+            command: "ls",
+          },
         },
         {
           id: "agent-status-entry",
@@ -752,7 +832,13 @@ describe("deriveMessagesTimelineRows", () => {
           id: "tool-2-entry",
           kind: "work",
           createdAt: "2026-01-01T00:00:02Z",
-          entry: { id: "tool-2", createdAt: "2026-01-01T00:00:02Z", label: "Read a file", tone: "tool", requestKind: "file-read" },
+          entry: {
+            id: "tool-2",
+            createdAt: "2026-01-01T00:00:02Z",
+            label: "Read a file",
+            tone: "tool",
+            requestKind: "file-read",
+          },
         },
       ],
       isWorking: false,
@@ -1050,7 +1136,7 @@ describe("deriveMessagesTimelineRows", () => {
       "user-entry",
       "turn-fold:turn-1",
       "assistant-thought-entry",
-      "work-entry-1",
+      "work-activity:work-entry-1",
       "assistant-final-entry",
     ]);
     expect(
@@ -1479,7 +1565,7 @@ describe("deriveMessagesTimelineRows", () => {
     expect(rows.some((row) => row.kind === "turn-fold")).toBe(false);
     expect(rows.map((row) => row.id)).toEqual([
       "assistant-thought-entry",
-      "work-entry-1",
+      "work-activity:work-entry-1",
       "working-indicator-row",
     ]);
   });
@@ -1542,7 +1628,7 @@ describe("deriveMessagesTimelineRows", () => {
     expect(rows.filter((row) => row.kind === "turn-fold").map((row) => row.turnId)).toEqual([
       "turn-1",
     ]);
-    expect(rows.map((row) => row.id)).toContain("running-work-entry");
+    expect(rows.map((row) => row.id)).toContain("work-activity:running-work-entry");
   });
 
   it("only shows assistant metadata on the terminal assistant message", () => {

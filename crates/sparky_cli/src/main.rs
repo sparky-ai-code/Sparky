@@ -807,6 +807,14 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    // Reject invalid limits before touching the workspace or announcing a session.
+    // The desktop supplies provider/model metadata through --context-window.
+    // The standalone CLI has no discovery handshake before its first request,
+    // so this conservative value is only a local compaction estimate when
+    // metadata is unavailable; it is not advertised as provider capacity.
+    let context_window_tokens = parse_context_window_tokens(cli.context_window.as_deref())?
+        .or(Some(DEFAULT_CONTEXT_WINDOW_TOKENS));
+
     let project_free_memory_dir = cli.no_workspace_context.then(|| {
         Path::new(&cli.cwd)
             .join(".sparky")
@@ -988,13 +996,6 @@ async fn main() -> anyhow::Result<()> {
         "plan" => InteractionMode::Plan,
         _ => InteractionMode::Build,
     };
-    // The desktop supplies provider/model metadata through --context-window.
-    // The standalone CLI has no discovery handshake before its first request,
-    // so this conservative value is only a local compaction estimate when
-    // metadata is unavailable; it is not advertised as provider capacity.
-    let context_window_tokens = parse_context_window_tokens(cli.context_window.as_deref())?
-        .or(Some(DEFAULT_CONTEXT_WINDOW_TOKENS));
-
     const DEFAULT_PROMPT: &str = "Summarize your available tools and environment.";
     let prompt_from_stdin = if cli.prompt_stdin {
         let mut prompt = String::new();

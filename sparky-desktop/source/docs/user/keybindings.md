@@ -58,7 +58,6 @@ Invalid rules are ignored. Invalid config files are ignored. Warnings are logged
 - `terminal.new`: create new terminal (in focused terminal context by default)
 - `terminal.close`: close/kill the focused terminal (in focused terminal context by default)
 - `preview.toggle`: open/close the in-app browser preview panel (desktop app only)
-- `preview.openBrowser`: open the preview panel (default `mod+alt+j`). In the web app, where preview is not supported, it shows a "Preview is desktop-only" notice.
 - `preview.refresh`: reload the active preview tab (in focused preview context by default)
 - `preview.focusUrl`: focus the URL input of the preview panel (in focused preview context by default)
 - `preview.zoomIn`: zoom the preview viewport in one step (in focused preview context by default)
@@ -68,14 +67,6 @@ Invalid rules are ignored. Invalid config files are ignored. Warnings are logged
 - `chat.new`: create a new chat thread preserving the active thread's branch/worktree state
 - `chat.newLocal`: create a new chat thread for the active project in a new environment (local/worktree determined by app settings (default `local`))
 - `thread.find`: open the find bar over the current thread's messages (default `mod+f`, active only when no terminal has focus). Enter and Shift+Enter move between matches from the find input; Enter on a focused Next or Previous button just activates that button. Esc closes the bar from anywhere inside it, including its buttons. Clicking the composer or another part of the thread leaves the bar open; focus the bar again to use these keys.
-- `sidebar.toggle`: show or hide the sidebar (default `mod+b`)
-- `rightPanel.toggle`: show or hide the right panel (default `mod+alt+b`)
-- `diff.toggle`: open or close the diff panel (default `mod+d`, when no terminal has focus)
-- `modelPicker.toggle`: open or close the model picker (default `mod+shift+m`, when no terminal has focus)
-- `terminal.splitVertical`: split the terminal vertically (default `mod+shift+d`, in focused terminal context)
-- `thread.next` / `thread.previous`: move to the next or previous thread (default `mod+shift+]` and `mod+shift+[`)
-- `chat.queue`: in the composer, park the typed message to send after the running turn (default `alt+enter`). While a turn runs, the shortcut is always consumed, so it never steers the turn. It does nothing when the composer is empty.
-- `thread.retry`: retry the last turn in the active thread. It has no default key, so add a rule in `keybindings.json` to use it.
 - `editor.openFavorite`: open current project/worktree in the last-used editor
 - `script.{id}.run`: run a project script by id (for example `script.test.run`)
 

@@ -45,10 +45,6 @@ import { makeCommanderAutomation, startCommanderAutomation } from "./commanderAu
 import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
 import { makeCommanderRecommandHandler, registerCommanderRecommand } from "./commanderRecommand.ts";
-import { createCommanderGroupStore } from "./commanderGroupStore.ts";
-import { makeCommanderGroupRouter, registerCommanderGroupRouter } from "./commanderGroupRouter.ts";
-import { getCommanderGroupTranscript } from "./commanderGroupTranscript.ts";
-import { publishCommanderGroupEvent } from "./commanderGroupEventStream.ts";
 import { makeFinishedTagReporter } from "./finishedTag.ts";
 import {
   addHiddenThreadCreatedListener,
@@ -166,12 +162,7 @@ export const commanderAutomationProgram = Effect.gen(function* () {
   const automation = makeCommanderAutomation({
     triggers,
     activityLog: {
-      appendActivity: async (commanderId, entry) => {
-        // The inbox runner also reports wakes for ordinary threads. Only a Commander has an activity log,
-        // and writing one for any other thread would create a Commander folder for it.
-        if (!(await commanderStore.get(commanderId))) return undefined;
-        return commanderStore.appendActivity(commanderId, entry);
-      },
+      appendActivity: (commanderId, entry) => commanderStore.appendActivity(commanderId, entry),
     },
     dispatch,
     judgeFor,
@@ -206,13 +197,12 @@ export const commanderAutomationProgram = Effect.gen(function* () {
     now: () => new Date().toISOString(),
   });
 
-  // Any inbox writer (agent messages, steers, the relay) wakes an idle recipient: a Commander, or any
-  // other thread that `sparky_thread_message` reached. The gate itself decides whether to start now or
-  // after the running turn. Unknown recipients are skipped.
+  // Any inbox writer (agent messages, steers, the relay) wakes an idle Commander.
+  // The gate itself decides whether to start now or after the running turn.
   onAgentInboxEnqueued(({ recipientThreadId }) => {
     void (async () => {
-      const recipient = await Effect.runPromise(snapshots.getThreadShellById(recipientThreadId as ThreadId));
-      if (Option.isSome(recipient)) {
+      const records = await commanderStore.list();
+      if (records.some((record) => record.threadId === recipientThreadId && record.active)) {
         automation.wakeCommander(recipientThreadId);
       }
     })().catch(() => undefined);
@@ -267,34 +257,6 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       },
       undoHandOver: (fromThreadId, toThreadId) =>
         commanderStore.undoRegenerate({ fromThreadId, toThreadId }),
-      newId: () => NodeCrypto.randomUUID(),
-      now: () => new Date().toISOString(),
-    }),
-  );
-
-  // Commander groups: a user message goes to every member it clearly relates to (commanderGroupRouter.ts).
-  // The groups file is read here, and only read, so this second store instance never writes it.
-  const groupsRootDir = NodePath.join(serverConfig.stateDir, "commanders");
-  const groupStore = createCommanderGroupStore({ rootDir: groupsRootDir });
-  const groupTranscript = getCommanderGroupTranscript({ rootDir: groupsRootDir });
-  registerCommanderGroupRouter(
-    makeCommanderGroupRouter({
-      membersOf: async (groupId) => {
-        const groups = await groupStore.list();
-        return groups.find((group) => group.id === groupId)?.commanderIds ?? null;
-      },
-      focusOf: async (commanderId) => {
-        if (!(await commanderStore.get(commanderId))?.active) return null;
-        const readModel = await Effect.runPromise(snapshots.getSnapshot());
-        const thread = readModel.threads.find((entry) => entry.id === commanderId);
-        if (!thread) return null;
-        return { name: thread.title, title: thread.title };
-      },
-      appendEvent: async (event) => {
-        await groupTranscript.append(event);
-        publishCommanderGroupEvent(event);
-      },
-      ask: (commanderId, text) => automation.askCommander(commanderId, text),
       newId: () => NodeCrypto.randomUUID(),
       now: () => new Date().toISOString(),
     }),

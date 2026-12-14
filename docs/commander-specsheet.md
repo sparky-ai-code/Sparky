@@ -1,7 +1,7 @@
 # Commanders: spec sheet
 
-Status: agreed in interview with the product owner, and implemented on `main`. Notes marked **As built** describe the shipped behaviour where it adds detail to the spec.
-TODO(owner): The build-time rule "Shared branch: `commander/shared`, all contributing threads work in one worktree" was removed because the feature is built. The branch still exists on origin. Confirm whether the note should return.
+Status: agreed in interview with the product owner. Implementation not started.
+Shared branch: `commander/shared`. All contributing threads work in this one worktree.
 
 ## 1. Summary
 
@@ -31,7 +31,6 @@ Commanders are for **public users**. The feature must be production-ready and mu
 - The Commander is the only party that receives their results.
 - Requests from a background thread that do **not** need the user are handled by the Commander, with no UI change.
 - Requests that need the user (see section 5) are shown to the user directly.
-- **As built:** A Commander starts its threads hidden by default. Omitting `hidden`, or passing `hidden: true`, creates a hidden thread. A visible thread (`hidden: false`) is allowed only when the user's latest chat message contains the word "visible". Inbox turns never count as the user's request.
 
 ## 3a. Commander inbox
 
@@ -41,14 +40,6 @@ Commanders are for **public users**. The feature must be production-ready and mu
 - A message arriving while the Commander is busy is **queued, not interrupting**. The current message is never cut off to make room for a newer one.
 - Queued messages are visible in the activity log with their status (queued, handling, done).
 - The inbox is the only way agents reach a Commander. This keeps a busy background fleet from flooding the Commander.
-- **As built (wake-ups):**
-  - An agent outcome (finished, blocked, or failed) is written to the Commander's hidden inbox. The Commander is then woken to read it.
-  - At most one wake waits per Commander. A request made while a wake is already waiting joins that wake.
-  - A wake never starts while the Commander is running. It starts once the Commander is idle.
-  - Right before its turn starts, a wake checks for unread inbox messages. If there are none, no turn starts and no divider is shown.
-  - A wake's turn reads the inbox with `sparky_inbox_check`.
-  - Only Commander threads show the "continued working" divider, labelled with the thread name.
-  - TODO(owner): The V2 brief says "one wake per message". The code merges waiting requests into one wake (`makeCommanderWakeGate`). Confirm which behaviour is intended.
 
 ## 4. Autonomy
 
@@ -84,14 +75,10 @@ The Commander must ask the user before:
   - `## Disliked`
   - `## Rejected`
 - The file is reorganized **daily at 05:00 local time**. The schedule is user-configurable (time and interval).
-  - **As built:** The user can change the time, the interval in days, and turn the schedule off. After a failed run, the next run is retried one hour later.
 - The Commander reads the file at the start of each turn.
 - When the user says "more" or "less" about something, the Commander records it as a preference under "liked" or "disliked".
 - Changing a numeric setting, such as the retry count, happens only when the user names that setting directly (for example, "try more times").
 - The user can open and edit the file directly.
-- **As built (operating rules):** The file starts with a `# Sparky Commander memory` heading and an "Operating rules" block. The rules are refreshed each time the file is read, and older rule lines are removed. They tell the Commander to delegate work to background agents, answer inbox messages one at a time, use the named models, never spawn Claude Code subagents, keep agent-to-agent messages out of the user's chat, and save the user's complaints to the memory file.
-  - TODO(owner): The rules say the user is told in chat when a watched agent finishes, is blocked, or fails. Section 3 says background threads never send "done" notifications. Confirm which is intended.
-  - TODO(owner): The rules mention the development team ("the A, B and C team", "one shared worktree"). Public users should not see developer-specific text (section 10). Confirm and reword.
 
 ## 7. Triggers
 
@@ -113,8 +100,6 @@ Commanders can change any setting a user can change in the Settings screen, with
 - Appearance and layout settings (theme, sidebar, font, panel layout) **are** changeable by Commanders.
 
 Commanders must not be able to enter or change secrets (see section 5).
-
-- **As built:** Commanders change settings only through an allow-list. Each change is logged with its previous value, so the user can roll it back. A change that sends data off the machine, turns off a confirmation or grants a capability, or touches a secret is held for the user.
 
 This rule also applies to the upcoming Sparky feature that lets Sparky customize its interface (open PR #156, "let Sparky customize its own UI and add MCP servers live"). Its UI-customization actions must be available to Commanders under the same rules. This is a follow-up, not part of the first implementation.
 
@@ -144,5 +129,3 @@ The log is the only place background threads are visible. It is not shown in the
 ## 12. Open items
 
 None. Every branch of the interview is settled. Any new question goes back to the product owner before it is implemented.
-
-The TODO(owner) notes above are open questions from the V2 docs review. They are not interview items. Each one needs the owner's answer before the docs are final.

@@ -1,5 +1,4 @@
 import {
-  type CommanderGroupEvent,
   type EnvironmentId,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -15,7 +14,6 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom } from "effect/unstable/reactivity";
 
-import { appendRecentCommanderGroupEvent } from "./commanderGroupEvents.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
@@ -464,54 +462,6 @@ export function createServerEnvironmentAtoms<R, E>(
     threadHeartbeatClear: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:thread-heartbeat:clear",
       tag: WS_METHODS.threadHeartbeatClear,
-    }),
-    commanderGroupList: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:commander-group:list",
-      tag: WS_METHODS.commanderGroupList,
-    }),
-    commanderGroupCreate: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:create",
-      tag: WS_METHODS.commanderGroupCreate,
-    }),
-    commanderGroupRename: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:rename",
-      tag: WS_METHODS.commanderGroupRename,
-    }),
-    commanderGroupAddMembers: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:add-members",
-      tag: WS_METHODS.commanderGroupAddMembers,
-    }),
-    commanderGroupRemoveMembers: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:remove-members",
-      tag: WS_METHODS.commanderGroupRemoveMembers,
-    }),
-    commanderGroupDelete: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:delete",
-      tag: WS_METHODS.commanderGroupDelete,
-    }),
-    commanderGroupSendMessage: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:send-message",
-      tag: WS_METHODS.commanderGroupSendMessage,
-    }),
-    commanderGroupListMessages: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:list-messages",
-      tag: WS_METHODS.commanderGroupListMessages,
-    }),
-    /** Recent group events across all groups, oldest first. Filter by group id. */
-    commanderGroupEvents: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:commander-group:events",
-      tag: WS_METHODS.subscribeCommanderGroupEvents,
-      transform: (stream) =>
-        stream.pipe(
-          Stream.mapAccum(() => [] as ReadonlyArray<CommanderGroupEvent>, (recent, event) => {
-            const next = appendRecentCommanderGroupEvent(recent, event);
-            return [next, [next]] as const;
-          }),
-        ),
-    }),
-    commanderGroupReact: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commander-group:react",
-      tag: WS_METHODS.commanderGroupReact,
     }),
   };
 }

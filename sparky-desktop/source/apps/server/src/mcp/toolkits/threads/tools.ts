@@ -104,7 +104,7 @@ export const CreateThreadTool = Tool.make("sparky_thread_create", {
 
 export const MessageThreadTool = Tool.make("sparky_thread_message", {
   description:
-    "Queue an agent-attributed message in the hidden inbox of a DIFFERENT Sparky thread. The message never appears in the recipient's chat. An idle recipient is woken by a hidden turn that reads it; a running recipient reads it with sparky_inbox_check or after its turn ends. Incoming agent messages include the sender's threadId and environmentId. To reply, call this tool with those exact IDs; a reply in your own chat does not reach the sender. Avoid unnecessary circular exchanges.",
+    "Queue an agent-attributed message in the hidden inbox of a DIFFERENT Sparky thread. The message does not start a turn and does not appear in the recipient's chat; the recipient reads it with sparky_inbox_check. Incoming agent messages include the sender's threadId and environmentId. To reply, call this tool with those exact IDs; a reply in your own chat does not reach the sender. Avoid unnecessary circular exchanges.",
   parameters: Schema.Struct({
     environmentId: Schema.optional(Schema.String),
     threadId: NonEmptyText,

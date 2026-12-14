@@ -16,12 +16,14 @@ import {
 } from "./composerDraftStore";
 import { stripDisplayedPlanMarkdown } from "./proposedPlan";
 import { useUiStateStore } from "./uiStateStore";
+import { reviewHandoff, THREAD_HANDOFF_MAX_CHARS, type HandoffSelection } from "./selectiveHandoff";
+import type { Thread } from "./types";
+
+export { THREAD_HANDOFF_MAX_CHARS };
 
 /** Context usage above this percentage highlights the "Continue in new thread" button. */
 export const CONTINUE_IN_NEW_THREAD_HIGHLIGHT_PERCENT = 80;
 
-/** Hard cap so the new thread starts with a lean brief. */
-export const THREAD_HANDOFF_MAX_CHARS = 6000;
 const TITLE_MAX_CHARS = 200;
 const GOAL_MAX_CHARS = 800;
 const PLAN_MAX_CHARS = 2000;
@@ -182,12 +184,36 @@ export async function continueThreadInNewDraft(input: {
    */
   logicalProjectKey?: string | undefined;
 }): Promise<boolean> {
+  return openHandoffDraft(input, buildThreadHandoffBrief(input.thread));
+}
+
+/** New, opt-in path. The standard one-click continuation stays unchanged. */
+export async function continueWithSelectedContext(input: {
+  thread: Thread;
+  selection: HandoffSelection;
+  handleNewThread: NewDraftHandler;
+  logicalProjectKey: string;
+}): Promise<{ issue: string } | { started: true }> {
+  const review = reviewHandoff(input.thread, input.selection);
+  if ("issue" in review) return review;
+  const started = await openHandoffDraft(input, review.prompt, input.thread.interactionMode);
+  return started ? { started: true } : { issue: "Send or clear the existing project draft first." };
+}
+
+async function openHandoffDraft(
+  input: {
+    thread: ContinueThreadSource;
+    handleNewThread: NewDraftHandler;
+    logicalProjectKey?: string | undefined;
+  },
+  brief: string,
+  reviewedMode?: Thread["interactionMode"],
+): Promise<boolean> {
   const { thread } = input;
   const projectRef = scopeProjectRef(thread.environmentId, thread.projectId);
   if (hasUnsentDraftContentForProject(projectRef, input.logicalProjectKey)) {
     return false;
   }
-  const brief = buildThreadHandoffBrief(thread);
   await input.handleNewThread(projectRef, {
     branch: thread.branch,
     worktreePath: thread.worktreePath,
@@ -196,13 +222,28 @@ export async function continueThreadInNewDraft(input: {
     onDraftCreated: ({ draftId, threadId }) => {
       const draftStore = useComposerDraftStore.getState();
       draftStore.setPrompt(draftId, brief);
+      if (reviewedMode !== undefined) {
+        // Carry plan mode, never a prior provider's permission grants or cursor.
+        draftStore.setRuntimeMode(draftId, "approval-required");
+        draftStore.setInteractionMode(draftId, reviewedMode);
+        draftStore.setDraftThreadContext(draftId, {
+          runtimeMode: "approval-required",
+          interactionMode: reviewedMode,
+        });
+      }
       // Replace inherited sticky options too: the source's own options are kept when present,
       // and cleared when it has none.
-      draftStore.setModelSelection(draftId, thread.modelSelection, { replaceOptions: true });
+      draftStore.setModelSelection(
+        draftId,
+        reviewedMode === undefined
+          ? thread.modelSelection
+          : { model: thread.modelSelection.model, instanceId: thread.modelSelection.instanceId },
+        { replaceOptions: true },
+      );
       useUiStateStore.getState().setThreadContinuedFrom(threadId, {
         environmentId: thread.environmentId,
         threadId: thread.id,
-        title: thread.title,
+        title: reviewedMode === undefined ? thread.title : "Source chat",
       });
     },
   });

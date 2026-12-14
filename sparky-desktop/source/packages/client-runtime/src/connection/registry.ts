@@ -76,6 +76,7 @@ export class EnvironmentRegistry extends Context.Service<
     ) => Effect.Effect<void>;
     readonly remove: (
       environmentId: EnvironmentId,
+      expectedTarget?: ConnectionTarget,
     ) => Effect.Effect<
       void,
       | Persistence.ConnectionPersistenceError
@@ -552,7 +553,10 @@ export const make = Effect.gen(function* () {
     yield* Effect.forEach(platformRegistrations, installPlatformRegistration, { discard: true });
   });
 
-  const remove = Effect.fn("EnvironmentRegistry.remove")(function* (environmentId: EnvironmentId) {
+  const remove = Effect.fn("EnvironmentRegistry.remove")(function* (
+    environmentId: EnvironmentId,
+    expectedTarget?: ConnectionTarget,
+  ) {
     return yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
@@ -562,6 +566,12 @@ export const make = Effect.gen(function* () {
           });
         }
         const target = (yield* getEntry(environmentId)).target;
+        if (expectedTarget !== undefined && !Equal.equals(expectedTarget, target)) {
+          return yield* new Persistence.ConnectionPersistenceError({
+            operation: "remove-connection",
+            message: "The connection changed while confirmation was open. Review it again.",
+          });
+        }
         const profile =
           target._tag === "BearerConnectionTarget" || target._tag === "SshConnectionTarget"
             ? yield* profiles.get(target.connectionId)

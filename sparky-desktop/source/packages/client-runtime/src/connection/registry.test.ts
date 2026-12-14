@@ -523,6 +523,22 @@ describe("EnvironmentRegistry", () => {
     }),
   );
 
+  it.effect("does not forget a replacement connection after stale confirmation", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([RELAY_TARGET]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const id = RELAY_TARGET.environmentId;
+        const replacement = new RelayConnectionTarget({ environmentId: id, label: "New pairing" });
+        yield* registry.register(new RelayConnectionRegistration({ target: replacement }));
+        const error = yield* Effect.flip(registry.remove(id, RELAY_TARGET));
+        expect(error._tag).toBe("ConnectionPersistenceError");
+        expect((yield* Ref.get(harness.storedTargets)).get(id)).toEqual(replacement);
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
   it.effect("preserves an active lease when saving its pause fails", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness([RELAY_TARGET], [], [], {

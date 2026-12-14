@@ -132,7 +132,6 @@ import { useCommanderActions } from "../hooks/useCommanderActions";
 import { CommanderDeleteHost } from "./CommanderDeleteDialog";
 import { CommanderIconPickerHost } from "./CommanderIconPicker";
 import { CommanderIcon } from "./CommanderIcon";
-import { CommanderGroupsSidebarSection } from "./commanderGroups/CommanderGroupsSidebarSection";
 import { commanderMenuItems, handleCommanderMenuChoice } from "./commanderMenu";
 import { CommanderRecommendMenuItem } from "./CommanderRecommendMenuItem";
 import { pinCommandersToTop } from "../lib/commanderSidebar";
@@ -3897,7 +3896,6 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
         </SidebarGroup>
       ) : null}
       <LocalSecondaryStatus />
-      <CommanderGroupsSidebarSection threads={allSidebarThreads} />
       <SidebarGroup className="px-2 py-2">
         <div className="mb-1 flex items-center justify-between pl-2 pr-1.5">
           <span className="text-[10px] font-medium tracking-wider text-muted-foreground/60">

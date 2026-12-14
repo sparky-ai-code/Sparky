@@ -115,28 +115,33 @@ function parseBranchAb(value: string): { ahead: number; behind: number } {
   };
 }
 
-function parseNumstatEntries(
-  stdout: string,
-): Array<{ path: string; insertions: number; deletions: number }> {
-  const entries: Array<{ path: string; insertions: number; deletions: number }> = [];
-  for (const line of stdout.split(/\r?\n/g)) {
-    if (line.trim().length === 0) continue;
-    const [addedRaw, deletedRaw, ...pathParts] = line.split("\t");
-    const rawPath =
-      pathParts.length > 1 ? (pathParts.at(-1) ?? "").trim() : pathParts.join("\t").trim();
+type FileStat = { path: string; insertions: number; deletions: number };
+
+function addNumstatEntries(stdout: string, filesByPath: Map<string, FileStat>): void {
+  for (const line of stdout.split("\n")) {
+    const firstTab = line.indexOf("\t");
+    if (firstTab < 0) continue;
+    const secondTab = line.indexOf("\t", firstTab + 1);
+    if (secondTab < 0) continue;
+
+    // Keep the last field when Git reports separate source and destination paths.
+    const rawPath = line.slice(line.lastIndexOf("\t") + 1).trim();
     if (rawPath.length === 0) continue;
-    const added = Number.parseInt(addedRaw ?? "0", 10);
-    const deleted = Number.parseInt(deletedRaw ?? "0", 10);
     const renameArrowIndex = rawPath.indexOf(" => ");
     const normalizedPath =
       renameArrowIndex >= 0 ? rawPath.slice(renameArrowIndex + " => ".length).trim() : rawPath;
-    entries.push({
-      path: normalizedPath.length > 0 ? normalizedPath : rawPath,
-      insertions: Number.isFinite(added) ? added : 0,
-      deletions: Number.isFinite(deleted) ? deleted : 0,
-    });
+    const path = normalizedPath || rawPath;
+    let stat = filesByPath.get(path);
+    if (!stat) {
+      stat = { path, insertions: 0, deletions: 0 };
+      filesByPath.set(path, stat);
+    }
+
+    const added = Number.parseInt(line.slice(0, firstTab), 10);
+    const deleted = Number.parseInt(line.slice(firstTab + 1, secondTab), 10);
+    if (Number.isFinite(added)) stat.insertions += added;
+    if (Number.isFinite(deleted)) stat.deletions += deleted;
   }
-  return entries;
 }
 
 function parsePorcelainPath(line: string): string | null {
@@ -156,9 +161,10 @@ function parsePorcelainPath(line: string): string | null {
     return filePath?.trim().length ? filePath.trim() : null;
   }
 
-  const parts = line.trim().split(/\s+/g);
-  const filePath = parts.at(-1) ?? "";
-  return filePath.length > 0 ? filePath : null;
+  // Preserve the last whitespace-delimited field without splitting the metadata and hashes.
+  const trimmed = line.trimEnd();
+  const tail = trimmed.slice(trimmed.lastIndexOf(" ") + 1);
+  return /\s/.test(tail) ? (tail.split(/\s+/g).at(-1) ?? null) : tail;
 }
 
 function parseBranchLine(line: string): { name: string; current: boolean } | null {
@@ -1386,9 +1392,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     let behindCount = 0;
     let aheadOfDefaultCount = 0;
     let hasWorkingTreeChanges = false;
-    const changedFilesWithoutNumstat = new Set<string>();
+    const filesByPath = new Map<string, FileStat>();
+    addNumstatEntries(stagedNumstatStdout, filesByPath);
+    addNumstatEntries(unstagedNumstatStdout, filesByPath);
 
-    for (const line of statusStdout.split(/\r?\n/g)) {
+    for (const line of statusStdout.split("\n")) {
       if (line.startsWith("# branch.head ")) {
         const value = line.slice("# branch.head ".length).trim();
         refName = value.startsWith("(") ? null : value;
@@ -1409,7 +1417,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       if (line.trim().length > 0 && !line.startsWith("#")) {
         hasWorkingTreeChanges = true;
         const pathValue = parsePorcelainPath(line);
-        if (pathValue) changedFilesWithoutNumstat.add(pathValue);
+        if (pathValue && !filesByPath.has(pathValue)) {
+          filesByPath.set(pathValue, { path: pathValue, insertions: 0, deletions: 0 });
+        }
       }
     }
 
@@ -1434,29 +1444,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           : yield* computeAheadCountAgainstBase(cwd, refName).pipe(Effect.orElseSucceed(() => 0));
     }
 
-    const stagedEntries = parseNumstatEntries(stagedNumstatStdout);
-    const unstagedEntries = parseNumstatEntries(unstagedNumstatStdout);
-    const fileStatMap = new Map<string, { insertions: number; deletions: number }>();
-    for (const entry of [...stagedEntries, ...unstagedEntries]) {
-      const existing = fileStatMap.get(entry.path) ?? { insertions: 0, deletions: 0 };
-      existing.insertions += entry.insertions;
-      existing.deletions += entry.deletions;
-      fileStatMap.set(entry.path, existing);
-    }
-
+    const files = Array.from(filesByPath.values());
     let insertions = 0;
     let deletions = 0;
-    const files = Array.from(fileStatMap.entries())
-      .map(([filePath, stat]) => {
-        insertions += stat.insertions;
-        deletions += stat.deletions;
-        return { path: filePath, insertions: stat.insertions, deletions: stat.deletions };
-      })
-      .toSorted((a, b) => a.path.localeCompare(b.path));
-
-    for (const filePath of changedFilesWithoutNumstat) {
-      if (fileStatMap.has(filePath)) continue;
-      files.push({ path: filePath, insertions: 0, deletions: 0 });
+    for (const file of files) {
+      insertions += file.insertions;
+      deletions += file.deletions;
     }
     files.sort((a, b) => a.path.localeCompare(b.path));
 

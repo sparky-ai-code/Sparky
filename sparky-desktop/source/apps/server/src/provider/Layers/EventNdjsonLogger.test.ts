@@ -7,6 +7,7 @@ import { ThreadId } from "@sparky/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
+import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 
 import { makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
@@ -63,6 +64,43 @@ describe("EventNdjsonLogger", () => {
         NodeFS.rmSync(tempDir, { recursive: true, force: true });
       }
     }).pipe(Effect.provide(Logger.layer([logCapture], { mergeWithExisting: false })));
+  });
+
+  it.effect("isolates the batcher while respecting per-write log levels", () => {
+    const ambient: Array<unknown> = [];
+    const capture = Logger.make<unknown, void>(({ message }) => {
+      ambient.push(message);
+    });
+
+    return Effect.gen(function* () {
+      const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-provider-log-"));
+      try {
+        const logger = yield* makeEventNdjsonLogger(NodePath.join(tempDir, "provider.ndjson"), {
+          stream: "canonical",
+        });
+        assert.exists(logger);
+        if (!logger) return;
+
+        yield* logger.write({ id: "first" }, null);
+        yield* logger
+          .write({ id: "filtered" }, null)
+          .pipe(Effect.provideService(References.MinimumLogLevel, "None"));
+        yield* logger.write({ id: "last" }, null);
+        yield* Effect.log("outside");
+        yield* logger.close();
+
+        assert.deepEqual(ambient, [["outside"]]);
+        const lines = NodeFS.readFileSync(NodePath.join(tempDir, "_global.log"), "utf8")
+          .trim()
+          .split("\n");
+        assert.deepEqual(
+          lines.map((line) => parseLogLine(line).payload),
+          ['{"id":"first"}', '{"id":"last"}'],
+        );
+      } finally {
+        NodeFS.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }).pipe(Effect.provide(Logger.layer([capture], { mergeWithExisting: false })));
   });
 
   it.effect("writes effect-style lines to thread-scoped files", () =>

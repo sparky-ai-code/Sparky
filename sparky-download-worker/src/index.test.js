@@ -155,6 +155,37 @@ test("GitHub release manifests keep Intel and Apple Silicon feeds distinct", () 
   assert.equal(manifest.files.filter((file) => file.name.endsWith(".zip")).length, 2);
 });
 
+test("stable macOS feed aliases preserve architecture across release formats", async () => {
+  const base = "https://downloads.example.test/releases/1.2.0";
+  const config = {
+    RELEASE_PUBLIC_BASE_URL: base,
+    RELEASE_VERSION: "1.2.0",
+    RELEASE_MAC_ARM64_SIZE: "100",
+    RELEASE_MAC_X64_SIZE: "120",
+  };
+  const fetchUpdate = (path, settings) =>
+    handleRequest(new Request(`https://sparky.llc/get/updates/${path}`), settings);
+
+  // Older releases used the generic filename even on architecture-qualified paths.
+  for (const path of ["latest-mac.yml", "macos/arm64/latest-mac.yml", "macos/x64/latest-mac.yml"]) {
+    const response = await fetchUpdate(path, config);
+    assert.equal(response.status, 302, path);
+    assert.equal(response.headers.get("location"), `${base}/latest-mac.yml`, path);
+  }
+
+  const split = {
+    ...config,
+    RELEASE_MAC_ARM64_YML_NAME: "latest-mac-arm64.yml",
+    RELEASE_MAC_X64_YML_NAME: "latest-mac-x64.yml",
+  };
+  const legacy = await fetchUpdate("latest-mac.yml", split);
+  assert.equal(legacy.status, 302);
+  assert.equal(legacy.headers.get("location"), `${base}/latest-mac-arm64.yml`);
+  assert.equal((await fetchUpdate("latest-mac.yml", { ...split, RELEASE_MAC_ARM64_SIZE: "" })).status, 404);
+  assert.equal((await fetchUpdate("macos/x64/latest-mac-arm64.yml", config)).status, 404);
+  assert.equal((await fetchUpdate("windows/latest-mac.yml", config)).status, 404);
+});
+
 test("a versioned public release overrides stale external manifest bindings", async () => {
   const response = await handleRequest(new Request("https://sparky.llc/get/updates/macos/x64/latest-mac-x64.yml"), {
     RELEASE_PUBLIC_BASE_URL: "https://github.com/darkness22s/Sparky-primary-related/releases/download/v1.1.2",
@@ -228,6 +259,7 @@ files:
   try {
     const updateRoutes = [
       ["/get/updates/windows/x64/latest.yml", "Sparky-x64.exe"],
+      ["/get/updates/latest-mac.yml", "Sparky-arm64.zip"],
       ["/get/updates/macos/arm64/latest-mac.yml", "Sparky-arm64.zip"],
       ["/get/updates/macos/x64/latest-mac.yml", "Sparky-x64.zip"],
       ["/get/updates/linux/latest-linux.yml", "Sparky-x64.AppImage"],
@@ -243,6 +275,9 @@ files:
       assert((await response.text()).includes(`${releaseBase}/${assetName}`), path);
     }
 
+    const head = await handleRequest(new Request("https://sparky.llc/get/updates/latest-mac.yml", { method: "HEAD" }), updateEnv);
+    assert.equal(head.status, 200);
+    assert.equal(head.body, null);
     const debResponse = await handleRequest(new Request("https://sparky.llc/get/updates/linux/Sparky-amd64.deb"), updateEnv);
     assert.equal(debResponse.status, 302);
     assert.equal(debResponse.headers.get("location"), `${releaseBase}/Sparky-amd64.deb`);

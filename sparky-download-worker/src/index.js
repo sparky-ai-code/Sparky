@@ -384,6 +384,17 @@ function updateRequest(path) {
   return null;
 }
 
+function findUpdateAsset(release, { platform, name }) {
+  const lookup = (filename) => release.files.find((file) => file.platform === platform && file.name === filename);
+  // New GitHub releases split the stable feed by architecture; older manifests
+  // store latest-mac.yml under each platform. Never fall back across platforms.
+  if (platform === "macos-arm64" || platform === "macos-x64") {
+    const stableFeed = platform === "macos-arm64" ? "latest-mac-arm64.yml" : "latest-mac-x64.yml";
+    if (name === "latest-mac.yml" || name === stableFeed) return lookup(stableFeed) ?? lookup("latest-mac.yml");
+  }
+  return lookup(name);
+}
+
 function redirect(url) {
   return new Response(null, { status: 302, headers: { ...publicHeaders(), Location: url } });
 }
@@ -479,7 +490,7 @@ async function handleRequest(request, env, executionContext) {
     // user-initiated installer calls, so keep them out of download analytics.
     const requested = update;
     if (!requested) return errorResponse("Update asset not found.", 404);
-    const file = release.files.find((candidate) => candidate.platform === requested.platform && candidate.name === requested.name);
+    const file = findUpdateAsset(release, requested);
     if (!file) return errorResponse("Update asset not found.", 404);
     if (release.githubLatestRelease && requested.name.endsWith(".yml")) return githubFeedResponse(request, release, file);
     return redirect(file.url);

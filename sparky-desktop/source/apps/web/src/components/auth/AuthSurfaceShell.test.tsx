@@ -5,7 +5,7 @@ import { SparkyLogo } from "../SparkyLogo";
 import { AuthLoadingScreen } from "./AuthSurfaceShell";
 
 describe("AuthLoadingScreen", () => {
-  it("uses the colorable Sparky logo without exposing a visible account-loading label", () => {
+  it("uses the full Sparky artwork without exposing a visible account-loading label", () => {
     const screen = AuthLoadingScreen() as ReactElement<{
       readonly children: ReactElement<{
         readonly children: readonly [ReactElement<SVGProps<SVGSVGElement>>, ReactElement];
@@ -22,6 +22,7 @@ describe("AuthLoadingScreen", () => {
     expect(logo.props).toMatchObject({
       "aria-label": "Sparky",
       className: "size-20",
+      rendition: "splash",
       role: "img",
     });
   });

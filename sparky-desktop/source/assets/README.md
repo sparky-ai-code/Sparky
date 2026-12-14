@@ -1,6 +1,14 @@
 # Brand icons
 
-The three Icon Composer projects are the source of truth for full application icons:
+## Production Sparky desktop and app shell
+
+Run `node scripts/export-sparky-icons.ts` from the source root with ImageMagick 7 (tested with 7.1.1-43). The checked-in PNG, ICO and ICNS exports are used directly by builds. ImageMagick is only needed for regenerating or comparing artwork, never at runtime.
+
+The master is the repository root’s `sparky-logo.png`. The desktop source copy at `prod/sparky-logo-source.png` must be byte-identical. Its **full** transparent 1024px square is optically centered; never trim or center it by its bounding box. The exporter puts its white silhouette over `prod/sparky-gold-background.png` at 590px for the splash and 858px for compact surfaces on the 1254px canvas. It also maintains the 100px macOS safe area and both desktop resource folders.
+
+## Development, preview and iOS
+
+The Icon Composer projects provide the remaining icons:
 
 - `dev/app-icon.icon`
 - `nightly/app-icon.icon`
@@ -8,11 +16,11 @@ The three Icon Composer projects are the source of truth for full application ic
 
 Each project uses `text.svg` for the T3 mark and `background.svg` when the background is a vector layer. Additional layers use semantic names that describe their role and placement.
 
-Run `vp run icons:export` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The development web exports are also copied to `apps/web/public` for the browser favicon and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
+Run `vp run icons:export` from the repository root to regenerate all icon sets, including the production desktop exports above. The development web exports are also copied to `apps/web/public` for the browser favicon and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
 
 Exporting requires Icon Composer 2 or newer on macOS. The script selects the newest compatible exporter from Xcode or a standalone Icon Composer installation and pins design generation 26. Set `ICON_COMPOSER_TOOL` to the full path of `Icon Composer.app/Contents/Executables/ictool` to override automatic discovery.
 
-## macOS exports
+## Development and preview macOS exports
 
 Icon Composer's command-line exporter does not expose the `macOS pre-Tahoe` preset. A plain command-line `macOS` export is full bleed and is not suitable for the desktop app, so the export script intentionally leaves the tracked macOS PNGs unchanged and prints a reminder after every run.
 
@@ -23,24 +31,22 @@ After changing an Icon Composer project, open it in Icon Composer and export the
 - Size: `1024pt`
 - Scale: `1×`
 
-Save the three exports to:
+Save the two exports to:
 
 - `dev/app-icon.icon` -> `dev/blueprint-macos-1024.png`
 - `nightly/app-icon.icon` -> `nightly/nightly-macos-1024.png`
-- `prod/app-icon.icon` -> `prod/black-macos-1024.png`
 
 The result must be a 1024×1024 PNG with the classic macOS safe area: the opaque icon body is 824×824, inset 100 pixels on every side, with only the native Icon Composer shadow extending into the surrounding transparent canvas.
 
 To have Codex perform the native exports, paste this prompt into a task opened at the repository root:
 
 ```text
-Use [@Computer](plugin://computer-use@openai-bundled) and the Icon Composer app to export the three macOS app icons in this repository.
+Use [@Computer](plugin://computer-use@openai-bundled) and the Icon Composer app to export the development and preview macOS app icons in this repository.
 
 For each project below, use Platform: macOS pre-Tahoe, Appearance: Default, Size: 1024pt, and Scale: 1×, then save the PNG to the exact destination:
 
 - assets/dev/app-icon.icon -> assets/dev/blueprint-macos-1024.png
 - assets/nightly/app-icon.icon -> assets/nightly/nightly-macos-1024.png
-- assets/prod/app-icon.icon -> assets/prod/black-macos-1024.png
 
 Do not resize, composite, or otherwise post-process the exported PNGs.
 

@@ -5,7 +5,7 @@ import { SparkyLogo } from "./SparkyLogo";
 import { SplashScreen } from "./SplashScreen";
 
 describe("SplashScreen", () => {
-  it("uses the colorable logo with the foreground color", () => {
+  it("uses the full artwork and accessible name from the boot screen", () => {
     const screen = SplashScreen() as ReactElement<{
       readonly children: ReactElement<{
         readonly children: ReactElement<SVGProps<SVGSVGElement>>;
@@ -15,6 +15,11 @@ describe("SplashScreen", () => {
 
     const logo = screen.props.children.props.children;
     expect(logo.type).toBe(SparkyLogo);
-    expect(logo.props.className).toContain("text-foreground");
+    expect(logo.props).toMatchObject({
+      rendition: "splash",
+      role: "img",
+      "aria-label": "Sparky",
+      className: "size-16",
+    });
   });
 });

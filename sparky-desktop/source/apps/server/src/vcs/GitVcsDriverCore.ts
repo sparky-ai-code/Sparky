@@ -30,6 +30,7 @@ import { compactTraceAttributes } from "@sparky/shared/observability";
 import { decodeJsonResult } from "@sparky/shared/schemaJson";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { makeWorktreeInspector, worktreeError } from "./WorktreeSafety.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -2273,6 +2274,30 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
     "createWorktree",
   )(function* (input) {
+    if (input.restoreHead !== undefined) {
+      if (
+        !input.path ||
+        input.newRefName ||
+        !path.isAbsolute(input.path) ||
+        (yield* fileSystem
+          .exists(input.path)
+          .pipe(Effect.mapError(() => worktreeError(input.cwd, "Cannot verify the restore path."))))
+      ) {
+        return yield* worktreeError(input.cwd, "Restore needs an unused original path.");
+      }
+      const revision = yield* runGitStdout("GitVcsDriver.restoreWorktree", input.cwd, [
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        `refs/heads/${input.refName}^{commit}`,
+      ]);
+      if (revision.trim() !== input.restoreHead) {
+        return yield* worktreeError(
+          input.cwd,
+          "The branch moved. Restore the saved revision in a new folder instead.",
+        );
+      }
+    }
     const targetBranch = input.newRefName ?? input.refName;
     const sanitizedBranch = targetBranch.replace(/\//g, "-");
     const repoName = path.basename(input.cwd);
@@ -2399,18 +2424,78 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       input.branch,
     ]);
 
+  const inspectWorktree = makeWorktreeInspector({ execute, fileSystem, path });
   const removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"] = Effect.fn(
     "removeWorktree",
-  )(function* (input) {
-    const args = ["worktree", "remove"];
-    if (input.force) {
-      args.push("--force");
+  )(function* (input, readOwners) {
+    if (input.force) return yield* worktreeError(input.cwd, "Forced removal is disabled.");
+    const inventory = yield* inspectWorktree(input);
+    if (inventory.blocked) return yield* worktreeError(input.cwd, inventory.blocked);
+    if (
+      input.expected &&
+      (inventory.refName !== input.expected.refName || inventory.head !== input.expected.head)
+    ) {
+      return yield* worktreeError(
+        input.cwd,
+        "The checkout changed after inspection. The folder was kept.",
+      );
     }
-    args.push(input.path);
-    yield* executeGit("GitVcsDriver.removeWorktree", input.cwd, args, {
-      timeoutMs: 15_000,
-      fallbackErrorDetail: "git worktree remove failed",
-    });
+    // Keep a local name for an existing commit only. Never add ignored or
+    // uncommitted bytes to Git. Git's normal removal also leaves the branch.
+    if (input.expected) {
+      yield* runGit("GitVcsDriver.saveWorktreeRevision", input.cwd, [
+        "update-ref",
+        "--no-deref",
+        `refs/sparky/recovered-worktrees/${inventory.head}`,
+        inventory.head,
+      ]);
+    }
+    if (readOwners) {
+      const owners = yield* readOwners;
+      for (const owner of new Set(owners)) {
+        const actual = yield* fileSystem
+          .realPath(owner)
+          .pipe(
+            Effect.catch((error) =>
+              error.reason._tag === "NotFound"
+                ? Effect.succeed(owner)
+                : Effect.fail(worktreeError(input.cwd, "Could not verify the worktree owners.")),
+            ),
+          );
+        const relative = path.relative(input.path, actual);
+        if (
+          !relative ||
+          (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))
+        ) {
+          return yield* worktreeError(
+            input.cwd,
+            "Another project or thread still uses this folder.",
+          );
+        }
+      }
+      // The owner query may block on storage. Git itself ignores new
+      // ignored files, so repeat the inventory before the normal remove.
+      const current = yield* inspectWorktree(input);
+      if (
+        current.blocked ||
+        current.head !== inventory.head ||
+        current.refName !== inventory.refName
+      ) {
+        return yield* worktreeError(
+          input.cwd,
+          "The checkout changed during cleanup. The folder was kept.",
+        );
+      }
+    }
+    yield* executeGit(
+      "GitVcsDriver.removeWorktree",
+      input.cwd,
+      ["worktree", "remove", input.path],
+      {
+        timeoutMs: 15_000,
+        fallbackErrorDetail: "git worktree remove failed",
+      },
+    );
   });
 
   const renameBranch: GitVcsDriver.GitVcsDriver["Service"]["renameBranch"] = Effect.fn(
@@ -2580,6 +2665,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     fetchRemoteBranch,
     fetchRemoteTrackingBranch,
     setBranchUpstream,
+    inspectWorktree,
     removeWorktree,
     renameBranch,
     createRef,

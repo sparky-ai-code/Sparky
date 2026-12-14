@@ -120,20 +120,34 @@ function attachListItemIndentationNormalizer(this: MarkdownParser) {
     const markdown = file.value;
 
     const visit = (node: MarkdownAstNode, source: string) => {
-      if (!node.children) {
+      const children = node.children;
+      if (!children) {
         return;
       }
-      node.children = node.children.flatMap((child) => {
+
+      // Most streaming updates have no over-indented lists. Copy only on the first replacement.
+      let normalized: MarkdownAstNode[] | undefined;
+      let index = 0;
+      for (const child of children) {
         if (isSameLineOverIndentedCode(child, node, source)) {
+          normalized ??= children.slice(0, index);
           const recovered = blocksFromIndentedCode(child, this);
           for (const block of recovered.blocks) {
             visit(block, recovered.source);
+            normalized.push(block);
           }
-          return recovered.blocks;
+        } else {
+          // Paragraphs, headings and GFM table cells only allow inline content.
+          if (child.type !== "paragraph" && child.type !== "heading" && child.type !== "table") {
+            visit(child, source);
+          }
+          normalized?.push(child);
         }
-        visit(child, source);
-        return [child];
-      });
+        index += 1;
+      }
+      if (normalized) {
+        node.children = normalized;
+      }
     };
 
     visit(tree, markdown);

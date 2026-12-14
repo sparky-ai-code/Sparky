@@ -14,6 +14,37 @@ function renderMarkdown(markdown: string): string {
 }
 
 describe("remarkNormalizeListItemIndentation", () => {
+  it("keeps the child arrays of ordinary list items intact", () => {
+    const inline = [{ type: "text", value: "Done" }];
+    const blocks = [{ type: "paragraph", children: inline }];
+    const item = { type: "listItem", children: blocks };
+    const items = [item];
+    const list = { type: "list", children: items };
+    const normalize = remarkNormalizeListItemIndentation.call({
+      parse() {
+        throw new Error("Ordinary list items must not be reparsed");
+      },
+    });
+
+    normalize(list, { value: "- Done" });
+
+    expect(list.children).toBe(items);
+    expect(item.children).toBe(blocks);
+    expect(blocks[0]?.children).toBe(inline);
+  });
+
+  it("keeps later siblings in order and recovers nested lists inside them", () => {
+    const html = renderMarkdown(`1.       **First**
+
+   Second paragraph.
+
+   > -\t\t~~third~~`);
+
+    expect(html).toContain("<p><strong>First</strong></p>\n<p>Second paragraph.</p>\n<blockquote>");
+    expect(html).toContain("<li><del>third</del></li>");
+    expect(html).not.toContain("<pre>");
+  });
+
   it("renders same-line over-indented list content as list text", () => {
     const html = renderMarkdown(`why did you do this?
 

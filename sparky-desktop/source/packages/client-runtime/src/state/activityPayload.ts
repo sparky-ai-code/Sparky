@@ -122,7 +122,12 @@ function unwrapKnownShellCommandWrapper(value: string): string {
 }
 
 function formatCommandArrayPart(value: string): string {
-  return /[\s"'`]/.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value;
+  if (!/[\s"'`]/.test(value)) {
+    return value;
+  }
+  // Keep ordinary Windows paths legible; use a complete string encoder whenever
+  // an embedded quote or a trailing backslash could obscure the quote boundary.
+  return value.includes('"') || value.endsWith("\\") ? JSON.stringify(value) : `"${value}"`;
 }
 
 function formatCommandValue(value: unknown): string | null {
@@ -203,16 +208,15 @@ export function stripTrailingExitCode(value: string): {
   exitCode?: number | undefined;
 } {
   const trimmed = value.trim();
-  const match = /^(?<output>[\s\S]*?)(?:\s*<exited with exit code (?<code>\d+)>)\s*$/i.exec(
-    trimmed,
-  );
+  // Only match the suffix. The preceding text can include arbitrary whitespace.
+  const match = /<exited with exit code (?<code>\d+)>$/i.exec(trimmed);
   if (!match?.groups) {
     return {
       output: trimmed.length > 0 ? trimmed : null,
     };
   }
   const exitCode = Number.parseInt(match.groups.code ?? "", 10);
-  const normalizedOutput = match.groups.output?.trim() ?? "";
+  const normalizedOutput = trimmed.slice(0, match.index).trimEnd();
   return {
     output: normalizedOutput.length > 0 ? normalizedOutput : null,
     ...(Number.isInteger(exitCode) ? { exitCode } : {}),

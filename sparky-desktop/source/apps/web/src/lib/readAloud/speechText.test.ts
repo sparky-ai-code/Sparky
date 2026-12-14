@@ -18,6 +18,17 @@ describe("markdownToSpeechText", () => {
     );
   });
 
+  it("treats compact variable comparisons inside inline code as text", () => {
+    expect(markdownToSpeechText("Check `x<low && y>high` before <em>sending.</em>")).toBe(
+      "Check x<low && y>high before sending.",
+    );
+  });
+
+  it("keeps angle brackets inside quoted attributes out of the spoken text", () => {
+    expect(markdownToSpeechText('<span title="x < y && y > z">Result</span>')).toBe("Result");
+    expect(markdownToSpeechText("<b title='n>0'>Ready</b>")).toBe("Ready");
+  });
+
   it("still strips tags with attributes, closing tags, and line breaks", () => {
     expect(markdownToSpeechText('<span class="important">First</span><br/>Second')).toBe(
       "First Second",

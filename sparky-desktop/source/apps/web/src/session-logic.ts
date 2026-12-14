@@ -85,6 +85,11 @@ export interface PendingApproval {
   detail?: string;
 }
 
+export interface PendingApprovalRecord extends PendingApproval {
+  eventId: OrchestrationThreadActivity["id"];
+  turnId: TurnId | null;
+}
+
 export interface PendingUserInput {
   requestId: ApprovalRequestId;
   createdAt: string;
@@ -344,7 +349,14 @@ function isStalePendingRequestFailureDetail(detail: string | undefined): boolean
 export function derivePendingApprovals(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
 ): PendingApproval[] {
-  const openByRequestId = new Map<ApprovalRequestId, PendingApproval>();
+  return derivePendingApprovalRecords(activities).map(({ eventId: _, turnId: _turn, ...approval }) => approval);
+}
+
+/** Keep the opening event alongside the request: providers can reuse request IDs. */
+export function derivePendingApprovalRecords(
+  activities: ReadonlyArray<OrchestrationThreadActivity>,
+): PendingApprovalRecord[] {
+  const openByRequestId = new Map<ApprovalRequestId, PendingApprovalRecord>();
   const ordered = [...activities].toSorted(compareActivitiesByOrder);
 
   for (const activity of ordered) {
@@ -370,6 +382,8 @@ export function derivePendingApprovals(
 
     if (activity.kind === "approval.requested" && requestId && requestKind) {
       openByRequestId.set(requestId, {
+        eventId: activity.id,
+        turnId: activity.turnId,
         requestId,
         requestKind,
         createdAt: activity.createdAt,

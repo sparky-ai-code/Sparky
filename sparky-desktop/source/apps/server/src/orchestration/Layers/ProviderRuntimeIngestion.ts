@@ -28,6 +28,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { makePartitionedDrainableWorker } from "@sparky/shared/DrainableWorker";
+import { snapshotUsagePrice } from "@sparky/shared/modelApiPricing";
 
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
 import { ProjectionTurnRepository } from "../../persistence/Services/ProjectionTurns.ts";
@@ -661,6 +662,7 @@ export function runtimeEventToActivities(
         return [];
       }
 
+      const apiPrice = snapshotUsagePrice(payload);
       return [
         {
           id: event.eventId,
@@ -668,7 +670,7 @@ export function runtimeEventToActivities(
           tone: "info",
           kind: "context-window.updated",
           summary: "Context window updated",
-          payload,
+          payload: apiPrice ? { ...payload, apiPrice } : payload,
           turnId: toTurnId(event.turnId) ?? null,
           ...maybeSequence,
         },

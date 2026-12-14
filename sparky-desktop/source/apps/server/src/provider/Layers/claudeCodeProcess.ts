@@ -7,6 +7,7 @@ import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { ChatAttachment, ThreadTokenUsageSnapshot } from "@sparky/contracts";
+import { usageIdentifier } from "@sparky/shared/modelApiPricing";
 
 import {
   appendAttachmentReferences,
@@ -145,7 +146,12 @@ export async function loadClaudeInput(
       attachment.type === "folder"
         ? attachment.path
         : resolveAttachmentPath({ attachmentsDir, attachment });
-    const exists = location ? await stat(location).then(() => true, () => false) : false;
+    const exists = location
+      ? await stat(location).then(
+          () => true,
+          () => false,
+        )
+      : false;
     if (!location || !exists) throw new Error(`Could not load attachment '${attachment.name}'.`);
   }
   const textWithReferences = appendAttachmentReferences(
@@ -449,6 +455,25 @@ export function claudeRequestContextTokens(frame: ClaudeJson): number | undefine
   return total > 0 ? total : undefined;
 }
 
+// A session-wide or multi-model breakdown cannot identify the model of this turn.
+// Only accept a single explicit model whose four counters match the turn exactly.
+function reportedClaudeModel(frame: ClaudeJson, counts: ReturnType<typeof claudeUsageCounts>) {
+  const models = asClaudeJson(frame.modelUsage);
+  if (!models || Object.keys(models).length !== 1) return undefined;
+  const [model] = Object.keys(models);
+  if (!model || !/^claude-[a-z0-9.-]+$/iu.test(model)) return undefined;
+  const row = asClaudeJson(models[model]);
+  if (
+    !row ||
+    row.inputTokens !== counts.input ||
+    row.outputTokens !== counts.output ||
+    (row.cacheCreationInputTokens ?? 0) !== counts.cacheCreation ||
+    (row.cacheReadInputTokens ?? 0) !== counts.cacheRead
+  )
+    return undefined;
+  return usageIdentifier(model);
+}
+
 /**
  * Turn-level token totals and cost from a `result` frame. Totals are summed over
  * every request in the turn; cache writes are billed as input, and cache reads are
@@ -462,6 +487,7 @@ export function claudeResultUsage(
   const inputTokens = counts.input + counts.cacheCreation;
   const usedTokens = inputTokens + counts.cacheRead + counts.output;
   if (usedTokens <= 0) return undefined;
+  const reportedModel = reportedClaudeModel(frame, counts);
   const totalCostUsd =
     typeof frame.total_cost_usd === "number" &&
     Number.isFinite(frame.total_cost_usd) &&
@@ -469,6 +495,7 @@ export function claudeResultUsage(
       ? frame.total_cost_usd
       : undefined;
   return {
+    ...(reportedModel ? { reportedModel } : {}),
     usedTokens: contextTokens ?? usedTokens,
     inputTokens,
     cachedInputTokens: counts.cacheRead,

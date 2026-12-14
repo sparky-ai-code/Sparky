@@ -54,6 +54,38 @@ describe("Claude Code token usage", () => {
     });
   });
 
+  it("accepts one provider model only when all Claude request counters reconcile", () => {
+    const usage = {
+      input_tokens: 100,
+      output_tokens: 40,
+      cache_creation_input_tokens: 5,
+      cache_read_input_tokens: 300,
+    };
+    const row = {
+      inputTokens: 100,
+      outputTokens: 40,
+      cacheCreationInputTokens: 5,
+      cacheReadInputTokens: 300,
+    };
+    const model = "claude-sonnet-4-6";
+    expect(claudeResultUsage({ usage, modelUsage: { [model]: row } })).toMatchObject({
+      reportedModel: model,
+      lastInputTokens: 105,
+      lastCachedInputTokens: 300,
+    });
+    for (const modelUsage of [
+      { [model]: row, "claude-haiku-4-5": row },
+      { [model]: { ...row, inputTokens: 500 } },
+      { [model]: { ...row, cacheCreationInputTokens: 0 } },
+      { [model]: { ...row, cacheReadInputTokens: 250 } },
+      { [model]: { ...row, outputTokens: 25 } },
+      { "https://private.invalid/token": row },
+    ]) {
+      expect(claudeResultUsage({ usage, modelUsage })?.reportedModel).toBeUndefined();
+    }
+    expect(claudeResultUsage({ usage, model })?.reportedModel).toBeUndefined();
+  });
+
   it("uses the turn total as the context size when no request reported one", () => {
     expect(
       claudeResultUsage({ type: "result", usage: { input_tokens: 5, output_tokens: 7 } }),

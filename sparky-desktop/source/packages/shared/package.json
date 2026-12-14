@@ -7,6 +7,10 @@
       "types": "./src/projectFavicon.ts",
       "import": "./src/projectFavicon.ts"
     },
+    "./modelApiPricing": {
+      "types": "./src/modelApiPricing.ts",
+      "import": "./src/modelApiPricing.ts"
+    },
     "./model": {
       "types": "./src/model.ts",
       "import": "./src/model.ts"

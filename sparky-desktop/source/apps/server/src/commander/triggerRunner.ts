@@ -9,6 +9,8 @@
  *
  * @module commander/triggerRunner
  */
+import type { JudgeVerdict } from "./outputJudge.ts";
+import { judgmentNote, verificationNote, type TriggerEvidence } from "./verification/audit.ts";
 import {
   decideAfterFinish,
   resolutionFor,
@@ -42,6 +44,8 @@ export interface ThreadFinishedEvent {
   readonly errored: boolean;
   /** Set when the thread was started by a Commander background run. */
   readonly commanderId: string | null;
+  /** Trusted host observations, never inferred from the assistant's message. */
+  readonly evidence?: readonly TriggerEvidence[];
 }
 
 /** An activity-log row (spec section 9). */
@@ -55,6 +59,7 @@ export interface TriggerActivityEntry {
   readonly silentRetries: number;
   readonly escalated: boolean;
   readonly shownInChat: boolean;
+  readonly verificationNote?: string;
 }
 
 /** Ports the runner needs. Each one is implemented elsewhere. */
@@ -66,7 +71,7 @@ export interface TriggerRunnerPorts {
     readonly commanderId: string;
     readonly goal: string;
     readonly output: string;
-  }) => Promise<{ readonly matchesGoal: boolean }>;
+  }) => Promise<JudgeVerdict>;
   /** Sends a silent follow-up to the thread so it works on the goal again. */
   readonly sendFollowUp: (input: {
     readonly threadId: string;
@@ -113,6 +118,8 @@ export interface TriggerRunner {
   readonly handleThreadFinished: (event: ThreadFinishedEvent) => Promise<void>;
 }
 
+class JudgeFailure extends Error {}
+
 export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
   const retryState = new Map<string, RetryState>();
 
@@ -121,19 +128,22 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
     const state = retryState.get(key) ?? { retriesUsed: 0 };
 
     // An errored thread skips the judge: there is nothing to compare.
-    const matchesGoal = event.errored
-      ? false
-      : (
-          await ports.judgeOutput({
-            commanderId: trigger.commanderId,
-            goal: trigger.goal,
-            output: event.output,
-          })
-        ).matchesGoal;
+    let verdict: JudgeVerdict | undefined;
+    if (!event.errored) {
+      try {
+        verdict = await ports.judgeOutput({
+          commanderId: trigger.commanderId,
+          goal: trigger.goal,
+          output: event.output,
+        });
+      } catch (cause) {
+        throw new JudgeFailure(describeFailure(cause));
+      }
+    }
 
     const decision: TriggerDecision = decideAfterFinish({
       threadErrored: event.errored,
-      matchesGoal,
+      matchesGoal: verdict?.matchesGoal ?? false,
       retriesUsed: state.retriesUsed,
     });
 
@@ -156,6 +166,12 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       ports.currentCommanderId ? ports.currentCommanderId(trigger) : trigger.commanderId;
     const resolution = resolutionFor(decision);
     const shownInChat = shouldShowInChat(trigger.displayMode, resolution);
+    const note = [
+      judgmentNote(event.output.length, verdict ?? "worker-error"),
+      ...(!event.errored || event.evidence?.length
+        ? [verificationNote(event.evidence, event.threadId, trigger.id)]
+        : []),
+    ].join(" ");
     await ports.appendActivity({
       commanderId: await ownerNow(),
       triggerId: trigger.id,
@@ -166,6 +182,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
       silentRetries: state.retriesUsed,
       escalated: decision.kind === "escalate",
       shownInChat,
+      verificationNote: note,
     });
     await ports.reportToInbox({
       commanderId: await ownerNow(),
@@ -174,6 +191,7 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
         threadId: event.threadId,
         resolution,
         silentRetries: state.retriesUsed,
+        verificationNote: note,
         output: event.output,
       }),
     });
@@ -207,6 +225,10 @@ export function makeTriggerRunner(ports: TriggerRunnerPorts): TriggerRunner {
             silentRetries: retryState.get(`${trigger.id}:${event.threadId}`)?.retriesUsed ?? 0,
             escalated: true,
             shownInChat: true,
+            verificationNote: judgmentNote(
+              event.output.length,
+              cause instanceof JudgeFailure ? "judge-error" : "delivery-error",
+            ),
           };
           retryState.delete(`${trigger.id}:${event.threadId}`);
           await ports.appendActivity(fallback).catch(() => undefined);
@@ -234,6 +256,7 @@ export function describeOutcome(input: {
   readonly resolution: TriggerResolution;
   readonly silentRetries: number;
   readonly output: string;
+  readonly verificationNote?: string;
 }): string {
   const output =
     input.output.length > MAX_REPORT_OUTPUT_CHARS
@@ -242,6 +265,7 @@ export function describeOutcome(input: {
   const retries = `${input.silentRetries} silent ${input.silentRetries === 1 ? "retry" : "retries"}`;
   return [
     `Trigger "${input.triggerName}" finished on thread ${input.threadId}: ${input.resolution} after ${retries}.`,
+    ...(input.verificationNote ? [input.verificationNote] : []),
     output,
   ].join("\n");
 }

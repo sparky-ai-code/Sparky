@@ -67,9 +67,11 @@ export function toCommanderActivityEntry(
     ...(matched === undefined ? {} : { matched }),
     silentRetries: entry.silentRetries,
     escalated: entry.escalated,
-    ...(entry.resolution === "errored"
-      ? { note: "The background thread ended with an error." }
-      : {}),
+    ...(entry.verificationNote
+      ? { note: entry.verificationNote }
+      : entry.resolution === "errored"
+        ? { note: "The background thread ended with an error." }
+        : {}),
   };
 }
 

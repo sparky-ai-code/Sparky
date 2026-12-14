@@ -58,7 +58,7 @@ if (
   toolCompleted.value.toolName !== "read" ||
   toolCompleted.value.isError !== false ||
   !toolCompleted.value.output.includes("Sparky tool streaming works.") ||
-  toolCompleted.at < toolStarted.at
+  events.indexOf(toolCompleted) <= events.indexOf(toolStarted)
 ) {
   throw new Error(`Expected a streamed tool completion event, received ${JSON.stringify(events)}`);
 }

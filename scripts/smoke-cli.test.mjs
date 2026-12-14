@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -52,6 +52,30 @@ test("a descendant holding the CLI output pipes cannot extend the deadline",
     `;
     await assert.rejects(run(parent, 500), /timed out after 500 ms/);
     assert.ok(performance.now() - time < 2_000);
+  });
+
+test("stream smoke rejects a tool completion before its start in the same batch",
+  { skip: process.platform === "win32" }, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), "smoke-order-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const binary = join(dir, "reversed-cli");
+    await writeFile(binary, `#!/usr/bin/env node
+      const tool = { toolCallId: "call-1", toolName: "read" };
+      const events = [
+        { ...tool, type: "tool.completed", isError: false, output: "Sparky tool streaming works." },
+        { ...tool, type: "tool.started", arguments: { path: "README.md" } },
+        { type: "delta", delta: "Hel" },
+      ];
+      process.stdout.write(events.map(event => JSON.stringify(event)).join("\\n") + "\\n");
+      setTimeout(() => {
+        console.log(JSON.stringify({ type: "delta", delta: "lo" }));
+        console.log(JSON.stringify({ type: "result", response: "Hello" }));
+      }, 200);
+    `, { mode: 0o755 });
+    await assert.rejects(
+      exec(process.execPath, [join(import.meta.dirname, "stream-smoke.mjs"), binary], { timeout: 5_000 }),
+      (error) => /Expected a streamed tool completion event/.test(error.stderr) && !error.killed,
+    );
   });
 
 for (const script of ["stream-smoke.mjs", "session-resume-smoke.mjs"]) {

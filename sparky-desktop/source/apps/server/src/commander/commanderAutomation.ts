@@ -239,12 +239,22 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
     isWatchable: async (commanderId) =>
       statusWatch.isHandingOver(commanderId) || (await input.isActiveCommander(commanderId)),
     readAgent: input.readAgent,
-    report: (report) =>
-      writeInbox({
-        commanderId: report.commanderId,
-        threadId: report.threadId,
-        text: agentOutcomeInboxText({ threadId: report.threadId, outcome: report.outcome }),
-      }),
+    report: async ({ commanderId, threadId, outcome }) => {
+      // Observations are visible to the user in activity. Never wake the model
+      // or suggest a retry when only the worker's progress is uncertain.
+      if (outcome.kind === "unknown" || outcome.kind === "resumed") {
+        await input.activityLog.appendActivity(commanderId, {
+          kind: "action",
+          request: outcome.kind === "unknown" ? "Worker status unknown" : "Worker contact restored",
+          backgroundThreadId: threadId,
+          note: `Thread ${threadId}: ${outcome.reason}`,
+          silentRetries: 0,
+          escalated: false,
+        });
+        return;
+      }
+      await writeInbox({ commanderId, threadId, text: agentOutcomeInboxText({ threadId, outcome }) });
+    },
     timers: {
       set: (callback, delayMs) => setTimeout(callback, delayMs),
       clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),

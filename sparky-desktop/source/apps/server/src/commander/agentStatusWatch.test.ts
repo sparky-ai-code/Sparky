@@ -4,13 +4,14 @@ import type { OrchestrationEvent } from "@sparky/contracts";
 
 import {
   MAX_READ_RETRIES,
-  MAX_STATUS_CHECKS,
+  UNKNOWN_AFTER_MS,
   STATUS_CHECK_INTERVAL_MS,
   agentOutcomeInboxText,
   createAgentStatusWatch,
   makeCommanderWakeGate,
   outcomeFromSnapshot,
   watchSignalFromEvent,
+  type AgentContact,
   type AgentOutcome,
   type AgentSnapshot,
   type AgentStatusWatchDeps,
@@ -63,6 +64,7 @@ const turnRunning = (turnId: string): OrchestrationEvent =>
 function fakeTimers() {
   const pending = new Map<number, { fn: () => void; ms: number }>();
   let next = 1;
+  let time = 0;
   const timers: TimerPort = {
     set: (fn, ms) => {
       const id = next++;
@@ -75,10 +77,11 @@ function fakeTimers() {
   };
   const fire = () => {
     const entries = [...pending.entries()];
+    time += entries[0]?.[1].ms ?? 0;
     pending.clear();
     for (const [, entry] of entries) entry.fn();
   };
-  return { timers, pending, fire };
+  return { timers, pending, fire, nowMs: () => time };
 }
 
 function harness(
@@ -86,7 +89,7 @@ function harness(
   overrides: Partial<Pick<AgentStatusWatchDeps, "readAgent" | "report" | "onError">> = {},
 ) {
   const clock = fakeTimers();
-  const reports: Array<{ commanderId: string; threadId: string; outcome: AgentOutcome }> = [];
+  const reports: Array<{ commanderId: string; threadId: string; outcome: AgentOutcome | AgentContact }> = [];
   const watch = createAgentStatusWatch({
     ownerOf: async (threadId) => (threadId === "bg-1" ? "cmd-1" : null),
     readAgent: overrides.readAgent ?? (async () => snapshot),
@@ -96,6 +99,7 @@ function harness(
         reports.push(input);
       }),
     timers: clock.timers,
+    nowMs: clock.nowMs,
     ...(overrides.onError ? { onError: overrides.onError } : {}),
   });
   return { watch, clock, reports };
@@ -148,24 +152,23 @@ describe("watchSignalFromEvent", () => {
     expect(watchSignalFromEvent(activity("user-input.requested"))?.signal).toMatchObject({
       outcome: { kind: "blocked" },
     });
-    expect(watchSignalFromEvent(activity("tool.started"))).toBeNull();
+    expect(watchSignalFromEvent(activity("tool.started"))?.signal).toEqual({ kind: "progress" });
+    expect(watchSignalFromEvent(activity("unrelated"))).toBeNull();
   });
 });
 
 describe("outcomeFromSnapshot", () => {
-  it("keeps watching a running agent before the check limit", () => {
-    expect(outcomeFromSnapshot({ sessionStatus: "running", lastError: null }, 1)).toBeNull();
+  it("does not infer an outcome from a running session", () => {
+    expect(outcomeFromSnapshot({ sessionStatus: "running", lastError: null })).toBeNull();
   });
 
   it("fails a stopped or errored session", () => {
-    expect(outcomeFromSnapshot({ sessionStatus: "error", lastError: "bad" }, 1)).toEqual({ kind: "failed", reason: "bad" });
-    expect(outcomeFromSnapshot({ sessionStatus: "stopped", lastError: null }, 1)).toMatchObject({ kind: "failed" });
+    expect(outcomeFromSnapshot({ sessionStatus: "error", lastError: "bad" })).toEqual({ kind: "failed", reason: "bad" });
+    expect(outcomeFromSnapshot({ sessionStatus: "stopped", lastError: null })).toMatchObject({ kind: "failed" });
   });
 
-  it("fails an agent that is still running at the check limit", () => {
-    expect(outcomeFromSnapshot({ sessionStatus: "running", lastError: null }, MAX_STATUS_CHECKS)).toMatchObject({
-      kind: "failed",
-    });
+  it("distinguishes an absent session from a confirmed crash", () => {
+    expect(outcomeFromSnapshot({ sessionStatus: null, lastError: "transport failure" })).toBeNull();
   });
 });
 
@@ -214,34 +217,110 @@ describe("createAgentStatusWatch", () => {
     expect(reports).toEqual([{ commanderId: "cmd-1", threadId: "bg-1", outcome: { kind: "finished", output: "Hello" } }]);
   });
 
-  it("does not count read retries toward the status check budget", async () => {
-    let reads = 0;
-    const { watch, clock, reports } = harness(undefined, {
-      readAgent: async () => {
-        reads += 1;
-        // Every other read is rejected, so each completed read is preceded by one retry.
-        if (reads % 2 === 1) throw new Error("read failed");
-        return { sessionStatus: "running", lastError: null };
-      },
-      onError: () => undefined,
-    });
+  it("watches 90 minutes of streamed progress and delivers exactly one finish", async () => {
+    const { watch, clock, reports } = harness();
     await watch.handleOrchestrationEvent(userMessage());
-    // Each round is one rejected read (retry scheduled) and one completed read.
-    for (let round = 0; round < MAX_STATUS_CHECKS - 1; round += 1) {
+    await watch.handleOrchestrationEvent(turnRunning("t1"));
+    for (let round = 0; round < 18; round += 1) {
       clock.fire();
       await flush();
+      await watch.handleOrchestrationEvent(assistantMessage("x", true));
+    }
+    expect(clock.nowMs()).toBe(90 * 60_000);
+    expect(reports).toEqual([]);
+    await watch.handleOrchestrationEvent(assistantMessage(""));
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
+    await watch.handleOrchestrationEvent(sessionSet("idle"));
+    expect(reports.map((r) => r.outcome)).toEqual([{ kind: "finished", output: "x".repeat(18) }]);
+    expect(clock.pending.size).toBe(0);
+  });
+
+  it("reports unknown once after two quiet intervals and accepts fresh tool progress", async () => {
+    const { watch, clock, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(turnRunning("t1"));
+    clock.fire();
+    await flush();
+    expect(reports).toEqual([]);
+    // Re-reading the same running session does not confirm progress.
+    await watch.handleOrchestrationEvent(turnRunning("t1"));
+    clock.fire();
+    await flush();
+    expect(clock.nowMs()).toBe(UNKNOWN_AFTER_MS);
+    for (let i = 0; i < 12; i += 1) {
       clock.fire();
       await flush();
     }
+    expect(reports.map((r) => r.outcome.kind)).toEqual(["unknown"]);
+    expect(watch.isWatching("bg-1")).toBe(true);
+    await watch.handleOrchestrationEvent(activity("tool.completed"));
+    await watch.handleOrchestrationEvent(activity("tool.updated"));
+    clock.fire();
+    await flush();
+    expect(reports.map((r) => r.outcome.kind)).toEqual(["unknown", "resumed"]);
+    await watch.handleOrchestrationEvent(sessionSet("error", "crashed"));
+    expect(reports.at(-1)?.outcome).toEqual({ kind: "failed", reason: "crashed" });
+    expect(clock.pending.size).toBe(0);
+  });
+
+  it("does not let a hung read freeze contact reporting or multiply pending reads", async () => {
+    let reads = 0;
+    const { watch, clock, reports } = harness(undefined, {
+      readAgent: () => {
+        reads += 1;
+        return new Promise(() => {});
+      },
+    });
+    await watch.handleOrchestrationEvent(userMessage());
+    for (let i = 0; i < 6; i += 1) {
+      clock.fire();
+      await flush();
+    }
+    expect(reads).toBe(1);
+    expect(reports.map((r) => r.outcome.kind)).toEqual(["unknown"]);
+    await watch.handleOrchestrationEvent(sessionSet("error", "confirmed"));
+    expect(reports.at(-1)?.outcome).toEqual({ kind: "failed", reason: "confirmed" });
+    expect(clock.pending.size).toBe(0);
+  });
+
+  it("does not release a worker on a ready snapshot with an active turn", async () => {
+    const { watch, clock, reports } = harness({ sessionStatus: "ready", activeTurnId: "active", lastError: null });
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(assistantMessage("checking"));
+    clock.fire();
+    await flush();
     expect(reports).toEqual([]);
     expect(watch.isWatching("bg-1")).toBe(true);
+  });
 
+  it("discards stale terminal reads when the worker makes progress in flight", async () => {
+    const read = Promise.withResolvers<AgentSnapshot>();
+    const { watch, clock, reports } = harness(undefined, { readAgent: () => read.promise });
+    await watch.handleOrchestrationEvent(userMessage());
+    await watch.handleOrchestrationEvent(turnRunning("t1"));
+    clock.fire();
+    await watch.handleOrchestrationEvent(assistantMessage("new activity", true));
+    read.resolve({ sessionStatus: "idle", lastError: null });
+    await flush();
+    expect(reports).toEqual([]);
+    expect(watch.isWatching("bg-1")).toBe(true);
+    expect(clock.pending.size).toBe(1);
+  });
+
+  it("supersedes a held unknown notice if the agent completes during handover", async () => {
+    const { watch, clock, reports } = harness();
+    await watch.handleOrchestrationEvent(userMessage());
+    watch.beginTransfer("cmd-1");
     clock.fire();
     await flush();
     clock.fire();
     await flush();
-    expect(reports.map((report) => report.outcome)).toMatchObject([{ kind: "failed" }]);
-    expect(watch.isWatching("bg-1")).toBe(false);
+    await watch.handleOrchestrationEvent(assistantMessage("done"));
+    await watch.handleOrchestrationEvent(sessionSet("idle"));
+    expect(reports).toEqual([]);
+    watch.endTransfer("cmd-1", "cmd-2");
+    await flush();
+    expect(reports).toEqual([{ commanderId: "cmd-2", threadId: "bg-1", outcome: { kind: "finished", output: "done" } }]);
   });
 
   it("does not report a finish for an idle session that has not replied", async () => {
@@ -307,7 +386,7 @@ describe("createAgentStatusWatch", () => {
     expect(watch.isWatching("bg-1")).toBe(true);
   });
 
-  it("retries a failed status read, then reports failure when the retries run out", async () => {
+  it("backs off after bounded read retries without failing or replacing the worker", async () => {
     const errors: unknown[] = [];
     let reads = 0;
     const { watch, clock, reports } = harness(undefined, {
@@ -324,16 +403,22 @@ describe("createAgentStatusWatch", () => {
     }
     expect(reads).toBe(MAX_READ_RETRIES + 1);
     expect(errors).toHaveLength(MAX_READ_RETRIES + 1);
-    expect(reports[0]?.outcome).toEqual({
-      kind: "failed",
-      reason: "Could not read the agent's status, so the watch stopped.",
-    });
-    expect(watch.isWatching("bg-1")).toBe(false);
+    expect(reports).toEqual([]);
+    expect(clock.nowMs()).toBeLessThan(UNKNOWN_AFTER_MS);
+    clock.fire();
+    await flush();
+    expect(clock.nowMs()).toBe(UNKNOWN_AFTER_MS);
+    expect(reports.map((r) => r.outcome.kind)).toEqual(["unknown"]);
+    expect(watch.isWatching("bg-1")).toBe(true);
+    expect([...clock.pending.values()][0]?.ms).toBe(STATUS_CHECK_INTERVAL_MS);
+    await watch.handleOrchestrationEvent(assistantMessage("back online"));
+    await watch.handleOrchestrationEvent(sessionSet("ready"));
+    expect(reports.at(-1)?.outcome).toEqual({ kind: "finished", output: "back online" });
   });
 
   it("retries a report that failed to post, then delivers it", async () => {
     let attempts = 0;
-    const delivered: AgentOutcome[] = [];
+    const delivered: Array<AgentOutcome | AgentContact> = [];
     const { watch, clock } = harness(undefined, {
       report: async (input) => {
         attempts += 1;
@@ -465,7 +550,7 @@ describe("createAgentStatusWatch", () => {
   it("follows a hand-over that committed while a watch admission was reading its owner", async () => {
     let resolveOwner: (owner: string | null) => void = () => undefined;
     const clock = fakeTimers();
-    const reports: Array<{ commanderId: string; threadId: string; outcome: AgentOutcome }> = [];
+    const reports: Array<{ commanderId: string; threadId: string; outcome: AgentOutcome | AgentContact }> = [];
     const watch = createAgentStatusWatch({
       ownerOf: () =>
         new Promise<string | null>((resolve) => {

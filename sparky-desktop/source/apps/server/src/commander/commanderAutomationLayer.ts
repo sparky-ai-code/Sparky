@@ -45,7 +45,6 @@ import { makeCommanderAutomation, startCommanderAutomation } from "./commanderAu
 import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
 import { makeCommanderRecommandHandler, registerCommanderRecommand } from "./commanderRecommand.ts";
-import { makeFinishedTagReporter } from "./finishedTag.ts";
 import {
   addHiddenThreadCreatedListener,
   isCommanderThread,
@@ -190,6 +189,7 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       if (Option.isNone(shell)) return null;
       return {
         sessionStatus: shell.value.session?.status ?? null,
+        activeTurnId: shell.value.session?.activeTurnId ?? null,
         lastError: shell.value.session?.lastError ?? null,
       };
     },

@@ -7,10 +7,7 @@ import {
 import type { ScopedThreadRef } from "@sparky/contracts";
 import { useCallback, useMemo } from "react";
 
-import {
-  restoreArchivedProject,
-  useArchivedProjects,
-} from "../../archivedProjectsState";
+import { restoreArchivedProject, useArchivedProjects } from "../../archivedProjectsState";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { readLocalApi } from "../../localApi";
@@ -19,6 +16,7 @@ import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
+import { groupArchivedThreads } from "./ArchivedItemsPanel.logic";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 
 export function ArchivedItemsPanel() {
@@ -36,41 +34,10 @@ export function ArchivedItemsPanel() {
     refresh: refreshArchivedThreads,
   } = useArchivedThreadSnapshots(environmentIds);
 
-  const archivedGroups = useMemo(() => {
-    const projectsByEnvironmentAndId = new Map(
-      archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
-        snapshot.projects.map(
-          (project) =>
-            [
-              `${environmentId}:${project.id}`,
-              {
-                id: project.id,
-                environmentId,
-                name: project.title,
-                cwd: project.workspaceRoot,
-              },
-            ] as const,
-        ),
-      ),
-    );
-    const threads = archivedSnapshots.flatMap(({ environmentId, snapshot }) =>
-      snapshot.threads.map((thread) => ({ ...thread, environmentId })),
-    );
-
-    return Array.from(projectsByEnvironmentAndId.values()).flatMap((project) => {
-      const projectThreads = threads
-        .filter(
-          (thread) =>
-            thread.projectId === project.id && thread.environmentId === project.environmentId,
-        )
-        .toSorted((left, right) => {
-          const leftKey = left.archivedAt ?? left.createdAt;
-          const rightKey = right.archivedAt ?? right.createdAt;
-          return rightKey.localeCompare(leftKey) || right.id.localeCompare(left.id);
-        });
-      return projectThreads.length > 0 ? [{ project, threads: projectThreads }] : [];
-    });
-  }, [archivedSnapshots]);
+  const archivedGroups = useMemo(
+    () => groupArchivedThreads(archivedSnapshots),
+    [archivedSnapshots],
+  );
 
   const handleArchivedThreadContextMenu = useCallback(
     async (threadRef: ScopedThreadRef, position: { x: number; y: number }) => {

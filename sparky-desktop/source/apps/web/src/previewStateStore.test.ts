@@ -33,6 +33,15 @@ const makeSnapshot = (overrides: Partial<PreviewSessionSnapshot> = {}): PreviewS
   ...overrides,
 });
 
+function stubPreviewStorage() {
+  const storage = new Map<string, string>();
+  const setItem = vi.fn((key: string, value: string) => storage.set(key, value));
+  vi.stubGlobal("window", {
+    localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem },
+  });
+  return setItem;
+}
+
 beforeEach(() => {
   resetPreviewStateForTests();
 });
@@ -45,14 +54,7 @@ describe("previewStateStore (single-tab)", () => {
       tabId: "restore-b",
       navStatus: { _tag: "Success", url: "https://example.com/second", title: "Second" },
     });
-    const storage = new Map<string, string>();
-    vi.stubGlobal("window", {
-      localStorage: {
-        getItem: (key: string) => storage.get(key) ?? null,
-        setItem: (key: string, value: string) => storage.set(key, value),
-      },
-    });
-
+    stubPreviewStorage();
     try {
       __testing.persistPreviewSessions(scopedThreadKey(restoredRef), {
         [first.tabId]: first,
@@ -66,6 +68,60 @@ describe("previewStateStore (single-tab)", () => {
         [first.tabId]: first,
         [second.tabId]: second,
       });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("updates the preview UI without rewriting unchanged sessions", () => {
+    const setItem = stubPreviewStorage();
+    try {
+      const first = makeSnapshot();
+      const second = makeSnapshot({ tabId: "tab_b" });
+      reconcilePreviewServerSessions(ref, [first, second]);
+      const { sessions } = readThreadPreviewState(ref);
+      const overlay = {
+        canGoBack: true,
+        canGoForward: false,
+        loading: false,
+        zoomFactor: 1,
+        controller: "human" as const,
+      };
+      applyPreviewDesktopState(ref, first.tabId, overlay);
+      setActivePreviewTab(ref, first.tabId);
+      rememberPreviewUrl(ref, "https://example.com/");
+
+      const state = readThreadPreviewState(ref);
+      expect(state.sessions).toBe(sessions);
+      expect(state.snapshot).toBe(first);
+      expect(state.desktopOverlay).toBe(overlay);
+      expect(state.recentlySeenUrls[0]).toBe("https://example.com/");
+      expect(setItem).toHaveBeenCalledTimes(1);
+
+      beginPreviewSessionClose(ref, first.tabId);
+      applyPreviewServerSnapshot(ref, first);
+      expect(readThreadPreviewState(ref).snapshot).toBe(second);
+      expect(setItem).toHaveBeenCalledTimes(2);
+      expect(__testing.readPersistedPreviewSessions()[scopedThreadKey(ref)]).toEqual({
+        [second.tabId]: second,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("retries a failed session write even if only the UI changes", () => {
+    const setItem = stubPreviewStorage().mockImplementationOnce(() => {
+      throw new Error("Storage unavailable");
+    });
+    try {
+      applyPreviewServerSnapshot(ref, makeSnapshot());
+      rememberPreviewUrl(ref, "https://example.com/first");
+      rememberPreviewUrl(ref, "https://example.com/second");
+      expect(setItem).toHaveBeenCalledTimes(2);
+      expect(__testing.readPersistedPreviewSessions()[scopedThreadKey(ref)]).toEqual(
+        readThreadPreviewState(ref).sessions,
+      );
     } finally {
       vi.unstubAllGlobals();
     }

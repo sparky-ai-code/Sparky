@@ -105,6 +105,8 @@ export interface CommanderAutomationInput {
   };
   /** Reads a background agent's session now. Null when the thread is gone. */
   readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
+  /** A terminal observation can settle a keyed assignment, never a progress gap or approval. */
+  readonly settleAssignment?: (threadId: string, status: "finished" | "failed") => Promise<void>;
   /** Whether the Commander is still commanded. False once it is un-commanded or deleted. */
   readonly isActiveCommander: (commanderId: string) => Promise<boolean>;
   readonly newId: () => string;
@@ -252,6 +254,9 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
           escalated: false,
         });
         return;
+      }
+      if (outcome.kind === "finished" || outcome.kind === "failed") {
+        await input.settleAssignment?.(threadId, outcome.kind);
       }
       await writeInbox({ commanderId, threadId, text: agentOutcomeInboxText({ threadId, outcome }) });
     },

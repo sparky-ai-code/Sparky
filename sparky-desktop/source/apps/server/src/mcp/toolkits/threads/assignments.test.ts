@@ -1,0 +1,156 @@
+import { expect, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  type OrchestrationCommand,
+  type OrchestrationThreadShell,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  UNSCOPED_CHAT_PROJECT_ID,
+} from "@sparky/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import { McpSchema, McpServer } from "effect/unstable/ai";
+
+import { setCommanderThreadResolver } from "../../../commander/hiddenThreadCreated.ts";
+import { GitWorkflowService } from "../../../git/GitWorkflowService.ts";
+import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
+import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { runMigrations } from "../../../persistence/Migrations.ts";
+import * as Sqlite from "../../../persistence/NodeSqliteClient.ts";
+import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts";
+import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import { PreviewAutomationBroker } from "../../PreviewAutomationBroker.ts";
+import { registerThreadTools } from "./handlers.ts";
+
+const invocation = {
+  environmentId: EnvironmentId.make("env"),
+  threadId: ThreadId.make("commander"),
+  providerSessionId: "session",
+  providerInstanceId: ProviderInstanceId.make("local"),
+  capabilities: new Set<never>(),
+  issuedAt: 1,
+  expiresAt: Number.MAX_SAFE_INTEGER,
+};
+const client = McpSchema.McpServerClient.of({
+  clientId: 1,
+  initializePayload: {
+    protocolVersion: "2025-03-26",
+    capabilities: {},
+    clientInfo: { name: "assignment-test", version: "1" },
+  },
+  getClient: Effect.die("unused"),
+});
+
+const source: OrchestrationThreadShell = {
+  id: invocation.threadId,
+  projectId: ProjectId.make(UNSCOPED_CHAT_PROJECT_ID),
+  title: "Commander",
+  modelSelection: { instanceId: invocation.providerInstanceId, model: "tiny" },
+  runtimeMode: "approval-required",
+  interactionMode: "default",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+  branch: null,
+  worktreePath: null,
+  session: null,
+  latestTurn: null,
+  archivedAt: null,
+  latestUserMessageAt: null,
+  hasPendingApprovals: false,
+  hasPendingUserInput: false,
+  hasActionableProposedPlan: false,
+};
+
+const tools = (commands: OrchestrationCommand[]) =>
+  Layer.mergeAll(
+    McpServer.McpServer.layer,
+    Sqlite.layerMemory(),
+    Layer.mock(ProjectionSnapshotQuery)({
+      getThreadShellById: () => Effect.succeed(Option.some(source)),
+    }),
+    Layer.mock(OrchestrationEngineService)({
+      dispatch: (command) => Effect.sync(() => ({ sequence: commands.push(command) })),
+      streamDomainEvents: Stream.empty,
+    }),
+    Layer.mock(ProviderRegistry)({ streamChanges: Stream.empty }),
+    Layer.mock(GitWorkflowService)({}),
+    Layer.mock(PreviewAutomationBroker)({}),
+  );
+
+const call = (args: Record<string, unknown>) =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    return yield* server
+      .callTool({ name: "sparky_thread_create", arguments: args })
+      .pipe(
+        Effect.provideService(McpInvocationContext, invocation),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+  });
+const job = { title: "Review", initialMessage: "Check the contract", assignmentId: "row-1" };
+
+it.effect("deduplicates real MCP create calls without weakening inherited approval mode", () => {
+  const commands: OrchestrationCommand[] = [];
+  return Effect.gen(function* () {
+    yield* runMigrations();
+    yield* registerThreadTools();
+    setCommanderThreadResolver(() => true);
+    try {
+      const first = yield* call(job);
+      const replay = yield* call(job);
+      expect(first.isError).toBe(false);
+      expect(replay.isError).toBe(false);
+      expect(commands.map((c) => c.type)).toEqual(["thread.create", "thread.turn.start"]);
+      expect(commands[0]).toMatchObject({ hidden: true, runtimeMode: "approval-required" });
+      expect(commands[1]).toMatchObject({ runtimeMode: "approval-required" });
+      const create = commands[0];
+      expect(create?.type).toBe("thread.create");
+      if (create?.type !== "thread.create") return;
+      expect(replay.structuredContent).toMatchObject({
+        result: {
+          replayed: true,
+          turnRequested: false,
+          threadId: create.threadId,
+          assignmentState: "running",
+        },
+      });
+      expect((yield* call({ ...job, initialMessage: "different work" })).isError).toBe(true);
+      expect((yield* call({ ...job, assignmentAttempt: 2 })).isError).toBe(true);
+      expect(commands).toHaveLength(2);
+    } finally {
+      setCommanderThreadResolver(() => false);
+    }
+  }).pipe(Effect.scoped, Effect.provide(tools(commands)));
+});
+
+it.effect("rejects unsupported keyed scopes before relay, worktree mutation or dispatch", () => {
+  const commands: OrchestrationCommand[] = [];
+  return Effect.gen(function* () {
+    yield* runMigrations();
+    yield* registerThreadTools();
+    setCommanderThreadResolver(() => true);
+    try {
+      for (const patch of [
+        { environmentId: "elsewhere" },
+        { projectId: "other" },
+        { workspaceMode: "new", baseBranch: "main" },
+        { assignmentId: "" },
+        { assignmentId: "bad key" },
+        { assignmentAttempt: 0 },
+        { assignmentAttempt: 1.5 },
+        { assignmentId: undefined, assignmentAttempt: 2 },
+        { initialMessage: undefined },
+      ]) {
+        expect((yield* call({ ...job, ...patch })).isError).toBe(true);
+      }
+      setCommanderThreadResolver(() => false);
+      expect((yield* call({ ...job, hidden: true })).isError).toBe(true);
+      expect(commands).toEqual([]);
+    } finally {
+      setCommanderThreadResolver(() => false);
+    }
+  }).pipe(Effect.scoped, Effect.provide(tools(commands)));
+});

@@ -167,6 +167,7 @@ describe("makeCommanderAutomation", () => {
       const appendActivity = vi.fn(async () => undefined);
       const dispatch = vi.fn(async () => undefined);
       const enqueue = vi.fn(async () => undefined);
+      const settleAssignment = vi.fn(async () => undefined);
       const automation = makeCommanderAutomation({
         triggers: store,
         activityLog: { appendActivity },
@@ -174,6 +175,7 @@ describe("makeCommanderAutomation", () => {
         judgeFor: () => async () => ({ matchesGoal: false }),
         commanderThread: async () => commanderThreadFake,
         agentInbox: { ...agentInboxFake, enqueue },
+        settleAssignment,
         readAgent: async () => ({ sessionStatus: "running", lastError: null }),
         isActiveCommander: async () => true,
         newId: () => "x",
@@ -191,11 +193,13 @@ describe("makeCommanderAutomation", () => {
         escalated: false,
       }));
       expect(enqueue).not.toHaveBeenCalled();
+      expect(settleAssignment).not.toHaveBeenCalled();
       expect(dispatch).not.toHaveBeenCalled();
       await automation.handleOrchestrationEvent({
         type: "thread.session-set",
         payload: { threadId: "bg-2", session: { threadId: "bg-2", status: "error", lastError: "crash" } },
       } as unknown as OrchestrationEvent);
+      expect(settleAssignment).toHaveBeenCalledExactlyOnceWith("bg-2", "failed");
       expect(enqueue).toHaveBeenCalledExactlyOnceWith({ commanderId: "cmd", threadId: "bg-2", text: "Thread bg-2 failed: crash" });
       expect(dispatch).not.toHaveBeenCalled();
     } finally {

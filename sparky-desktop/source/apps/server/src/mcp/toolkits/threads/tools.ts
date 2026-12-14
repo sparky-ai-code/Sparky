@@ -80,7 +80,7 @@ export const ReadThreadTool = Tool.make("sparky_thread_read", {
 
 export const CreateThreadTool = Tool.make("sparky_thread_create", {
   description:
-    "Create a thread in any project, including folders without Git. Omit projectId to use the calling thread\'s project (including project-free chats); provide a projectId from sparky_threads_list for another backend environment. Omit workspaceMode (defaults to current) to use the project folder directly, with no branch/worktree required; this works even when Git is unavailable. existing/new require a Git repository and registered branch/worktree information from sparky_project_branches. existing reuses an exact listed branch and worktree; new creates an isolated Git worktree from required baseBranch with optional branch name. Use sparky_thread_models to select provider-supported model/reasoning/context options. Set initialMessage to start the new agent immediately; otherwise it remains idle. Its first message includes the calling agent\'s reply address (threadId and environmentId).",
+    "Create a thread in any project, including folders without Git. Omit projectId to use the calling thread's project (including project-free chats); provide a projectId from sparky_threads_list for another backend environment. Omit workspaceMode (defaults to current) to use the project folder directly, with no branch/worktree required; this works even when Git is unavailable. existing/new require a Git repository and registered branch/worktree information from sparky_project_branches. existing reuses an exact listed branch and worktree; new creates an isolated Git worktree from required baseBranch with optional branch name. Use sparky_thread_models to select provider-supported model/reasoning/context options. Set initialMessage to start the new agent immediately; otherwise it remains idle. Its first message includes the calling agent's reply address (threadId and environmentId).",
   parameters: Schema.Struct({
     environmentId: Schema.optional(Schema.String),
     projectId: Schema.optional(NonEmptyText),
@@ -91,6 +91,16 @@ export const CreateThreadTool = Tool.make("sparky_thread_create", {
     worktreePath: Schema.optional(NonEmptyText),
     modelSelection: Schema.optional(ModelSelection),
     initialMessage: Schema.optional(NonWhitespaceText),
+    assignmentId: Schema.optional(
+      Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,119}$/)),
+    ).annotate({
+      description: "Stable work ID for a Commander's local, hidden, same-project initial turn in the current workspace. Reuse on replay to return its worker, never another copy. Use distinct IDs for distinct tasks.",
+    }),
+    assignmentAttempt: Schema.optional(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(1000)),
+    ).annotate({
+      description: "Defaults to 1. Only request the next number after a confirmed failure and explicit direction to retry. Silence is not a failure.",
+    }),
     hidden: Schema.optional(Schema.Boolean).annotate({
       description: "Run as a hidden background thread: no sidebar entry and no notifications.",
     }),

@@ -50,8 +50,12 @@ export function markdownToSpeechText(markdown: string): string {
   text = stripFencedBlocks(text);
   text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  text = text.replace(/`([^`]*)`/g, "$1");
-  text = text.replace(/<[^>]+>/g, " ");
+  // Match code spans before tags so a compact comparison isn't mistaken for markup.
+  // Quoted attribute values can themselves contain angle brackets.
+  text = text.replace(
+    /`([^`]*)`|<[!?][^<>]*>|<\/?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>/g,
+    (_, code: string | undefined) => code ?? " ",
+  );
 
   text = text.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "");
   text = text

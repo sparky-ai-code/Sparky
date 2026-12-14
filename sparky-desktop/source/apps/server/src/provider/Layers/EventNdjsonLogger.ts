@@ -156,11 +156,13 @@ const makeThreadWriter = Effect.fn("makeThreadWriter")(function* (input: {
     }),
   }).pipe(Effect.provideService(Scope.Scope, scope));
 
-  const loggerLayer = Logger.layer([batchedLogger], { mergeWithExisting: false });
+  // The writer scope already owns the batcher. Override only the logger set so
+  // each event keeps the caller's clock and log level without rebuilding a layer.
+  const withThreadLogger = Effect.provideService(Logger.CurrentLoggers, new Set([batchedLogger]));
 
   return {
     writeMessage(message: string) {
-      return Effect.log(message).pipe(Effect.provide(loggerLayer));
+      return Effect.log(message).pipe(withThreadLogger);
     },
     close() {
       return Scope.close(scope, Exit.void);

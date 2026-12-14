@@ -1,16 +1,10 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-const workspace = await mkdtemp(join(tmpdir(), "sparky-stream-smoke-"));
-await writeFile(join(workspace, "README.md"), "Sparky tool streaming works.\n", "utf8");
-const binary = process.argv[2]
-  ? resolve(process.argv[2])
-  : resolve("target", "release", process.platform === "win32" ? "sparky.exe" : "sparky");
+import { withMockProvider } from "./smoke-cli.mjs";
+
 let requestCount = 0;
-const server = createServer((_request, response) => {
+function respond(_request, response) {
   requestCount += 1;
   response.writeHead(200, {
     "content-type": "text/event-stream",
@@ -39,57 +33,12 @@ const server = createServer((_request, response) => {
     response.write('data: {"choices":[{"delta":{"content":"lo"}}]}\n\n');
   }, 350);
   setTimeout(() => response.end("data: [DONE]\n\n"), 600);
-});
+}
 
-await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
-const address = server.address();
-if (!address || typeof address === "string") throw new Error("Mock server did not bind a TCP port");
-
-const startedAt = Date.now();
-const events = [];
-let stdoutBuffer = "";
-let stderr = "";
-const child = spawn(
-  binary,
-  [
-    "--json-stream",
-    "--provider",
-    "openai",
-    "--model",
-    "mock-stream-model",
-    "--base-url",
-    `http://127.0.0.1:${address.port}/v1`,
-    "--cwd",
-    workspace,
-    "--prompt",
-    "Say hello",
-  ],
-  {
-    env: { ...process.env, OPENAI_API_KEY: "stream-smoke-key" },
-    windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
-  },
-);
-child.stdout.setEncoding("utf8");
-child.stderr.setEncoding("utf8");
-child.stdout.on("data", (chunk) => {
-  stdoutBuffer += chunk;
-  let lineEnd = stdoutBuffer.indexOf("\n");
-  while (lineEnd >= 0) {
-    const line = stdoutBuffer.slice(0, lineEnd).trim();
-    stdoutBuffer = stdoutBuffer.slice(lineEnd + 1);
-    if (line) events.push({ at: Date.now() - startedAt, value: JSON.parse(line) });
-    lineEnd = stdoutBuffer.indexOf("\n");
-  }
+const events = await withMockProvider("stream", respond, async ({ workspace, runPrompt }) => {
+  await writeFile(join(workspace, "README.md"), "Sparky tool streaming works.\n", "utf8");
+  return runPrompt("Say hello");
 });
-child.stderr.on("data", (chunk) => {
-  stderr += chunk;
-});
-
-const exitCode = await new Promise((resolveExit) => child.once("close", resolveExit));
-server.close();
-await rm(workspace, { recursive: true, force: true });
-if (exitCode !== 0) throw new Error(stderr || `Sparky exited with code ${exitCode}`);
 
 const deltas = events.filter((event) => event.value.type === "delta");
 const result = events.find((event) => event.value.type === "result");
@@ -116,7 +65,7 @@ if (
 if (deltas.map((event) => event.value.delta).join("") !== "Hello") {
   throw new Error(`Expected two streamed deltas, received ${JSON.stringify(events)}`);
 }
-if (!result || result.value.response !== "Hello" || result.at <= deltas.at(-1).at) {
+if (!result || result.value.response !== "Hello" || events.indexOf(result) <= events.indexOf(deltas.at(-1))) {
   throw new Error(`Expected the final result after the deltas, received ${JSON.stringify(events)}`);
 }
 if (deltas.length < 2 || deltas[1].at - deltas[0].at < 150) {

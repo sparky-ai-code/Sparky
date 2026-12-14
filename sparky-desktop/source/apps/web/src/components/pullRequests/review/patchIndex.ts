@@ -4,8 +4,9 @@ export interface PatchFile {
   readonly title: string;
   readonly raw: string;
   readonly header: string;
-  readonly hunks: ReadonlyArray<string>;
+  readonly hunks: ReadonlyArray<{ readonly text: string; readonly offset: number }>;
   readonly first: number;
+  readonly offset: number;
   readonly comparable: boolean;
 }
 
@@ -41,7 +42,7 @@ function validHunk(text: string): boolean {
   return changed && before === 0 && after === 0;
 }
 
-function indexFile(raw: string, first: number): PatchFile {
+function indexFile(raw: string, first: number, offset: number): PatchFile {
   const [header = "", ...parts] = raw.split(/(?=^@@ )/m);
   const meta = header.split("\n");
   const from = meta
@@ -62,7 +63,14 @@ function indexFile(raw: string, first: number): PatchFile {
         : label;
   // A text hunk may be readable but still unsuitable for cross-range
   // matching (e.g. renames, quoted names, unusual file headers).
-  const hunks = parts.every(validHunk) ? parts : [];
+  let at = offset + header.length;
+  const hunks = parts.every(validHunk)
+    ? parts.map((text) => {
+        const start = at;
+        at += text.length;
+        return { text, offset: start };
+      })
+    : [];
   const comparable =
     hunks.length > 0 &&
     title.length > 0 &&
@@ -71,15 +79,17 @@ function indexFile(raw: string, first: number): PatchFile {
     (to === `b/${title}` || to === "/dev/null") &&
     from !== to &&
     !raw.includes("\uFFFD");
-  return { title, raw, header, hunks, first, comparable };
+  return { title, raw, header, hunks, first, offset, comparable };
 }
 
 export function indexPatch(diff: string): PatchIndex {
   const files: PatchFile[] = [];
   let hunkCount = 0;
+  let offset = 0;
   if (diff.startsWith("diff --git ")) {
     for (const raw of diff.split(/(?=^diff --git )/m)) {
-      const file = indexFile(raw, hunkCount);
+      const file = indexFile(raw, hunkCount, offset);
+      offset += raw.length;
       files.push(file);
       hunkCount += file.hunks.length;
     }

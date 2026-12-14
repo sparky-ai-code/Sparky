@@ -20,7 +20,9 @@ describe("pull request file and hunk index", () => {
     const index = indexPatch(patch);
     expect(index.files.map((file) => file.raw).join("")).toBe(patch);
     expect(index.hunkCount).toBe(3);
-    expect(index.files[0]?.hunks).toEqual([one, two]);
+    expect(index.files[0]?.hunks.map((hunk) => hunk.text)).toEqual([one, two]);
+    const offset = index.files[0]?.hunks[1]?.offset;
+    expect(patch.slice(offset, chart.length)).toBe(two);
     expect(index.files[1]?.first).toBe(2);
     expect(nextUnread(index.files, new Set([0]), 0)).toBe(1);
   });
@@ -47,7 +49,7 @@ describe("pull request file and hunk index", () => {
     const index = indexPatch(deleted + created);
     expect(index.files.map((file) => file.title)).toEqual(["a", "b"]);
     expect(index.hunkCount).toBe(2);
-    expect(index.files[0]?.hunks[0]).toContain("No newline");
+    expect(index.files[0]?.hunks[0]?.text).toContain("No newline");
   });
 
   it("does not mistake a diff marker in added source code for a new file", () => {

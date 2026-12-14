@@ -1,106 +1,79 @@
 import type { OrchestrationThreadActivity } from "@sparky/contracts";
 
-import { estimateModelApiCostUsd, hasModelApiPricing } from "~/account/modelApiPricing";
+import { readUsageRequest, uniqueUsageActivities, type UsageRequest } from "~/account/requestUsage";
 
-export type ThreadUsageModelBreakdown = {
+type UsageTotals = Pick<
+  UsageRequest,
+  | "inputTokens"
+  | "cachedInputTokens"
+  | "cacheReported"
+  | "freshInputTokens"
+  | "outputTokens"
+  | "reasoningOutputTokens"
+  | "totalTokens"
+  | "costUsd"
+>;
+
+export type ThreadUsageModelBreakdown = UsageTotals & {
   readonly model: string;
-  readonly inputTokens: number;
-  readonly cachedInputTokens: number;
-  readonly outputTokens: number;
-  readonly reasoningOutputTokens: number;
-  readonly totalTokens: number;
-  readonly costUsd: number;
 };
 
 export type ThreadUsageSummary = {
   readonly totalTokens: number;
-  readonly costUsd: number;
+  readonly costUsd: number | undefined;
   readonly byModel: ReadonlyArray<ThreadUsageModelBreakdown>;
+  readonly requests: ReadonlyArray<UsageRequest>;
 };
 
-function readCount(payload: Record<string, unknown>, key: string): number | undefined {
-  const value = payload[key];
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
-function sumOptional(current: number | undefined, next: number | undefined): number | undefined {
-  if (next === undefined) return current;
-  return (current ?? 0) + next;
+function addKnown(left: number | undefined, right: number | undefined) {
+  return left === undefined || right === undefined ? undefined : left + right;
 }
 
 /**
- * Aggregates per-request `last*` usage from `context-window.updated` activities
- * (the same per-request deltas the account telemetry sums per turn) into thread
- * totals. Returns null when there is no usage, when the model has no list
- * pricing, or when the input/output breakdown is incomplete, so the chip can
- * hide instead of showing a partial or guessed cost.
- *
- * Activities carry no model id, so all usage is attributed to `model`, the
- * thread's current model selection. A mid-thread model switch is therefore
- * priced at the current model's rates.
+ * Keep historical costs immutable even if the user changes models or the price
+ * list changes later. Never present a partial sum as a complete thread cost.
  */
 export function deriveThreadUsageSummary(input: {
   readonly activities: ReadonlyArray<OrchestrationThreadActivity> | undefined;
-  readonly model: string | undefined;
 }): ThreadUsageSummary | null {
-  const { activities, model } = input;
-  if (!model || !activities || !hasModelApiPricing(model)) return null;
-
-  let inputTokens: number | undefined;
-  let cachedInputTokens: number | undefined;
-  let outputTokens: number | undefined;
-  let reasoningOutputTokens: number | undefined;
-  let usedTotal: number | undefined;
-
-  for (const activity of activities) {
-    if (activity.kind !== "context-window.updated") continue;
-    const payload = activity.payload;
-    if (typeof payload !== "object" || payload === null) continue;
-    const record = payload as Record<string, unknown>;
-    const activityInput = readCount(record, "lastInputTokens");
-    const activityOutput = readCount(record, "lastOutputTokens");
-    const activityUsed = readCount(record, "lastUsedTokens");
-    // Reject before accumulating: a partial pair cannot be priced, and a
-    // total without its input breakdown would add tokens that carry no cost.
-    if ((activityInput === undefined) !== (activityOutput === undefined)) return null;
-    if (activityUsed !== undefined && activityInput === undefined) return null;
-    inputTokens = sumOptional(inputTokens, activityInput);
-    cachedInputTokens = sumOptional(cachedInputTokens, readCount(record, "lastCachedInputTokens"));
-    outputTokens = sumOptional(outputTokens, activityOutput);
-    reasoningOutputTokens = sumOptional(
-      reasoningOutputTokens,
-      readCount(record, "lastReasoningOutputTokens"),
-    );
-    usedTotal = sumOptional(usedTotal, activityUsed);
+  const requests: UsageRequest[] = [];
+  const byModel = new Map<string | undefined, ThreadUsageModelBreakdown>();
+  let totalTokens = 0;
+  let costUsd: number | undefined = 0;
+  for (const activity of uniqueUsageActivities(input.activities ?? [])) {
+    const request = readUsageRequest(activity);
+    if (request === undefined) continue;
+    if (request === null) return null;
+    requests.push(request);
+    totalTokens += request.totalTokens;
+    costUsd = addKnown(costUsd, request.costUsd);
+    if (
+      !Number.isSafeInteger(totalTokens) ||
+      (costUsd !== undefined && !Number.isFinite(costUsd))
+    ) {
+      return null;
+    }
+    const prior = byModel.get(request.reportedModel);
+    byModel.set(request.reportedModel, {
+      model: request.reportedModel ?? "Unverified",
+      inputTokens: request.inputTokens + (prior?.inputTokens ?? 0),
+      cachedInputTokens: request.cachedInputTokens + (prior?.cachedInputTokens ?? 0),
+      cacheReported: request.cacheReported && (prior?.cacheReported ?? true),
+      freshInputTokens: addKnown(prior ? prior.freshInputTokens : 0, request.freshInputTokens),
+      outputTokens: request.outputTokens + (prior?.outputTokens ?? 0),
+      reasoningOutputTokens: request.reasoningOutputTokens + (prior?.reasoningOutputTokens ?? 0),
+      totalTokens: request.totalTokens + (prior?.totalTokens ?? 0),
+      costUsd: addKnown(prior ? prior.costUsd : 0, request.costUsd),
+    });
   }
-
-  if (inputTokens === undefined || outputTokens === undefined) return null;
-
-  const breakdown = {
-    inputTokens,
-    cachedInputTokens: cachedInputTokens ?? 0,
-    outputTokens,
-    reasoningOutputTokens: reasoningOutputTokens ?? 0,
-  };
-  const costUsd = estimateModelApiCostUsd(model, breakdown);
-  if (costUsd === undefined) return null;
-
-  const totalTokens =
-    usedTotal ??
-    breakdown.inputTokens +
-      breakdown.cachedInputTokens +
-      breakdown.outputTokens +
-      breakdown.reasoningOutputTokens;
-
-  return {
-    totalTokens,
-    costUsd,
-    byModel: [{ model, ...breakdown, totalTokens, costUsd }],
-  };
+  return requests.length
+    ? { totalTokens, costUsd, byModel: [...byModel.values()], requests }
+    : null;
 }
 
 /** Compact USD label: "~$1.40", or "<$0.01" for very small non-zero costs. */
-export function formatThreadCostUsd(costUsd: number): string {
+export function formatThreadCostUsd(costUsd: number | undefined): string {
+  if (costUsd === undefined) return "Not priced";
   if (costUsd > 0 && costUsd < 0.01) return "<$0.01";
   return `~$${costUsd.toFixed(2)}`;
 }

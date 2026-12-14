@@ -1730,5 +1730,68 @@
     "cwd": "sparky-desktop/source/apps/web",
     "file": "src/components/chat/threadUsage.logic.test.ts",
     "testName": "splits inclusive cached input and additive cache reads without charging twice"
+  },
+  {
+    "id": "execution.pause-durable",
+    "ideaIds": [
+      "F08K"
+    ],
+    "cwd": "sparky-desktop/source/packages/client-runtime",
+    "file": "src/connection/registry.test.ts",
+    "testName": "holds a saved route through backoff and a restart until one explicit resume"
+  },
+  {
+    "id": "execution.pause-isolated",
+    "ideaIds": [
+      "F08K"
+    ],
+    "cwd": "sparky-desktop/source/packages/client-runtime",
+    "file": "src/connection/registry.test.ts",
+    "testName": "pauses one of five routes without removing SSH, cached state, or other leases"
+  },
+  {
+    "id": "execution.recovery-controls",
+    "ideaIds": [
+      "F08K"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/settings/ConnectionRecovery.logic.test.tsx",
+    "testName": "renders distinct retry, pause and forget controls with a dated next attempt"
+  },
+  {
+    "id": "execution.last-response",
+    "ideaIds": [
+      "F08I"
+    ],
+    "cwd": "sparky-desktop/source/packages/client-runtime",
+    "file": "src/connection/supervisor.test.ts",
+    "testName": "retains the last confirmed heartbeat when a later transport fails"
+  },
+  {
+    "id": "execution.relay-evidence",
+    "ideaIds": [
+      "F08I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/settings/ConnectionRecovery.logic.test.tsx",
+    "testName": "distinguishes relay loss from a dead host and labels previously live threads as cached"
+  },
+  {
+    "id": "execution.thread-sync",
+    "ideaIds": [
+      "F08I"
+    ],
+    "cwd": "sparky-desktop/source/apps/web",
+    "file": "src/components/settings/ConnectionRecovery.logic.test.tsx",
+    "testName": "reports interrupted thread-list sync separately from a connected server and clears after recovery"
+  },
+  {
+    "id": "execution.forward-recovery",
+    "ideaIds": [
+      "F08A"
+    ],
+    "cwd": "sparky-desktop/source/packages/ssh",
+    "file": "src/tunnel.test.ts",
+    "testName": "leaves a slow server alone and repairs only a confirmed lost local forward"
   }
 ]

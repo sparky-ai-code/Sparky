@@ -50,13 +50,18 @@ pub struct MemoryStore {
 }
 
 fn contains_sensitive_value(value: &str) -> bool {
-    [
-        Regex::new(r"(?i)(api[_ -]?key|token|password|secret|private[_ -]?key)\s*[:=]").unwrap(),
-        Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
-        Regex::new(r"\b(sk|ghp|xoxb|AKIA)[A-Za-z0-9_-]{12,}\b").unwrap(),
-    ]
-    .iter()
-    .any(|pattern| pattern.is_match(value))
+    use std::sync::OnceLock;
+
+    static PATTERNS: OnceLock<[Regex; 3]> = OnceLock::new();
+    let patterns = PATTERNS.get_or_init(|| {
+        [
+            Regex::new(r"(?i)(api[_ -]?key|token|password|secret|private[_ -]?key)\s*[:=]")
+                .unwrap(),
+            Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
+            Regex::new(r"\b(sk|ghp|xoxb|AKIA)[A-Za-z0-9_-]{12,}\b").unwrap(),
+        ]
+    });
+    patterns.iter().any(|pattern| pattern.is_match(value))
 }
 
 fn validate_memory(title: &str, content: &str) -> anyhow::Result<()> {
@@ -545,6 +550,20 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("secret"));
+    }
+
+    #[test]
+    fn reused_patterns_check_each_input_independently() {
+        for value in [
+            "Api-Key: example",
+            "-----BEGIN TEST PRIVATE KEY-----",
+            "sk____________",
+        ] {
+            assert!(validate_memory("Example", value).is_err());
+            assert!(validate_memory("Example", "Review the release checklist").is_ok());
+        }
+        // Keep scanning title and body as a single value, including the separator.
+        assert!(validate_memory("Password", "= example").is_err());
     }
 
     #[tokio::test]

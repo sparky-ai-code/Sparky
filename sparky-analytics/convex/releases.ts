@@ -8,7 +8,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { matchDraftUploads } from "./releaseUploads";
+import { findReleaseAsset, matchDraftUploads } from "./releaseUploads";
 
 const ADMIN_EMAIL = "soliamanmagbari@gmail.com";
 const MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024;
@@ -517,7 +517,7 @@ export const publishAwsInternal = internalMutation({
 });
 
 export const asset = query({
-  args: { channel: channelValidator, name: v.optional(v.string()) },
+  args: { channel: channelValidator, name: v.optional(v.string()), platform: v.optional(platformValidator) },
   returns: v.union(v.object({
     release: publicReleaseValidator,
     name: v.string(),
@@ -528,7 +528,7 @@ export const asset = query({
   handler: async (ctx, args) => {
     const release = await pointedRelease(ctx, args.channel);
     if (!release) return null;
-    const file = args.name ? release.files.find((candidate) => candidate.name === args.name) : null;
+    const file = args.name ? findReleaseAsset(release.files, { name: args.name, platform: args.platform }) : null;
     if (!file) return null;
     const urls = await Promise.all(file.chunks.map((chunk) => ctx.storage.getUrl(chunk.storageId)));
     if (urls.some((url) => !url)) return null;

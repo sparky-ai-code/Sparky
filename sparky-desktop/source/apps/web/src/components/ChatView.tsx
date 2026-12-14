@@ -227,6 +227,7 @@ import {
 } from "../queuedTurnStore";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
+import { SelectiveHandoffDialog } from "./chat/SelectiveHandoffDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { RevertCheckpointDialog, type RevertCheckpointRequest } from "./RevertCheckpointDialog";
 import { MessagesTimeline, type MessageFocusRequest } from "./chat/MessagesTimeline";
@@ -1494,7 +1495,7 @@ function ChatViewContent(props: ChatViewProps) {
     if (serverThread === null) return null;
     const messages = prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages);
     // Live hidden turns are known from their start, before any reply has arrived.
-    const hiddenTurnIds = new Set<string>(serverThread.hiddenTurnIds ?? []);
+    const hiddenTurnIds = new Set<TurnId>(serverThread.hiddenTurnIds ?? []);
     for (const message of messages) {
       if (message.hidden === true && message.turnId !== null) {
         hiddenTurnIds.add(message.turnId);
@@ -1504,6 +1505,7 @@ function ChatViewContent(props: ChatViewProps) {
       ...serverThread,
       // Counted before hidden messages are removed, for the handoff truncation check.
       loadedMessageCount: messages.length,
+      hiddenTurnIds: [...hiddenTurnIds],
       messages: messages.filter((message) => message.hidden !== true),
       activities: serverThread.activities.filter(
         (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),
@@ -5900,6 +5902,24 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const canContinueInNewThread =
     visibleServerThread !== null && canContinueThreadInNewDraft(visibleServerThread);
+  const [handoffThreadKey, setHandoffThreadKey] = useState<string | null>(null);
+  const canChooseHandoff =
+    canContinueInNewThread &&
+    activeEnvironmentBootstrapComplete &&
+    visibleServerThread !== null &&
+    activeProject !== null &&
+    activeProject.id === visibleServerThread.projectId &&
+    activeProject.environmentId === visibleServerThread.environmentId;
+  if (
+    handoffThreadKey !== null &&
+    (handoffThreadKey !== activeThreadKey || !canChooseHandoff || hasPendingUserMessage)
+  ) {
+    setHandoffThreadKey(null);
+  }
+  const onChooseHandoff = useCallback(
+    () => setHandoffThreadKey(activeThreadKey),
+    [activeThreadKey],
+  );
   const onContinueInNewThread = useCallback(() => {
     if (!visibleServerThread || !canContinueThreadInNewDraft(visibleServerThread)) {
       return;
@@ -6456,6 +6476,24 @@ function ChatViewContent(props: ChatViewProps) {
       ref={chatRootRef}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
+      {handoffThreadKey !== null &&
+      handoffThreadKey === activeThreadKey &&
+      canChooseHandoff &&
+      !hasPendingUserMessage &&
+      activeProject &&
+      visibleServerThread ? (
+        <SelectiveHandoffDialog
+          key={handoffThreadKey}
+          thread={visibleServerThread}
+          projectName={activeProject.title}
+          logicalProjectKey={deriveLogicalProjectKeyFromSettings(
+            activeProject,
+            projectGroupingSettings,
+          )}
+          handleNewThread={handleNewThread}
+          onClose={() => setHandoffThreadKey(null)}
+        />
+      ) : null}
       {rightPanelOpen && !shouldUsePlanSidebarSheet ? panelLayoutControls : null}
       <div
         className={cn(
@@ -6488,6 +6526,7 @@ function ChatViewContent(props: ChatViewProps) {
             threadEnvironmentId={activeThread.environmentId}
             activeThreadId={activeThread.id}
             {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
+            {...(canChooseHandoff ? { onChooseHandoff } : {})}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
             activeProjectId={activeProject?.id}

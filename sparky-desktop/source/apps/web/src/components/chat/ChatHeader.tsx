@@ -64,6 +64,7 @@ interface ChatHeaderProps {
   ) => Promise<ProjectScriptActionResult>;
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   onContinueInNewThread?: () => void;
+  onChooseHandoff?: () => void;
 }
 
 export function shouldShowOpenInPicker(input: {
@@ -121,6 +122,7 @@ export const ChatHeader = memo(function ChatHeader({
   onUpdateProjectScript,
   onDeleteProjectScript,
   onContinueInNewThread,
+  onChooseHandoff,
 }: ChatHeaderProps) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const navigate = useNavigate();
@@ -197,6 +199,11 @@ export const ChatHeader = memo(function ChatHeader({
     <>
       {onContinueInNewThread ? (
         <MenuItem onClick={onContinueInNewThread}>Continue in new thread</MenuItem>
+      ) : null}
+      {onChooseHandoff ? (
+        <MenuItem onClick={onChooseHandoff} disabled={hasPendingUserMessage}>
+          Choose handoff context…
+        </MenuItem>
       ) : null}
       <MenuItem disabled={hasPendingUserMessage} onClick={() => void copyThreadMarkdown(threadRef)}>
         Copy thread as Markdown

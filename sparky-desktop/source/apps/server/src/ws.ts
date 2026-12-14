@@ -141,6 +141,7 @@ import * as GitHubCli from "./sourceControl/GitHubCli.ts";
 import * as GitLabCli from "./sourceControl/GitLabCli.ts";
 import * as SourceControlProviderRegistry from "./sourceControl/SourceControlProviderRegistry.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
+import { worktreeError } from "./vcs/WorktreeSafety.ts";
 import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
@@ -416,7 +417,8 @@ function matchCheckpointRevertOutcome(
       "turnCount" in payload &&
       payload.turnCount === input.turnCount
     ) {
-      const detail = "detail" in payload && typeof payload.detail === "string" ? payload.detail : "";
+      const detail =
+        "detail" in payload && typeof payload.detail === "string" ? payload.detail : "";
       return { _tag: "failed", detail };
     }
   }
@@ -497,6 +499,7 @@ const RPC_REQUIRED_SCOPE = new Map<string, AuthEnvironmentScope>([
   [WS_METHODS.gitPreparePullRequestThread, AuthOrchestrationOperateScope],
   [WS_METHODS.vcsListRefs, AuthOrchestrationReadScope],
   [WS_METHODS.vcsCreateWorktree, AuthOrchestrationOperateScope],
+  [WS_METHODS.vcsInspectWorktree, AuthOrchestrationOperateScope],
   [WS_METHODS.vcsRemoveWorktree, AuthOrchestrationOperateScope],
   [WS_METHODS.vcsCreateRef, AuthOrchestrationOperateScope],
   [WS_METHODS.vcsSwitchRef, AuthOrchestrationOperateScope],
@@ -2476,10 +2479,33 @@ const makeWsRpcLayer = (
             gitWorkflow.createWorktree(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
             { "rpc.aggregate": "vcs" },
           ),
+        [WS_METHODS.vcsInspectWorktree]: (input) =>
+          observeRpcEffect(WS_METHODS.vcsInspectWorktree, gitWorkflow.inspectWorktree(input), {
+            "rpc.aggregate": "vcs",
+          }),
         [WS_METHODS.vcsRemoveWorktree]: (input) =>
           observeRpcEffect(
             WS_METHODS.vcsRemoveWorktree,
-            gitWorkflow.removeWorktree(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
+            // Shell snapshots omit hidden and archived threads. Query only the
+            // live owner paths, at removal time, so neither can lose its folder.
+            gitWorkflow
+              .removeWorktree(
+                input,
+                heartbeatSql<{ path: string }>`
+                SELECT worktree_path AS path FROM projection_threads
+                WHERE deleted_at IS NULL AND worktree_path IS NOT NULL
+                UNION SELECT workspace_root AS path FROM projection_projects
+                WHERE deleted_at IS NULL
+              `.pipe(
+                  Effect.map((rows) => rows.map((row) => row.path)),
+                  Effect.mapError(() =>
+                    worktreeError(input.cwd, "Could not verify the worktree owners."),
+                  ),
+                ),
+              )
+              .pipe(
+                Effect.tap(() => refreshGitStatus(input.cwd).pipe(Effect.ignore({ log: true }))),
+              ),
             { "rpc.aggregate": "vcs" },
           ),
         [WS_METHODS.vcsCreateRef]: (input) =>

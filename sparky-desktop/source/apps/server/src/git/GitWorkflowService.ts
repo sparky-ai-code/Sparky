@@ -21,6 +21,8 @@ import {
   type GitPullRequestRefInput,
   type VcsPullResult,
   type VcsRemoveWorktreeInput,
+  type VcsInspectWorktreeInput,
+  type VcsInspectWorktreeResult,
   type GitResolvePullRequestResult,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
@@ -82,8 +84,12 @@ export class GitWorkflowService extends Context.Service<
       { readonly commitSha: string; readonly remoteRefName: string },
       GitCommandError
     >;
+    readonly inspectWorktree: (
+      input: VcsInspectWorktreeInput,
+    ) => Effect.Effect<VcsInspectWorktreeResult, GitCommandError>;
     readonly removeWorktree: (
       input: VcsRemoveWorktreeInput,
+      readOwners?: Effect.Effect<ReadonlyArray<string>, GitCommandError>,
     ) => Effect.Effect<void, GitCommandError>;
     readonly createRef: (
       input: VcsCreateRefInput,
@@ -313,9 +319,13 @@ export const make = Effect.gen(function* () {
       ensureGitCommand("GitWorkflowService.resolveRemoteTrackingCommit", input.cwd).pipe(
         Effect.andThen(git.resolveRemoteTrackingCommit(input)),
       ),
-    removeWorktree: (input) =>
+    inspectWorktree: (input) =>
+      ensureGitCommand("GitWorkflowService.inspectWorktree", input.cwd).pipe(
+        Effect.andThen(git.inspectWorktree(input)),
+      ),
+    removeWorktree: (input, readOwners) =>
       ensureGitCommand("GitWorkflowService.removeWorktree", input.cwd).pipe(
-        Effect.andThen(git.removeWorktree(input)),
+        Effect.andThen(git.removeWorktree(input, readOwners)),
       ),
     createRef: (input) =>
       ensureGitCommand("GitWorkflowService.createRef", input.cwd).pipe(

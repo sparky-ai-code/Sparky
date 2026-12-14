@@ -21,34 +21,24 @@ export function normalizeSearchQuery(
 
 export function scoreSubsequenceMatch(value: string, query: string): number | null {
   if (!query) return 0;
+  if (query.length >= value.length) return query === value ? 0 : null;
 
-  let queryIndex = 0;
-  let firstMatchIndex = -1;
-  let previousMatchIndex = -1;
-  let gapPenalty = 0;
+  // Keep UTF-16 code-unit positions, including when a query contains a surrogate pair.
+  const first = value.indexOf(query.charAt(0));
+  if (first === -1) return null;
 
-  for (let valueIndex = 0; valueIndex < value.length; valueIndex += 1) {
-    if (value[valueIndex] !== query[queryIndex]) {
-      continue;
-    }
-
-    if (firstMatchIndex === -1) {
-      firstMatchIndex = valueIndex;
-    }
-    if (previousMatchIndex !== -1) {
-      gapPenalty += valueIndex - previousMatchIndex - 1;
-    }
-
-    previousMatchIndex = valueIndex;
-    queryIndex += 1;
-    if (queryIndex === query.length) {
-      const spanPenalty = valueIndex - firstMatchIndex + 1 - query.length;
-      const lengthPenalty = Math.min(64, value.length - query.length);
-      return firstMatchIndex * 2 + gapPenalty * 3 + spanPenalty + lengthPenalty;
-    }
+  let last = first;
+  for (let i = 1; i < query.length; i += 1) {
+    const unit = query.charCodeAt(i);
+    do {
+      last += 1;
+      if (last === value.length) return null;
+    } while (value.charCodeAt(last) !== unit);
   }
 
-  return null;
+  // The sum of the gaps is the matched span minus the number of matched units.
+  const gaps = last - first + 1 - query.length;
+  return first * 2 + gaps * 4 + lengthPenalty(value, query);
 }
 
 function lengthPenalty(value: string, query: string): number {
@@ -59,7 +49,14 @@ function findBoundaryMatchIndex(
   value: string,
   query: string,
   boundaryMarkers: readonly string[],
+  firstIndex: number,
 ): number | null {
+  // Most fields contain a single match, so avoid building a string per marker.
+  for (const marker of boundaryMarkers) {
+    if (value.endsWith(marker, firstIndex)) return firstIndex;
+  }
+  if (value.indexOf(query, firstIndex + 1) === -1) return null;
+
   let bestIndex: number | null = null;
 
   for (const marker of boundaryMarkers) {
@@ -95,7 +92,7 @@ export function scoreQueryMatch(input: {
 }): number | null {
   const { value, query } = input;
 
-  if (!value || !query) {
+  if (!value || !query || query.length > value.length) {
     return null;
   }
 
@@ -107,22 +104,26 @@ export function scoreQueryMatch(input: {
     return input.prefixBase + lengthPenalty(value, query);
   }
 
-  if (input.boundaryBase !== undefined) {
+  // A boundary requires a literal match. Skip the marker scans on misses, but
+  // don't assume the first literal occurrence is the best boundary match.
+  const includesIndex =
+    input.boundaryBase !== undefined || input.includesBase !== undefined
+      ? value.indexOf(query)
+      : -1;
+  if (includesIndex !== -1 && input.boundaryBase !== undefined) {
     const boundaryIndex = findBoundaryMatchIndex(
       value,
       query,
       input.boundaryMarkers ?? [" ", "-", "_", "/"],
+      includesIndex,
     );
     if (boundaryIndex !== null) {
       return input.boundaryBase + boundaryIndex * 2 + lengthPenalty(value, query);
     }
   }
 
-  if (input.includesBase !== undefined) {
-    const includesIndex = value.indexOf(query);
-    if (includesIndex !== -1) {
-      return input.includesBase + includesIndex * 2 + lengthPenalty(value, query);
-    }
+  if (includesIndex !== -1 && input.includesBase !== undefined) {
+    return input.includesBase + includesIndex * 2 + lengthPenalty(value, query);
   }
 
   if (input.fuzzyBase !== undefined) {

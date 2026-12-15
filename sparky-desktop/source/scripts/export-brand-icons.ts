@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/unstable/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
+import { exportSparkyIcons } from "./export-sparky-icons.ts";
 import { BRAND_ASSET_PATHS, DEVELOPMENT_PUBLIC_ICON_OVERRIDES } from "./lib/brand-assets.ts";
 import { encodePngIco, readPngDimensions, WINDOWS_ICON_SIZES } from "./lib/icon-export.ts";
 
@@ -187,7 +188,7 @@ export class IconExportEncodingError extends Schema.TaggedErrorClass<IconExportE
   },
 ) {
   override get message(): string {
-    return `Failed to encode ICO renditions for the ${this.variant} icon.`;
+    return `Failed to export renditions for the ${this.variant} icon.`;
   }
 }
 
@@ -247,10 +248,12 @@ const ICON_VARIANTS = [
   },
 ] as const satisfies ReadonlyArray<IconVariant>;
 
+const MANUAL_MACOS_VARIANTS = ICON_VARIANTS.filter((variant) => variant.label !== "production");
+
 const MACOS_EXPORT_CODEX_PROMPT = [
-  "Use [@Computer](plugin://computer-use@openai-bundled) and the Icon Composer app to export the three macOS app icons in this repository.",
+  "Use [@Computer](plugin://computer-use@openai-bundled) and the Icon Composer app to export the development and preview macOS app icons in this repository.",
   "For each project below, use Platform: macOS pre-Tahoe, Appearance: Default, Size: 1024pt, and Scale: 1×, then save the PNG to the exact destination:",
-  ...ICON_VARIANTS.map((variant) => `- ${variant.source} -> ${variant.outputs.macos}`),
+  ...MANUAL_MACOS_VARIANTS.map((variant) => `- ${variant.source} -> ${variant.outputs.macos}`),
   "Do not resize, composite, or otherwise post-process the exported PNGs.",
   "Verify every result is 1024×1024 and has the classic macOS safe area: an 824×824 opaque body inset 100px on every side, with only Icon Composer's native shadow extending beyond it.",
 ];
@@ -596,7 +599,7 @@ const renderVariant = Effect.fn("iconExport.renderVariant")(function* (
     catch: (cause) => new IconExportEncodingError({ variant: variant.label, cause }),
   });
 
-  return new Map<string, Buffer>([
+  const assets = new Map<string, Buffer>([
     [variant.outputs.ios, ios],
     [variant.outputs.universal, ios],
     [variant.outputs.appleTouch, yield* render("iOS", 180)],
@@ -605,15 +608,27 @@ const renderVariant = Effect.fn("iconExport.renderVariant")(function* (
     [variant.outputs.faviconIco, ico],
     [variant.outputs.windowsIco, ico],
   ]);
+  // Gold is a system application icon. The app renderer and web favicons
+  // retain their original artwork regardless of the desktop packager export.
+  if (variant.label === "production") {
+    const systemIcons = yield* Effect.try({
+      try: () => exportSparkyIcons(repositoryRoot),
+      catch: (cause) => new IconExportEncodingError({ variant: variant.label, cause }),
+    });
+    for (const [path, bytes] of systemIcons) assets.set(path, bytes);
+  }
+  return assets;
 });
 
 const logManualMacOsExportInstructions = Effect.fn("iconExport.logManualMacOsExportInstructions")(
   function* () {
     yield* Console.warn(
       [
-        "macOS icons require Icon Composer's GUI-only pre-Tahoe preset and were not changed.",
+        "Development and preview macOS icons still require Icon Composer's GUI-only pre-Tahoe preset.",
         "Export each source with Platform: macOS pre-Tahoe, Appearance: Default, Size: 1024pt, Scale: 1×:",
-        ...ICON_VARIANTS.map((variant) => `- ${variant.source} -> ${variant.outputs.macos}`),
+        ...MANUAL_MACOS_VARIANTS.map(
+          (variant) => `- ${variant.source} -> ${variant.outputs.macos}`,
+        ),
         "See assets/README.md for the complete workflow.",
         "",
         "Copy/paste this prompt into Codex to perform the native exports:",

@@ -1,9 +1,14 @@
 import { EnvironmentId, UNSCOPED_CHAT_PROJECT_ID } from "@sparky/contracts";
 import { scopeProjectRef } from "@sparky/client-runtime/environment";
 import { createFileRoute } from "@tanstack/react-router";
-import { RotateCcwIcon } from "lucide-react";
+import { MessageSquareIcon, PlusIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { ThreadTabsBar } from "../components/chat/ThreadTabs";
+import { useThreadTabs } from "../components/chat/ThreadTabsProvider";
+import { isElectron } from "../env";
+import { cn } from "../lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../workspaceTitlebar";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
@@ -17,7 +22,40 @@ import {
 import { usePrimaryEnvironmentId } from "../state/environments";
 
 function ChatIndexRouteView() {
-  return <IndexDraftLanding />;
+  const { tabs } = Route.useSearch();
+  return tabs === "empty" ? <EmptyThreadWorkspace /> : <IndexDraftLanding />;
+}
+
+function EmptyThreadWorkspace() {
+  const threads = useThreadTabs();
+  return (
+    <SidebarInset className="h-svh min-h-0 overflow-hidden bg-background text-foreground md:h-dvh">
+      <header
+        className={cn(
+          "workspace-topbar border-b border-border px-3 sm:px-5",
+          isElectron && "drag-region wco:pr-[var(--workspace-native-controls-inset)]",
+          COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+        )}
+      >
+        <ThreadTabsBar />
+      </header>
+      <Empty className="flex-1">
+        <EmptyHeader className="max-w-sm">
+          <MessageSquareIcon aria-hidden="true" className="mb-2 size-5 text-muted-foreground" />
+          <EmptyTitle className="text-foreground">No thread selected</EmptyTitle>
+          <EmptyDescription className="mt-1 text-muted-foreground">
+            Open a thread from the sidebar or start a new chat.
+          </EmptyDescription>
+          {threads ? (
+            <Button size="sm" className="mt-3" onClick={() => void threads.newChat()}>
+              <PlusIcon aria-hidden="true" className="size-4" />
+              New chat
+            </Button>
+          ) : null}
+        </EmptyHeader>
+      </Empty>
+    </SidebarInset>
+  );
 }
 
 /**
@@ -109,5 +147,7 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 export const Route = createFileRoute("/_chat/")({
+  validateSearch: (search: Record<string, unknown>): { tabs?: "empty" } =>
+    search.tabs === "empty" ? { tabs: "empty" } : {},
   component: ChatIndexRouteView,
 });

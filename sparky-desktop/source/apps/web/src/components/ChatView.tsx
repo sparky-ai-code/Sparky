@@ -159,6 +159,7 @@ import { resolveSelectableProvider } from "../providerModels";
 import { serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
 import { useCommanderActions } from "../hooks/useCommanderActions";
+import { CommanderConsole } from "./CommanderConsole";
 import {
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
@@ -1536,10 +1537,14 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const isServerThread = serverThread !== null;
   const activeThread = isServerThread ? visibleServerThread : localDraftThread;
-  const { commanderThreadIds } = useCommanderActions();
+  const commanders = useCommanderActions();
+  const commanderIcon =
+    isServerThread && activeThread && activeThread.environmentId === commanders.environmentId
+      ? commanders.commanderIcons.get(activeThread.id)
+      : undefined;
   // Only Commander threads get the continued-working divider, labelled with the thread name.
   const commanderName =
-    activeThread && commanderThreadIds.has(activeThread.id)
+    activeThread && commanderIcon
       ? activeThread.title.trim() || "Commander"
       : null;
   const isUnscopedChatThread = activeThread?.projectId === UNSCOPED_CHAT_PROJECT_ID;
@@ -6469,6 +6474,29 @@ function ChatViewContent(props: ChatViewProps) {
           isRetrying={isRetryingLastTurn}
         />
         {continuedFromThread ? <ContinuedFromChip continuation={continuedFromThread} /> : null}
+        {commanderIcon && activeThreadRef ? (
+          <CommanderConsole
+            key={activeThreadKey}
+            threadRef={activeThreadRef}
+            icon={commanderIcon}
+            request={activeThread.messages
+              .findLast((message) => message.role === "user" && message.text.trim())
+              ?.text.trim()
+              .slice(0, 240)}
+            decision={
+              activePendingApproval
+                ? activePendingApproval.detail || "This Commander needs your approval."
+                : activePendingUserInput?.questions[0]?.question ?? null
+            }
+            onReview={() => scrollToEnd(true)}
+            onDraft={(text) => {
+              const inserted =
+                composerRef.current?.insertTextAtEnd(text, { ensureLeadingBoundary: true }) ?? false;
+              if (inserted) scheduleComposerFocus();
+              return inserted;
+            }}
+          />
+        ) : null}
         {/* Main content area with optional plan sidebar */}
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* Chat column */}

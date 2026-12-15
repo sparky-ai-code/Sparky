@@ -169,7 +169,29 @@ export const CommanderActivityEntry = Schema.Struct({
 });
 export type CommanderActivityEntry = typeof CommanderActivityEntry.Type;
 
+// A crew summary never carries agent prompts, messages, outputs, or provider errors.
+export const CommanderCrewMember = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  model: Schema.String,
+  updatedAt: Schema.String,
+  kind: Schema.Literals(["background", "watched"]),
+  status: Schema.Literals([
+    "approval",
+    "input",
+    "review",
+    "failed",
+    "running",
+    "starting",
+    "done",
+    "stopped",
+    "idle",
+  ]),
+});
+export type CommanderCrewMember = typeof CommanderCrewMember.Type;
+
 export const CommanderActivityListInput = Schema.Struct({
+  includeCrew: Schema.optional(Schema.Boolean),
   threadId: Schema.String,
   limit: Schema.optional(Schema.Int),
 });
@@ -177,6 +199,8 @@ export type CommanderActivityListInput = typeof CommanderActivityListInput.Type;
 
 export const CommanderActivityListResult = Schema.Struct({
   entries: Schema.Array(CommanderActivityEntry),
+  /** Absent on older servers or when not requested. Empty means there is no crew. */
+  crew: Schema.optional(Schema.Array(CommanderCrewMember)),
 });
 export type CommanderActivityListResult = typeof CommanderActivityListResult.Type;
 

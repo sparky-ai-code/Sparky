@@ -7,7 +7,7 @@ import {
   type ResolvedKeybindingsConfig,
   type ThreadId,
 } from "@sparky/contracts";
-import { scopeThreadRef } from "@sparky/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@sparky/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, memo } from "react";
 import { useGitActionsControl } from "../GitActionsControl";
@@ -27,6 +27,7 @@ import {
 } from "../ProjectScriptsControl";
 import { ProjectBadge } from "../ProjectBadge";
 import { useOpenInPicker } from "./OpenInPicker";
+import { ChatHeaderThreadTabs } from "./ThreadTabs";
 import { ThreadHeartbeatChip } from "./ThreadHeartbeatChip";
 import { ThreadUsageChip } from "./ThreadUsageChip";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -209,32 +210,38 @@ export const ChatHeader = memo(function ChatHeader({
 
   return (
     <div className="@container/header-actions flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:gap-2">
-        {activeProjectName ? (
-          <>
-            <ProjectBadge name={activeProjectName} icon={projectIcon} />
-            <span className="min-w-0 max-w-[40%] shrink truncate text-sm text-muted-foreground">
-              {activeProjectName}
-            </span>
-            <span aria-hidden="true" className="shrink-0 text-sm text-muted-foreground/50">
-              /
-            </span>
-          </>
-        ) : null}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <h2
-                aria-label={activeThreadTitle}
-                className="min-w-0 flex-1 truncate whitespace-nowrap text-sm font-medium text-foreground"
-              >
-                {formatHeaderThreadTitle(activeThreadTitle)}
-              </h2>
-            }
-          />
-          <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
-        </Tooltip>
-      </div>
+      <ChatHeaderThreadTabs
+        workspaceTabKey={scopedThreadKey(threadRef)}
+        title={activeThreadTitle}
+        fallback={
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:gap-2">
+            {activeProjectName ? (
+              <>
+                <ProjectBadge name={activeProjectName} icon={projectIcon} />
+                <span className="min-w-0 max-w-[40%] shrink truncate text-sm text-muted-foreground">
+                  {activeProjectName}
+                </span>
+                <span aria-hidden="true" className="shrink-0 text-sm text-muted-foreground/50">
+                  /
+                </span>
+              </>
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <h2
+                    aria-label={activeThreadTitle}
+                    className="min-w-0 flex-1 truncate whitespace-nowrap text-sm font-medium text-foreground"
+                  >
+                    {formatHeaderThreadTitle(activeThreadTitle)}
+                  </h2>
+                }
+              />
+              <TooltipPopup side="top">{activeThreadTitle}</TooltipPopup>
+            </Tooltip>
+          </div>
+        }
+      />
       <div
         data-chat-header-actions
         className={cn(

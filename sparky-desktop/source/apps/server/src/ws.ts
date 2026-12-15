@@ -103,6 +103,7 @@ import * as WhiteboardStore from "./whiteboardStore.ts";
 import * as DocsStore from "./docsStore.ts";
 import * as SpreadsheetStore from "./spreadsheet/spreadsheetStore.ts";
 import { toSpreadsheetSnapshot } from "./spreadsheet/formula.ts";
+import { readCommanderActivity } from "./commander/commanderCrew.ts";
 import * as CommanderService from "./commander/commanderService.ts";
 import * as CommanderRecommand from "./commander/commanderRecommand.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -2138,8 +2139,8 @@ const makeWsRpcLayer = (
         [WS_METHODS.commanderActivityList]: (input) =>
           observeRpcEffect(
             WS_METHODS.commanderActivityList,
-            CommanderService.commanderCall("activity.list", () =>
-              commanders.listActivity(input.threadId, input.limit).then((entries) => ({ entries })),
+            readCommanderActivity(commanders, config.stateDir, input).pipe(
+              Effect.provideService(SqlClient.SqlClient, heartbeatSql),
             ),
             { "rpc.aggregate": "commander" },
           ),

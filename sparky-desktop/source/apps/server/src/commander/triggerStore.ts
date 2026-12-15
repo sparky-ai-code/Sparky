@@ -120,6 +120,34 @@ function parseStoredFile(raw: string): StoredFile {
   return { version: 1, triggers, background };
 }
 
+/**
+ * Read one atomic registry snapshot without running the writer's recovery/rename
+ * path. Only an ownership record can identify a private worker. A trigger against
+ * another thread is a watch, not evidence of ownership.
+ */
+export async function readCommanderTargets(rootDir: string, commanderId: string) {
+  let file: StoredFile;
+  try {
+    file = parseStoredFile(
+      await NodeFSP.readFile(NodePath.join(rootDir, TRIGGER_STORE_FILE_NAME), "utf8"),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const targets = new Map<string, "background" | "watched">();
+  for (const trigger of file.triggers) {
+    if (trigger.commanderId === commanderId && trigger.enabled && trigger.threadId) {
+      targets.set(trigger.threadId, "watched");
+    }
+  }
+  for (const [threadId, owner] of Object.entries(file.background)) {
+    if (owner === commanderId) targets.set(threadId, "background");
+  }
+  targets.delete(commanderId);
+  return Array.from(targets, ([id, kind]) => ({ id, kind }));
+}
+
 export function createTriggerStore(input: {
   readonly rootDir: string;
   readonly now?: () => string;

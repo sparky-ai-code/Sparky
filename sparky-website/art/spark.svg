@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 91" fill="none">
+  <title>Spark, a little electric companion</title>
+  <g stroke="#101010" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m104 51 10-13 1 10 11-9-6 19-7-2-6 9" stroke-width="3.1" fill="#ffce3d"/>
+    <path d="M30 73C13 59 21 34 36 25l-5-15 19 10 7-16 9 15L89 8l-5 16c20 5 31 25 23 43L99 78H35Z" stroke-width="3.4" fill="#ffce3d"/>
+    <path d="M86 31c18 9 23 24 16 34l-14 9H43c28-4 50-14 43-43Z" stroke="none" fill="#f79b20"/>
+    <path d="m28 42 4-6m2-3 4-3m2-9 11 5 5-9" stroke="#fff7ab" stroke-width="4"/>
+    <path d="M41 44c14-4 36-4 50 2 13 6 6 25-5 26-16 3-31 2-45 0-15-3-15-23 0-28Z" stroke-width="2.8" fill="#201e1f"/>
+    <path d="M41 49q10-3 18-3" stroke="#686360" stroke-width="2.7"/>
+    <path d="M45 60q5-7 10-1m13 0q5-5 10 2" stroke="#fff" stroke-width="4.2"/>
+    <path d="M57 65q4 4 8 0" stroke="#fff" stroke-width="2.7"/>
+    <path d="M37 66h8m34 0h8" stroke="#f98562" stroke-width="3.3"/>
+    <path d="M31 68q-13-6-15 5c-1 6 2 10 8 9 3 8 13 7 17 1 6 2 10-3 8-8-2-6-10-8-18-7Zm64 1q11-5 16 2c4 5 0 12-6 12-5 7-11 6-15 1-9 2-13-5-9-11 4-6 10-6 14-4Z" stroke-width="3" fill="#fff8e6"/>
+    <path d="M23 82q-3-4 0-7m18 8q-2-3 0-6m49 7q-2-3-1-8m16 7q3-3 1-7" stroke-width="2.3"/>
+    <path d="M15 32 5 27m11 14-10 2M99 9l3-6m2 13 9-4" stroke-width="2.8"/>
+  </g>
+</svg>

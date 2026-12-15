@@ -134,6 +134,7 @@ import { CommanderIconPickerHost } from "./CommanderIconPicker";
 import { CommanderIcon } from "./CommanderIcon";
 import { commanderMenuItems, handleCommanderMenuChoice } from "./commanderMenu";
 import { CommanderRecommendMenuItem } from "./CommanderRecommendMenuItem";
+import { COMMANDER_MASCOT_ICONS } from "../lib/commanderMascots";
 import { pinCommandersToTop } from "../lib/commanderSidebar";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
@@ -572,6 +573,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const ModelProviderIcon = modelProvider?.Icon ?? null;
   const commanders = useCommanderActions();
   const commanderIcon = commanders.commanderIcons.get(thread.id) ?? null;
+  // The preset artwork has transparent padding; preserve the shared 24px slot.
+  const isCommanderMascot =
+    commanderIcon?.kind === "image" &&
+    COMMANDER_MASCOT_ICONS.some((mascot) => mascot.dataUrl === commanderIcon.dataUrl);
   // A project's icon replaces the provider icon on each of its threads. Commander still wins.
   const threadProjectIcon = useClientSettings(
     (settings) => settings.projectIcons[thread.projectId],
@@ -975,7 +980,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 role="img"
                 aria-label="Commander"
               >
-                <CommanderIcon icon={commanderIcon} />
+                <CommanderIcon
+                  icon={commanderIcon}
+                  className={isCommanderMascot ? "size-5 shrink-0" : "size-3.5"}
+                />
               </span>
             ) : threadProjectIcon ? (
               <span

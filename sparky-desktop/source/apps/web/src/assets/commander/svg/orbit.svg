@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Orbit</title>
+  <defs><clipPath id="shell"><path d="M64 19Q89 19 102 40Q115 64 98 87Q84 104 62 103Q29 101 20 76Q13 54 30 34Q44 19 64 19Z"/></clipPath></defs>
+  <g fill="none" stroke="#171521" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 76c-1-6 11-17 29-27m56-14c14-3 24-3 26 2 3 7-21 23-53 35S12 85 9 76Z" fill="#e7dbff" stroke-width="4.5"/><circle cx="110" cy="19" r="4" fill="#ffe6ab" stroke-width="2.5"/>
+    <path d="M64 19Q89 19 102 40Q115 64 98 87Q84 104 62 103Q29 101 20 76Q13 54 30 34Q44 19 64 19Z" fill="#9d85f6" stroke-width="5"/>
+    <path d="M98 28Q109 62 80 87Q69 99 40 114H125V28Z" clip-path="url(#shell)" fill="#5945a9" stroke="none"/>
+    <path d="M98 52Q116 42 120 38c4 8-19 24-53 35q-17 7-27 8l-4-8q28-7 62-21Z" fill="#e7dbff" stroke-width="3.2"/>
+    <path d="M43 48q7-5 14-4" stroke="#f7edff" stroke-width="4.2"/>
+    <path d="M36 57Q63 48 91 57Q101 63 94 80Q88 89 63 88Q39 89 33 81Q27 69 36 57Z" fill="#201e2d" stroke-width="3.8"/>
+    <path d="M40 61q7-3 14-4" stroke="#716d83" stroke-width="2.8"/>
+    <path d="M50 68v3m28-3v3" stroke="#fff" stroke-width="5.4"/>
+    <path d="M60 77q4 5 8 0" stroke="#fff" stroke-width="2.9"/>
+    <path d="M37 76h6m43 0h6" stroke="#ff998f" stroke-width="3.1"/>
+    <path d="M29 90q-10-5-14 4q-1 8 9 9q3 6 14 1q11 1 10-6q-3-9-19-8Zm69 0q10-5 14 4q1 8-9 9q-3 6-14 1q-11 1-10-6q3-9 19-8Z" fill="#fff8e9" stroke-width="3.5"/>
+    <path d="M25 103q-3-4 0-7m14 7q-3-3-1-6m51 6q3-3 1-6m14 6q3-4 0-7" stroke-width="2.3"/>
+  </g>
+</svg>

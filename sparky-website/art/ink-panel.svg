@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" preserveAspectRatio="none">
+  <title>A hand-inked city lit by a flash of lightning</title>
+  <defs>
+    <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(20)"><circle cx="2" cy="2" r="1.1"/></pattern>
+    <pattern id="w" width="9" height="13" patternUnits="userSpaceOnUse"><path d="M2 1h4v9H2z" fill="white"/></pattern>
+    <pattern id="h" width="3" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0v8" stroke="#000" stroke-width="1"/></pattern>
+    <clipPath id="frame"><path d="M2 27 874 2l323 97v423L223 558 2 486Z"/></clipPath>
+    <g id="town">
+      <path d="M0 348h8v-55h13v-8h9v8h11v40h14v-84h25v17h14v20h31v38h9v-60h34v135H0z" fill="url(#h)" stroke="black" stroke-width="2"/>
+      <path d="M0 398h14V348h25v12h12v-82l31 8v58h5v14h20v37h26v175H0z"/>
+      <path d="M17 354h19v44H17zm37-68 24 6v68H54z" fill="url(#w)"/>
+      <path d="M0 456h35v-88l44-8v183H0z" fill="white" stroke="#000" stroke-width="3"/>
+      <path d="m41 373 30-6v173H41zM0 461h28v99H0z" fill="url(#dots)"/>
+      <path d="M0 402h18v40H0zm0 91h60v-67h32v150H0Z"/>
+      <path d="M6 505h47v37H6zm59-72h24v86H65z" fill="url(#w)"/>
+      <path d="M71 278v-46m-3 18h7m-14 6h21M16 296v-20m32 112 78 32M0 377l31 18m-31-8 31 17M0 475l40-16" fill="none" stroke="black" stroke-width="1.7"/>
+    </g>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="white" d="M0 0h1200v560H0z"/>
+    <path fill="url(#dots)" d="M0 0h1200v560H0z"/>
+    <path fill="#000" d="M0 0h1200v103L950 220l250-79v55l-121 29 121 20v17l-222-9-502-2-476-39v-23l215 30L0 163v-61l240 68L0 76Z"/>
+    <g fill="white">
+      <path d="M0 60 320 191 0 101Zm0 85 289 62L0 150Zm0 13 286 58L0 171ZM0 181l286 42L0 194Zm0 49 270 4L0 261Zm0 60 270-46L0 300Zm1200-193L969 207l231-89Zm0 40L940 218l260-66zm0 43L922 231l278-45zm0 27-235 35 235-6zm0 72-271-25 271 45Z"/>
+      <path d="M-13 314q19-18 39-11c0-18 9-26 22-27-7-20 12-32 23-30q3-22 22-23l227 57v93L0 338zm1224 18q-14-12-26-10-5-22-24-18c-15-36-42-32-45-30 14-31-43-41-52-19L906 356l306 40z" stroke="black" stroke-width="1.5"/>
+      <path d="M-8 273 34 232l-20-2 71-68-37 59 25-3-59 66-6-7zm1208 6-43-35 20-10-63-45 39 44-29 6 70 58z" stroke="black" stroke-width="2"/>
+    </g>
+    <use href="#town"/>
+    <use href="#town" transform="translate(1200 -22) scale(-1 1.06)"/>
+  </g>
+  <path d="M2 27 874 2l323 97v423L223 558 2 486Z" stroke="black" fill="none" stroke-width="2.4"/>
+</svg>

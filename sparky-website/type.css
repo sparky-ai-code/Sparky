@@ -1,0 +1,12 @@
+@font-face {
+  font-family: "DM Mono";
+  src: url("art/dm-mono.woff2") format("woff2");
+  font-display: swap;
+}
+:root {
+  --display: "DM Sans", system-ui, sans-serif;
+  --mono: "DM Mono", ui-monospace, "Courier New", monospace;
+  --brand: "DM Sans", Arial, sans-serif;
+  --masthead: #070707 url("art/masthead.svg");
+  --flash: #ffda54;
+}

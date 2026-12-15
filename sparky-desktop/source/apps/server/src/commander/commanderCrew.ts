@@ -8,11 +8,27 @@ import {
   type CommanderCrewMember,
 } from "@sparky/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { commanderCall } from "./commanderService.ts";
 import type { CommanderStore } from "./commanderStore.ts";
 import { readCommanderTargets } from "./triggerStore.ts";
+
+const encodeTargets = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({ id: Schema.String, kind: Schema.Literals(["background", "watched"]) }),
+    ),
+  ),
+);
+
+const crewReadError = () =>
+  new CommanderError({
+    operation: "activity.crew",
+    reason: "storage",
+    message: "Could not read crew status.",
+  });
 
 /**
  * One bounded-column projection for the entire roster, never N thread-detail
@@ -45,6 +61,7 @@ export const readCommanderActivity = (
     });
     if (targets.length === 0) return { entries, crew: [] } satisfies CommanderActivityListResult;
 
+    const targetsJson = yield* encodeTargets(targets).pipe(Effect.mapError(crewReadError));
     const sql = yield* SqlClient.SqlClient;
     const crew = yield* sql<CommanderCrewMember>`
       SELECT t.thread_id AS threadId, t.title,
@@ -64,7 +81,7 @@ export const readCommanderActivity = (
                WHEN turn.state = 'interrupted' OR s.status IN ('stopped', 'interrupted') THEN 'stopped'
                ELSE 'idle'
              END AS status
-      FROM json_each(${JSON.stringify(targets)}) AS target
+      FROM json_each(${targetsJson}) AS target
       JOIN projection_threads AS t ON t.thread_id = json_extract(target.value, '$.id')
       JOIN projection_threads AS parent ON parent.thread_id = ${id}
       LEFT JOIN projection_thread_sessions AS s ON s.thread_id = t.thread_id
@@ -75,15 +92,6 @@ export const readCommanderActivity = (
           json_extract(target.value, '$.kind') = 'background' AND t.project_id = parent.project_id
         ))
       ORDER BY updatedAt DESC, t.thread_id
-    `.pipe(
-      Effect.mapError(
-        () =>
-          new CommanderError({
-            operation: "activity.crew",
-            reason: "storage",
-            message: "Could not read crew status.",
-          }),
-      ),
-    );
+    `.pipe(Effect.mapError(crewReadError));
     return { entries, crew } satisfies CommanderActivityListResult;
   });

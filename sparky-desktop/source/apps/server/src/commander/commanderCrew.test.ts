@@ -60,14 +60,15 @@ layer("Commander roster", (it) => {
              pending_approval_count, model_selection_json)
           VALUES (${id}, ${id}, ${id === "foreign" ? "elsewhere" : "project"}, 'x', 'y',
             ${id === "visible" || id === threadId ? 0 : 1}, ${id === "archived" ? "z" : null},
-            ${id === "deleted" ? "z" : null}, ${id === "visible" ? 1 : 0}, '{"model":"local"}')`;
+            ${id === "deleted" ? "z" : null}, ${id === "visible" ? 1 : 0},
+            ${id === "error" ? "malformed model fixture" : '{"model":"local"}'})`;
         yield* sql`INSERT INTO projection_thread_sessions
           (thread_id, status, active_turn_id, last_error, updated_at)
           VALUES (${id}, ${id === "error" ? "error" : "running"}, 'turn', 'private detail', 'y')`;
       }
       const legacy = yield* readCommanderActivity(store, dir, { threadId });
       assert.deepStrictEqual(legacy, { entries: [] });
-      yield* Effect.promise(() =>
+      const recorded = yield* Effect.promise(() =>
         store.appendActivity(threadId, {
           kind: "action",
           request: "Export ready",
@@ -79,17 +80,35 @@ layer("Commander roster", (it) => {
         }),
       );
       const result: CommanderActivityListResult = yield* read();
-      assert.notInclude(JSON.stringify(result), "private inbox error");
-      assert.equal(result.entries[0]?.inboxStatus, "failed");
-      assert.deepStrictEqual(
-        result.crew?.map((row) => [row.threadId, row.kind, row.status]),
-        [
-          ["active", "background", "running"],
-          ["error", "background", "failed"],
-          ["visible", "watched", "approval"],
-        ],
-      );
-      assert.notInclude(JSON.stringify(result), "private detail");
+      assert.deepStrictEqual(result.entries, [
+        { ...recorded, note: "The Commander could not process this message." },
+      ]);
+      assert.deepStrictEqual(result.crew, [
+        {
+          threadId: "active",
+          title: "active",
+          kind: "background",
+          status: "running",
+          model: "local",
+          updatedAt: "y",
+        },
+        {
+          threadId: "error",
+          title: "error",
+          kind: "background",
+          status: "failed",
+          model: "",
+          updatedAt: "y",
+        },
+        {
+          threadId: "visible",
+          title: "visible",
+          kind: "watched",
+          status: "approval",
+          model: "local",
+          updatedAt: "y",
+        },
+      ]);
       yield* sql`UPDATE projection_threads SET pending_user_input_count = 1 WHERE thread_id = 'active'`;
       assert.equal((yield* read()).crew?.[0]?.status, "input");
       yield* Effect.promise(() => store.uncommand(threadId));

@@ -30,15 +30,21 @@ export function fnv1a32(
   return hash >>> 0;
 }
 
+function buildNormalizedPatchCacheKey(normalizedPatch: string, scope: string): string {
+  let primary = FNV_OFFSET_BASIS_32;
+  let secondary = SECONDARY_HASH_SEED;
+  // Both hashes use the same UTF-16 units, but different seeds and factors.
+  // Keep the original 32-bit bit patterns while reading each code unit once.
+  for (let index = 0; index < normalizedPatch.length; index += 1) {
+    const unit = normalizedPatch.charCodeAt(index);
+    primary = Math.imul(primary ^ unit, FNV_PRIME_32);
+    secondary = Math.imul(secondary ^ unit, SECONDARY_HASH_MULTIPLIER);
+  }
+  return `${scope}:${normalizedPatch.length}:${(primary >>> 0).toString(36)}:${(secondary >>> 0).toString(36)}`;
+}
+
 export function buildPatchCacheKey(patch: string, scope = "diff-panel"): string {
-  const normalizedPatch = patch.trim();
-  const primary = fnv1a32(normalizedPatch, FNV_OFFSET_BASIS_32, FNV_PRIME_32).toString(36);
-  const secondary = fnv1a32(
-    normalizedPatch,
-    SECONDARY_HASH_SEED,
-    SECONDARY_HASH_MULTIPLIER,
-  ).toString(36);
-  return `${scope}:${normalizedPatch.length}:${primary}:${secondary}`;
+  return buildNormalizedPatchCacheKey(patch.trim(), scope);
 }
 
 export type RenderablePatch =
@@ -99,7 +105,7 @@ export function getRenderablePatch(
   try {
     const parsedPatches = parsePatchFiles(
       normalizedPatch,
-      buildPatchCacheKey(normalizedPatch, cacheScope),
+      buildNormalizedPatchCacheKey(normalizedPatch, cacheScope),
     );
     const files = parsedPatches.flatMap((parsedPatch) =>
       options.compactPartialHunkOffsets

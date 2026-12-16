@@ -127,11 +127,26 @@ export function insertDocsImage(
   return insertBlock(value, selection, `![${alt}](${dataUrl})`);
 }
 
-export function formatDocsUpdatedAt(iso: string, now: Date = new Date()): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const sameDay = date.toDateString() === now.toDateString();
-  return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+/** Reuse formatters within one Documents list render, not across timezone changes. */
+export function createDocsUpdatedAtFormatter(now: Date): (iso: string) => string {
+  const today = now.toDateString();
+  let timeFormatter: Intl.DateTimeFormat | undefined;
+  let dateFormatter: Intl.DateTimeFormat | undefined;
+  return (iso) => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    if (date.toDateString() === today) {
+      timeFormatter ??= new Intl.DateTimeFormat(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      return timeFormatter.format(date);
+    }
+    dateFormatter ??= new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    return dateFormatter.format(date);
+  };
 }

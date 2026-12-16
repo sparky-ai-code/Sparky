@@ -144,31 +144,39 @@ impl Tool for EditTool {
                 candidate_old_texts.push(candidate);
             }
         }
-        let matches: Vec<_> = candidate_old_texts
-            .iter()
-            .enumerate()
-            .flat_map(|(candidate_index, candidate)| {
-                content
-                    .match_indices(candidate)
-                    .map(move |(offset, _)| (candidate_index, offset))
-            })
-            .collect();
-        if matches.is_empty() {
+        // Keep only the first offset, but count every occurrence for the
+        // unchanged ambiguity diagnostic.
+        let mut first_match = None;
+        let mut match_count = 0;
+        for (candidate_index, candidate) in candidate_old_texts.iter().enumerate() {
+            for (offset, _) in content.match_indices(candidate) {
+                first_match.get_or_insert((candidate_index, offset));
+                match_count += 1;
+            }
+        }
+        let Some((candidate_index, offset)) = first_match else {
             return Ok(ToolExecutionResult::error(format!(
                 "Could not find 'old_text' in {rel_path}. The file may have changed since it was read, or the block may contain different whitespace. Read the current affected lines and retry once with a non-empty block copied exactly from that output; do not repeat the same failed edit."
             )));
-        }
-        if matches.len() > 1 {
+        };
+        if match_count > 1 {
             return Ok(ToolExecutionResult::error(format!(
                 "Found multiple occurrences ({}) of 'old_text' in {rel_path}; no changes were made. Read the affected area and retry with enough unchanged surrounding lines to identify exactly one occurrence.",
-                matches.len()
+                match_count
             )));
         }
 
-        let matched_old_text = &candidate_old_texts[matches[0].0];
+        let matched_old_text = &candidate_old_texts[candidate_index];
         let replacement_line_ending = line_ending_for_match(matched_old_text, &content);
         let normalized_new_text = normalize_line_endings(new_text, replacement_line_ending);
-        let updated = content.replacen(matched_old_text, &normalized_new_text, 1);
+        // The exact unique byte offset is already known; no second search.
+        let suffix = offset + matched_old_text.len();
+        let mut updated = String::with_capacity(
+            content.len() - matched_old_text.len() + normalized_new_text.len(),
+        );
+        updated.push_str(&content[..offset]);
+        updated.push_str(&normalized_new_text);
+        updated.push_str(&content[suffix..]);
         let diff = TextDiff::from_lines(&content, &updated)
             .unified_diff()
             .header(rel_path, rel_path)

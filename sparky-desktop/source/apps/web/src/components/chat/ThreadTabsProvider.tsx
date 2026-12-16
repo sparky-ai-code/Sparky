@@ -13,7 +13,6 @@ import {
   type ReactNode,
 } from "react";
 
-import { environmentCatalog } from "../../connection/catalog";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useCommanderActions } from "../../hooks/useCommanderActions";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
@@ -111,8 +110,7 @@ export function ThreadTabsProvider({ children }: { readonly children: ReactNode 
     () =>
       createThreadTabShellsAtom(
         [...expected, ...closedTabs].map((tab) => tab.threadRef),
-        environmentCatalog.catalogValueAtom,
-        environmentThreadShells.threadShellAtom,
+        environmentThreadShells.threadShellsAtom,
       ),
     [expected, closedTabs],
   );

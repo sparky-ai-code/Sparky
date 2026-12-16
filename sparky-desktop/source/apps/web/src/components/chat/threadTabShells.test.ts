@@ -2,6 +2,7 @@ import { scopeThreadRef, scopedThreadKey } from "@sparky/client-runtime/environm
 import { PrimaryConnectionTarget } from "@sparky/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@sparky/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@sparky/client-runtime/state/shell";
+import { createEnvironmentThreadShellAtoms } from "@sparky/client-runtime/state/threads";
 import {
   EnvironmentId,
   ProjectId,
@@ -65,20 +66,33 @@ function makeShell(ref: ScopedThreadRef, title: string, hidden = false): Environ
   };
 }
 
-describe("open and recently closed thread tab shell subscriptions", () => {
-  it("watches only the selected, environment-scoped refs and preserves identity on unrelated updates", () => {
-    const registry = AtomRegistry.make();
-    const catalog = Atom.make(makeCatalog(LOCAL, REMOTE));
-    const shellFamily = Atom.family((_key: string) =>
-      Atom.make<EnvironmentThreadShell | null>(null),
-    );
-    const shellForRef = vi.fn((ref: ScopedThreadRef) => shellFamily(scopedThreadKey(ref)));
+const makeSnapshot = (threads: ReadonlyArray<EnvironmentThreadShell>) => ({
+  threads,
+  projects: [],
+  snapshotSequence: 1,
+  updatedAt: "2026-01-01T00:00:00.000Z",
+});
+
+function makeHarness() {
+  const registry = AtomRegistry.make();
+  const catalog = Atom.make(makeCatalog(LOCAL, REMOTE));
+  const input = Atom.family((_environmentId: EnvironmentId) => Atom.make(makeSnapshot([])));
+  const { threadShellsAtom } = createEnvironmentThreadShellAtoms({
+    catalogValueAtom: catalog,
+    snapshotAtom: input,
+  });
+  return { registry, catalog, input, threadShellsAtom };
+}
+
+describe("open and recently closed thread tab shell projection", () => {
+  it("preserves selected shell identities across unrelated work, reordering and duplicate tab refs", () => {
+    const { registry, input, threadShellsAtom } = makeHarness();
     const local = makeShell(localRef, "Local");
     const remote = makeShell(remoteRef, "Remote");
-    registry.set(shellFamily(scopedThreadKey(localRef)), local);
-    registry.set(shellFamily(scopedThreadKey(remoteRef)), remote);
+    registry.set(input(LOCAL), makeSnapshot([local]));
+    registry.set(input(REMOTE), makeSnapshot([remote]));
 
-    const tabs = createThreadTabShellsAtom([localRef, remoteRef, localRef], catalog, shellForRef);
+    const tabs = createThreadTabShellsAtom([localRef, remoteRef, localRef], threadShellsAtom);
     const update = vi.fn();
     const initial = registry.get(tabs);
     let observed = initial;
@@ -88,45 +102,41 @@ describe("open and recently closed thread tab shell subscriptions", () => {
       update(value);
     });
     expect([...initial.values()]).toEqual([local, remote]);
-    expect(shellForRef.mock.calls.flat()).toEqual([localRef, remoteRef]);
 
-    registry.set(shellFamily(scopedThreadKey(otherRef)), makeShell(otherRef, "Background"));
-    registry.set(catalog, makeCatalog(LOCAL, REMOTE));
+    const background = makeShell(otherRef, "Background");
+    registry.set(input(LOCAL), makeSnapshot([local, background]));
+    registry.set(input(LOCAL), makeSnapshot([background, local]));
     expect(registry.get(tabs)).toBe(initial);
     expect(update).not.toHaveBeenCalled();
 
     const renamed = { ...remote, title: "Renamed remote" };
-    registry.set(shellFamily(scopedThreadKey(remoteRef)), renamed);
+    registry.set(input(REMOTE), makeSnapshot([renamed]));
     expect([...registry.get(tabs).values()]).toEqual([local, renamed]);
     expect(update).toHaveBeenCalledTimes(1);
     stop();
   });
 
   it("resolves missing and cached shells when they become visible, but never shows a hidden worker", () => {
-    const registry = AtomRegistry.make();
-    const catalog = Atom.make(makeCatalog(LOCAL));
-    const shellFamily = Atom.family((_key: string) =>
-      Atom.make<EnvironmentThreadShell | null>(null),
-    );
-    const shellForRef = (ref: ScopedThreadRef) => shellFamily(scopedThreadKey(ref));
+    const { registry, catalog, input, threadShellsAtom } = makeHarness();
+    registry.set(catalog, makeCatalog(LOCAL));
     const localKey = scopedThreadKey(localRef);
     const remoteKey = scopedThreadKey(remoteRef);
     const remote = makeShell(remoteRef, "Cached remote");
-    const tabs = createThreadTabShellsAtom([localRef, remoteRef], catalog, shellForRef);
+    const tabs = createThreadTabShellsAtom([localRef, remoteRef], threadShellsAtom);
     const stop = registry.subscribe(tabs, () => {});
 
-    registry.set(shellFamily(remoteKey), remote);
-    registry.set(shellFamily(localKey), makeShell(localRef, "Hidden", true));
+    registry.set(input(REMOTE), makeSnapshot([remote]));
+    registry.set(input(LOCAL), makeSnapshot([makeShell(localRef, "Hidden", true)]));
     expect(registry.get(tabs).size).toBe(0);
 
     const visible = makeShell(localRef, "Now visible");
-    registry.set(shellFamily(localKey), visible);
-    expect(registry.get(tabs).get(localKey)).toBe(visible);
+    registry.set(input(LOCAL), makeSnapshot([visible]));
+    expect(registry.get(tabs).get(localKey)).toEqual(visible);
     registry.set(catalog, makeCatalog(LOCAL, REMOTE));
-    expect(registry.get(tabs).get(remoteKey)).toBe(remote);
+    expect(registry.get(tabs).get(remoteKey)).toEqual(remote);
     registry.set(catalog, makeCatalog(LOCAL));
     expect(registry.get(tabs).has(remoteKey)).toBe(false);
-    registry.set(shellFamily(localKey), null);
+    registry.set(input(LOCAL), makeSnapshot([]));
     expect(registry.get(tabs).size).toBe(0);
     stop();
   });

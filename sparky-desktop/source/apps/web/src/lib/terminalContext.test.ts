@@ -1,5 +1,7 @@
-import { ThreadId } from "@sparky/contracts";
+import { ProviderDriverKind, ThreadId } from "@sparky/contracts";
 import { describe, expect, it } from "vite-plus/test";
+
+import { buildOutgoingMessageText } from "../components/chat/outgoingTurnPayload";
 
 import {
   appendTerminalContextsToPrompt,
@@ -56,6 +58,56 @@ describe("terminalContext", () => {
         "- Terminal 1 lines 12-13:",
         "  12 | git status",
         "  13 | On branch main",
+        "</terminal_context>",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps numbering and blank-line behavior across mixed separators and attachments", () => {
+    expect(
+      buildTerminalContextBlock([
+        makeContext({ text: "\r\none\r\r\n\nthree\r\n", lineStart: 5.25, lineEnd: 8 }),
+        makeContext({ text: "\r\n\n" }),
+        makeContext({ terminalId: "  " }),
+        makeContext({ text: "four\rfive", lineStart: 1, lineEnd: 1 }),
+      ]),
+    ).toBe(
+      [
+        "<terminal_context>",
+        "- Terminal 1 lines 5-8:",
+        "  5 | one",
+        "  6 | ",
+        "  7 | three",
+        "",
+        "- Terminal 1 line 1:",
+        "  1 | four\rfive",
+        "</terminal_context>",
+      ].join("\n"),
+    );
+  });
+
+  it("sends the full numbered payload for a large terminal selection", () => {
+    const lines = Array.from({ length: 5_000 }, (_, index) =>
+      index % 23 === 0 ? `file ${index} 🌱` : `output ${index}`,
+    );
+    const title = buildOutgoingMessageText({
+      prompt: `Investigate ${INLINE_TERMINAL_CONTEXT_PLACEHOLDER}`,
+      terminalContexts: [makeContext({ text: lines.join("\r\n"), lineEnd: 5_011 })],
+      elementContexts: [],
+      previewAnnotations: [],
+      reviewComments: [],
+      provider: ProviderDriverKind.make("sparky"),
+      model: null,
+      models: [],
+      effort: null,
+    });
+    expect(title).toBe(
+      [
+        "Investigate @terminal-1:12-5011",
+        "",
+        "<terminal_context>",
+        "- Terminal 1 lines 12-5011:",
+        ...lines.map((line, index) => `  ${index + 12} | ${line}`),
         "</terminal_context>",
       ].join("\n"),
     );

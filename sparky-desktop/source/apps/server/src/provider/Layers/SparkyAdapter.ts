@@ -29,6 +29,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import { getModelSelectionStringOptionValue } from "@sparky/shared/model";
+import { usageIdentifier } from "@sparky/shared/modelApiPricing";
 import { errorTag } from "@sparky/shared/observability";
 import {
   isCodexOAuthModel,
@@ -637,6 +638,22 @@ export function parseSparkyModelSelection(model: string | undefined): {
     return { provider: "gemini", model: modelId };
   }
   return { provider, model: modelId };
+}
+
+/** Capture the same route sent to the CLI, without treating it as provider confirmation. */
+export function sparkyUsageRoute(model: string, requestedModel?: string, effort?: string) {
+  const selection = parseSparkyModelSelection(model);
+  const routedModel = usageIdentifier(`${selection.provider}/${selection.model}`);
+  const request = usageIdentifier(requestedModel);
+  const requestedEffort =
+    effort && /^(?:none|minimal|low|medium|high|xhigh|max|auto)$/iu.test(effort)
+      ? effort
+      : undefined;
+  return {
+    ...(request ? { requestedModel: request } : {}),
+    ...(requestedEffort ? { requestedEffort } : {}),
+    ...(routedModel ? { routedModel } : {}),
+  };
 }
 
 export function parseSparkyContextWindowTokens(value: string | undefined): number | undefined {
@@ -1382,7 +1399,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
       contextWindow: string | undefined,
       contextWindowTokens: number | undefined,
       interactionMode: ProviderInteractionMode,
+      requestedModel: string | undefined,
     ) => {
+      const usageRoute = sparkyUsageRoute(model, requestedModel, reasoningEffort);
       const threadId = state.session.threadId;
       const childKey = `${threadId}:${turnId}`;
       const cwd = state.runtimeCwd;
@@ -1602,6 +1621,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
                       ...stamp(threadId, turnId),
                       payload: {
                         usage: {
+                          ...usageRoute,
                           usedTokens: Math.max(0, Math.round(usage.totalTokens)),
                           totalProcessedTokens: Math.max(
                             0,
@@ -2041,7 +2061,9 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
           );
           // An image-only turn has no text, and the Sparky CLI rejects an empty prompt.
           const prompt =
-            promptWithReferences.length > 0 ? promptWithReferences : "Describe the attached images.";
+            promptWithReferences.length > 0
+              ? promptWithReferences
+              : "Describe the attached images.";
           const model = input.modelSelection?.model ?? state.session.model ?? "GPT-5.6 Sol";
           const reasoningEffort = input.modelSelection
             ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
@@ -2105,6 +2127,7 @@ export const makeSparkyAdapter = (options: SparkyAdapterOptions) =>
             contextWindow,
             effectiveContextWindowTokens,
             interactionMode,
+            input.modelSelection?.model,
           );
           // A turn that arrives while another is in flight is queued behind it
           // instead of writing a second prompt into the same child. It claims

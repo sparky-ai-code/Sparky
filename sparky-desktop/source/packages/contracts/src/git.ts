@@ -139,6 +139,8 @@ export const VcsCreateWorktreeInput = Schema.Struct({
   cwd: TrimmedNonEmptyStringSchema,
   refName: TrimmedNonEmptyStringSchema,
   newRefName: Schema.optional(TrimmedNonEmptyStringSchema),
+  /** Only restore an existing local branch if it still points here. */
+  restoreHead: Schema.optional(TrimmedNonEmptyStringSchema),
   baseRefName: Schema.optional(TrimmedNonEmptyStringSchema),
   path: Schema.NullOr(TrimmedNonEmptyStringSchema),
 });
@@ -203,10 +205,50 @@ export const GitPreparePullRequestThreadInput = Schema.Struct({
 });
 export type GitPreparePullRequestThreadInput = typeof GitPreparePullRequestThreadInput.Type;
 
-export const VcsRemoveWorktreeInput = Schema.Struct({
+export const VcsCompareRefsInput = Schema.Struct({
+  cwd: TrimmedNonEmptyStringSchema,
+  refName: TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(1024)),
+  isRemote: Schema.Boolean,
+});
+export type VcsCompareRefsInput = typeof VcsCompareRefsInput.Type;
+export const VcsCompareRefsResult = Schema.Struct({
+  base: TrimmedNonEmptyStringSchema,
+  head: TrimmedNonEmptyStringSchema,
+  diff: Schema.String,
+  truncated: Schema.Boolean,
+});
+export type VcsCompareRefsResult = typeof VcsCompareRefsResult.Type;
+
+export const VcsInspectWorktreeInput = Schema.Struct({
   cwd: TrimmedNonEmptyStringSchema,
   path: TrimmedNonEmptyStringSchema,
+});
+export type VcsInspectWorktreeInput = typeof VcsInspectWorktreeInput.Type;
+
+export const VcsInspectWorktreeResult = Schema.Struct({
+  refName: TrimmedNonEmptyStringSchema,
+  head: TrimmedNonEmptyStringSchema,
+  upstream: Schema.NullOr(TrimmedNonEmptyStringSchema),
+  ahead: Schema.NullOr(NonNegativeInt),
+  staged: NonNegativeInt,
+  unstaged: NonNegativeInt,
+  untracked: NonNegativeInt,
+  ignored: NonNegativeInt,
+  conflicts: NonNegativeInt,
+  blocked: Schema.NullOr(TrimmedNonEmptyStringSchema),
+});
+export type VcsInspectWorktreeResult = typeof VcsInspectWorktreeResult.Type;
+
+export const VcsRemoveWorktreeInput = Schema.Struct({
+  ...VcsInspectWorktreeInput.fields,
+  /** Legacy clients can send this, but true is always rejected. */
   force: Schema.optional(Schema.Boolean),
+  expected: Schema.optional(
+    Schema.Struct({
+      refName: TrimmedNonEmptyStringSchema,
+      head: TrimmedNonEmptyStringSchema,
+    }),
+  ),
 });
 export type VcsRemoveWorktreeInput = typeof VcsRemoveWorktreeInput.Type;
 

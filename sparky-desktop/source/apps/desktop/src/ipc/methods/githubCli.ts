@@ -1,23 +1,26 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off globalFetch:off - Electron main-process integration uses Node and browser-compatible APIs at this boundary.
-import { execFile as execFileCallback } from "node:child_process";
-import * as Fs from "node:fs/promises";
-import { createServer } from "node:http";
-import * as Path from "node:path";
-import { promisify } from "node:util";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
+import { HostProcessPlatform } from "@sparky/shared/hostProcess";
 import { app, safeStorage, shell } from "electron";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { PositiveInt, TrimmedNonEmptyString } from "@sparky/contracts";
+import { GitHubCiSnapshot, PositiveInt, TrimmedNonEmptyString } from "@sparky/contracts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import { inspectCi } from "./githubCiDiagnostics.ts";
+import { matchesPull, scanPullRequestChecks, type ReadGitHubCi } from "./githubCi.ts";
 import { GITHUB_OAUTH_SCOPE, githubUserRepositoriesPath } from "./githubOAuth.ts";
 import { isDefinitiveGitHubAuthFailure } from "./githubResilience.ts";
 import { buildGitHubPullRequestReviewPayload } from "@sparky/shared/pullRequestReview";
 
-const execFile = promisify(execFileCallback);
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 declare const __SPARKY_GITHUB_CLIENT_ID__: string;
 declare const __SPARKY_GITHUB_AUTH_BROKER_URL__: string;
@@ -64,6 +67,7 @@ const GitHubPullRequestSchema = Schema.Struct({
   reviewsCount: Schema.Number,
   checksCount: Schema.NullOr(Schema.Number),
   failedChecksCount: Schema.NullOr(Schema.Number),
+  ci: Schema.NullOr(GitHubCiSnapshot),
   reviewers: Schema.Array(Schema.String),
   labels: Schema.Array(Schema.String),
 });
@@ -104,6 +108,7 @@ const ListPullRequestsInputSchema = Schema.Struct({
   scope: PullRequestScopeSchema,
 });
 const GetPullRequestInputSchema = Schema.Struct({
+  inspectCi: Schema.optional(Schema.Boolean),
   repository: Schema.String,
   number: Schema.Number,
 });
@@ -143,11 +148,6 @@ type GitHubPullRequestDetailResult = typeof GitHubPullRequestDetailResultSchema.
 type PostPullRequestReviewInput = typeof PostPullRequestReviewInputSchema.Type;
 type JsonRecord = Record<string, unknown>;
 
-type PullRequestCheckSummary = {
-  readonly checksCount: number;
-  readonly failedChecksCount: number;
-};
-
 function isJsonRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -177,14 +177,6 @@ type GitHubCredentials = {
   expiresAt: number | null;
   refreshToken: string | null;
   refreshTokenExpiresAt: number | null;
-};
-
-type BrokerTokenResponse = {
-  access_token: string;
-  token_type: string;
-  expires_in: number | null;
-  refresh_token: string | null;
-  refresh_token_expires_in: number | null;
 };
 
 class GitHubBrokerError extends Error {
@@ -237,16 +229,16 @@ let authPromise: Promise<void> | null = null;
 let authDetail: string | null = null;
 
 function credentialsPath(): string {
-  return Path.join(app.getPath("userData"), CREDENTIALS_FILE);
+  return NodePath.join(app.getPath("userData"), CREDENTIALS_FILE);
 }
 
 function legacyTokenPath(): string {
-  return Path.join(app.getPath("userData"), LEGACY_TOKEN_FILE);
+  return NodePath.join(app.getPath("userData"), LEGACY_TOKEN_FILE);
 }
 
 function securePersistenceAvailable(): boolean {
   if (!safeStorage.isEncryptionAvailable()) return false;
-  if (process.platform !== "linux") return true;
+  if (HostProcessPlatform.defaultValue() !== "linux") return true;
   try {
     return safeStorage.getSelectedStorageBackend() !== "basic_text";
   } catch {
@@ -276,7 +268,7 @@ function validCredentials(value: unknown): GitHubCredentials | null {
 }
 
 async function removeLegacyCredentialFile(): Promise<void> {
-  await Fs.rm(legacyTokenPath(), { force: true }).catch(() => undefined);
+  await NodeFSP.rm(legacyTokenPath(), { force: true }).catch(() => undefined);
 }
 
 async function loadCredentials(): Promise<GitHubCredentials | null> {
@@ -287,13 +279,14 @@ async function loadCredentials(): Promise<GitHubCredentials | null> {
     return null;
   }
   try {
-    const encrypted = await Fs.readFile(credentialsPath());
+    const encrypted = await NodeFSP.readFile(credentialsPath());
     const decoded = safeStorage.decryptString(encrypted);
     credentialsCache = validCredentials(JSON.parse(decoded));
-    if (!credentialsCache) await Fs.rm(credentialsPath(), { force: true }).catch(() => undefined);
+    if (!credentialsCache)
+      await NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined);
   } catch {
     credentialsCache = null;
-    await Fs.rm(credentialsPath(), { force: true }).catch(() => undefined);
+    await NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined);
   }
   return credentialsCache;
 }
@@ -301,19 +294,19 @@ async function loadCredentials(): Promise<GitHubCredentials | null> {
 async function saveCredentials(credentials: GitHubCredentials): Promise<void> {
   credentialsCache = credentials;
   if (!securePersistenceAvailable()) {
-    await Fs.rm(credentialsPath(), { force: true }).catch(() => undefined);
+    await NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined);
     return;
   }
-  await Fs.mkdir(Path.dirname(credentialsPath()), { recursive: true });
+  await NodeFSP.mkdir(NodePath.dirname(credentialsPath()), { recursive: true });
   const encrypted = safeStorage.encryptString(JSON.stringify(credentials));
-  await Fs.writeFile(credentialsPath(), encrypted, { mode: 0o600 });
+  await NodeFSP.writeFile(credentialsPath(), encrypted, { mode: 0o600 });
 }
 
 async function clearCredentials(): Promise<void> {
   credentialsCache = null;
   await Promise.all([
-    Fs.rm(credentialsPath(), { force: true }).catch(() => undefined),
-    Fs.rm(legacyTokenPath(), { force: true }).catch(() => undefined),
+    NodeFSP.rm(credentialsPath(), { force: true }).catch(() => undefined),
+    NodeFSP.rm(legacyTokenPath(), { force: true }).catch(() => undefined),
   ]);
 }
 
@@ -576,17 +569,17 @@ export function ensureGitHubCliInstalled(): Promise<GitHubCliStatus> {
 }
 
 function randomBase64Url(bytes: number): string {
-  return randomBytes(bytes).toString("base64url");
+  return NodeCrypto.randomBytes(bytes).toString("base64url");
 }
 
 function pkceChallenge(verifier: string): string {
-  return createHash("sha256").update(verifier).digest("base64url");
+  return NodeCrypto.createHash("sha256").update(verifier).digest("base64url");
 }
 
 function statesEqual(received: string, expected: string): boolean {
   const left = Buffer.from(received);
   const right = Buffer.from(expected);
-  return left.length === right.length && timingSafeEqual(left, right);
+  return left.length === right.length && NodeCrypto.timingSafeEqual(left, right);
 }
 
 function callbackHtml(success: boolean): string {
@@ -612,7 +605,7 @@ async function runAuthorizationCodeFlow(): Promise<void> {
     rejectCallback = reject;
   });
 
-  const server = createServer((request, response) => {
+  const server = NodeHttp.createServer((request, response) => {
     try {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
       if (request.method !== "GET" || url.pathname !== OAUTH_CALLBACK_PATH) {
@@ -803,7 +796,7 @@ async function listRepositories(input: {
   }
 
   const localNames = new Set<string>();
-  for (const cwd of [...new Set(input.cwds)]) {
+  for (const cwd of new Set(input.cwds)) {
     const name = await resolveRepositoryName(cwd);
     if (name) localNames.add(name);
   }
@@ -869,6 +862,7 @@ function prFromRest(value: unknown): GitHubPullRequest | null {
     reviewsCount: typeof item.review_comments === "number" ? item.review_comments : 0,
     checksCount: null,
     failedChecksCount: null,
+    ci: null,
     reviewers: Array.isArray(item.requested_reviewers)
       ? item.requested_reviewers.flatMap((reviewer) =>
           typeof reviewer === "object" &&
@@ -888,66 +882,6 @@ function prFromRest(value: unknown): GitHubPullRequest | null {
         )
       : [],
   };
-}
-
-async function getPullRequestCheckSummary(input: {
-  readonly owner: string;
-  readonly repo: string;
-  readonly headSha: string;
-}): Promise<PullRequestCheckSummary | null> {
-  const commitPath = `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/commits/${encodeURIComponent(input.headSha)}`;
-  try {
-    const [checkRunsValue, statusValue] = await Promise.all([
-      githubJson(`${commitPath}/check-runs?per_page=100`),
-      githubJson(`${commitPath}/status?per_page=100`),
-    ]);
-    if (!isJsonRecord(checkRunsValue) || !isJsonRecord(statusValue)) return null;
-    const checkRuns = checkRunsValue.check_runs;
-    const statuses = statusValue.statuses;
-    if (!Array.isArray(checkRuns) || !Array.isArray(statuses)) return null;
-
-    const checkRunCount =
-      typeof checkRunsValue.total_count === "number"
-        ? checkRunsValue.total_count
-        : checkRuns.length;
-    const statusCount =
-      typeof statusValue.total_count === "number" ? statusValue.total_count : statuses.length;
-    if (
-      !Number.isSafeInteger(checkRunCount) ||
-      checkRunCount < 0 ||
-      !Number.isSafeInteger(statusCount) ||
-      statusCount < 0
-    ) {
-      return null;
-    }
-
-    const failedConclusions = new Set([
-      "action_required",
-      "cancelled",
-      "failure",
-      "startup_failure",
-      "timed_out",
-    ]);
-    const failedCheckRuns = checkRuns.filter(
-      (value) =>
-        isJsonRecord(value) &&
-        typeof value.conclusion === "string" &&
-        failedConclusions.has(value.conclusion),
-    ).length;
-    const failedStatuses = statuses.filter(
-      (value) =>
-        isJsonRecord(value) &&
-        typeof value.state === "string" &&
-        ["error", "failure"].includes(value.state.toLowerCase()),
-    ).length;
-
-    return {
-      checksCount: checkRunCount + statusCount,
-      failedChecksCount: failedCheckRuns + failedStatuses,
-    };
-  } catch {
-    return null;
-  }
 }
 
 async function listPullRequests(input: {
@@ -993,6 +927,7 @@ async function listPullRequests(input: {
 }
 
 async function getPullRequest(input: {
+  inspectCi?: boolean | undefined;
   repository: string;
   number: number;
 }): Promise<GitHubPullRequestDetailResult> {
@@ -1000,32 +935,54 @@ async function getPullRequest(input: {
   if (status.auth !== "authenticated") {
     return { pullRequest: null, error: status.detail ?? "GitHub is not authenticated." };
   }
+  if (
+    !parseGitHubRepository(input.repository) ||
+    !Number.isSafeInteger(input.number) ||
+    input.number < 1
+  ) {
+    return { pullRequest: null, error: "Invalid GitHub pull request." };
+  }
   try {
-    const repository = parseGitHubRepository(input.repository);
-    if (!repository) throw new Error("Invalid GitHub repository name.");
-    const { owner, repo } = repository;
-    const value = await githubJson(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${input.number}`,
-    );
+    const value = await githubJson(`/repos/${input.repository}/pulls/${input.number}`);
     const pullRequest = prFromRest(value);
-    if (!pullRequest) {
-      return { pullRequest: null, error: "GitHub returned an invalid pull request response." };
-    }
     const head = isJsonRecord(value) && isJsonRecord(value.head) ? value.head : null;
-    const checks =
-      typeof head?.sha === "string"
-        ? await getPullRequestCheckSummary({ owner, repo, headSha: head.sha })
-        : null;
-    return {
-      pullRequest: {
-        ...pullRequest,
-        checksCount: checks?.checksCount ?? null,
-        failedChecksCount: checks?.failedChecksCount ?? null,
-      },
-      error: null,
-    };
+    const headSha = typeof head?.sha === "string" ? head.sha : "";
+    const ref = { repository: input.repository, number: input.number, headSha };
+    if (!pullRequest || !/^[a-f0-9]{40}$/i.test(headSha) || !matchesPull(value, ref)) {
+      return {
+        pullRequest: null,
+        error:
+          "GitHub returned a different or invalid pull request. Check the repository and refresh.",
+      };
+    }
+    // One deadline covers all pages, not another full timeout for every page.
+    const signal = AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS);
+    const read: ReadGitHubCi = (path, init) => githubFetch(path, { ...init, signal });
+    const checks = await scanPullRequestChecks(read, ref, Date.now);
+    if (input.inspectCi && !checks.ci.headIssue) {
+      const diagnostics = await inspectCi(read, checks.ci, pullRequest.baseRefName);
+      if (!diagnostics)
+        return {
+          pullRequest: {
+            ...pullRequest,
+            ci: { ...checks.ci, headIssue: "incomplete", complete: false },
+          },
+          error: null,
+        };
+      return {
+        pullRequest: { ...pullRequest, ...checks, ci: { ...checks.ci, diagnostics } },
+        error: null,
+      };
+    }
+    return { pullRequest: { ...pullRequest, ...checks }, error: null };
   } catch (error) {
-    return { pullRequest: null, error: error instanceof Error ? error.message : String(error) };
+    const auth = error instanceof GitHubApiError && error.status === 401;
+    return {
+      pullRequest: null,
+      error: auth
+        ? "GitHub authentication is required."
+        : "Could not refresh this GitHub pull request. Try again.",
+    };
   }
 }
 

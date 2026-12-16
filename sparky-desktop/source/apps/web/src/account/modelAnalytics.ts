@@ -14,6 +14,8 @@ export type ModelAnalyticsEvent = {
   readonly totalTokens?: number | undefined;
   readonly toolUses?: number | undefined;
   readonly costUsd?: number | undefined;
+  /** A captured request lacked a price. Do not retroactively apply today's list rates. */
+  readonly priceUnavailable?: boolean | undefined;
   readonly occurredAt: string;
 };
 
@@ -27,6 +29,7 @@ export type LocalModelUsageEvent = Pick<
   | "reasoningOutputTokens"
   | "totalTokens"
   | "occurredAt"
+  | "priceUnavailable"
 > & { readonly costUsd?: number | undefined };
 
 const LOCAL_USAGE_KEY = "sparky:local-model-analytics:v1";
@@ -42,7 +45,10 @@ function optionalNumber(value: unknown): number | undefined {
  * time its thread is opened after a reload, so rows with the same completion time,
  * model and token counts are the same turn.
  */
-function localTurnFingerprint(event: LocalModelUsageEvent): string {
+function localTurnFingerprint(event: LocalModelUsageEvent): string | undefined {
+  // Distinct incomplete turns can share a timestamp, model and aggregate token count.
+  // Without both counters only an exact in-memory event id can deduplicate them.
+  if (event.inputTokens === undefined || event.outputTokens === undefined) return undefined;
   return JSON.stringify([
     event.occurredAt,
     event.provider,
@@ -59,6 +65,7 @@ function withoutDuplicateTurns(
   const seen = new Set<string>();
   return events.filter((event) => {
     const fingerprint = localTurnFingerprint(event);
+    if (fingerprint === undefined) return true;
     if (seen.has(fingerprint)) return false;
     seen.add(fingerprint);
     return true;
@@ -84,12 +91,14 @@ function sanitizeLocalEvent(value: unknown): LocalModelUsageEvent | undefined {
   const storedCostUsd = optionalNumber(event.costUsd);
   const costUsd =
     storedCostUsd ??
-    estimateModelApiCostUsd(event.model, {
-      inputTokens,
-      cachedInputTokens,
-      outputTokens,
-      reasoningOutputTokens,
-    });
+    (event.priceUnavailable === true
+      ? undefined
+      : estimateModelApiCostUsd(event.model, {
+          inputTokens,
+          cachedInputTokens,
+          outputTokens,
+          reasoningOutputTokens,
+        }));
   return {
     provider: event.provider,
     model: event.model,
@@ -99,6 +108,7 @@ function sanitizeLocalEvent(value: unknown): LocalModelUsageEvent | undefined {
     ...(reasoningOutputTokens === undefined ? {} : { reasoningOutputTokens }),
     ...(totalTokens === undefined ? {} : { totalTokens }),
     ...(costUsd === undefined ? {} : { costUsd }),
+    ...(event.priceUnavailable === true ? { priceUnavailable: true } : {}),
     occurredAt: event.occurredAt,
   };
 }
@@ -128,7 +138,9 @@ function storeLocalModelAnalyticsEvent(event: ModelAnalyticsEvent): void {
   if (typeof window === "undefined" || recentEventIds.has(event.eventId)) return;
   try {
     // A cost the provider reported is authoritative; estimate only when it did not.
-    const costUsd = event.costUsd ?? estimateModelApiCostUsd(event.model, event);
+    const costUsd =
+      event.costUsd ??
+      (event.priceUnavailable ? undefined : estimateModelApiCostUsd(event.model, event));
     const savedEvent: LocalModelUsageEvent = {
       provider: event.provider,
       model: event.model,
@@ -142,12 +154,17 @@ function storeLocalModelAnalyticsEvent(event: ModelAnalyticsEvent): void {
         : { reasoningOutputTokens: event.reasoningOutputTokens }),
       ...(event.totalTokens === undefined ? {} : { totalTokens: event.totalTokens }),
       ...(costUsd === undefined ? {} : { costUsd }),
+      ...(event.priceUnavailable ? { priceUnavailable: true } : {}),
       occurredAt: event.occurredAt,
     };
     const events = [...readLocalModelAnalyticsEvents()];
     // The turn may already be stored from an earlier page load, which cleared recentEventIds.
     const fingerprint = localTurnFingerprint(savedEvent);
-    if (events.some((stored) => localTurnFingerprint(stored) === fingerprint)) return;
+    if (
+      fingerprint !== undefined &&
+      events.some((stored) => localTurnFingerprint(stored) === fingerprint)
+    )
+      return;
     events.push(savedEvent);
     window.localStorage.setItem(LOCAL_USAGE_KEY, JSON.stringify(events.slice(-MAX_LOCAL_EVENTS)));
     recentEventIds.add(event.eventId);

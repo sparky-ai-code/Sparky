@@ -305,6 +305,12 @@ const ThreadMetadataUpdatedPayload = Schema.Struct({
 export type ThreadMetadataUpdatedPayload = typeof ThreadMetadataUpdatedPayload.Type;
 
 export const ThreadTokenUsageSnapshot = Schema.Struct({
+  /** Turn-start selection and adapter route are not evidence of the model the provider ran. */
+  requestedModel: Schema.optional(TrimmedNonEmptyStringSchema),
+  requestedEffort: Schema.optional(TrimmedNonEmptyStringSchema),
+  routedModel: Schema.optional(TrimmedNonEmptyStringSchema),
+  /** Only when the provider explicitly attributes these counters to one model. */
+  reportedModel: Schema.optional(TrimmedNonEmptyStringSchema),
   usedTokens: NonNegativeInt,
   totalProcessedTokens: Schema.optional(NonNegativeInt),
   maxTokens: Schema.optional(PositiveInt),

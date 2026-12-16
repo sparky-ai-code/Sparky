@@ -4951,7 +4951,21 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
               Effect.succeed({
                 worktree: { path: "/tmp/wt", refName: "feature/demo" },
               }),
-            removeWorktree: () => Effect.void,
+            inspectWorktree: () =>
+              Effect.succeed({
+                refName: "feature/demo",
+                head: "a".repeat(40),
+                staged: 1,
+                unstaged: 2,
+                untracked: 3,
+                ignored: 4,
+                conflicts: 0,
+                upstream: null,
+                ahead: null,
+                blocked: "Local work",
+              }),
+            removeWorktree: (_input, readOwners) =>
+              readOwners ? Effect.asVoid(readOwners) : Effect.die("missing ownership check"),
             createRef: (input) => Effect.succeed({ refName: input.refName }),
             switchRef: (input) => Effect.succeed({ refName: input.refName }),
           },
@@ -5070,6 +5084,13 @@ it.layer(NodeServices.layer)("server router seam", (it) => {
         ),
       );
       assert.equal(worktree.worktree.refName, "feature/demo");
+
+      const inventory = yield* Effect.scoped(
+        withWsRpcClient(wsUrl, (client) =>
+          client[WS_METHODS.vcsInspectWorktree]({ cwd: "/tmp/repo", path: "/tmp/wt" }),
+        ),
+      );
+      assert.deepInclude(inventory, { ignored: 4, blocked: "Local work", ahead: null });
 
       yield* Effect.scoped(
         withWsRpcClient(wsUrl, (client) =>

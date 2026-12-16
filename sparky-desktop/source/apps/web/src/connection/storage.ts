@@ -6,6 +6,7 @@ import {
   ConnectionTargetStore,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   EnvironmentCacheStore,
+  makeConnectionPauseWriter,
   registerConnectionInCatalog,
   removeCatalogValue,
   removeConnectionFromCatalog,
@@ -372,6 +373,7 @@ export const connectionStorageLayer = Layer.effectContext(
       ),
     });
     const registrationStore = ConnectionRegistrationStore.of({
+      setPaused: makeConnectionPauseWriter(catalog),
       register: (registration) =>
         catalog
           .update((document) => registerConnectionInCatalog(document, registration))

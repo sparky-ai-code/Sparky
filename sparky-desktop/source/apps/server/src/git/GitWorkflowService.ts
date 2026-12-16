@@ -21,6 +21,10 @@ import {
   type GitPullRequestRefInput,
   type VcsPullResult,
   type VcsRemoveWorktreeInput,
+  type VcsCompareRefsInput,
+  type VcsCompareRefsResult,
+  type VcsInspectWorktreeInput,
+  type VcsInspectWorktreeResult,
   type GitResolvePullRequestResult,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
@@ -31,6 +35,7 @@ import {
 } from "@sparky/contracts";
 
 import * as GitManager from "./GitManager.ts";
+import { compareRefs } from "../vcs/CompareRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 
@@ -82,8 +87,15 @@ export class GitWorkflowService extends Context.Service<
       { readonly commitSha: string; readonly remoteRefName: string },
       GitCommandError
     >;
+    readonly compareRefs: (
+      input: VcsCompareRefsInput,
+    ) => Effect.Effect<VcsCompareRefsResult, GitCommandError>;
+    readonly inspectWorktree: (
+      input: VcsInspectWorktreeInput,
+    ) => Effect.Effect<VcsInspectWorktreeResult, GitCommandError>;
     readonly removeWorktree: (
       input: VcsRemoveWorktreeInput,
+      readOwners?: Effect.Effect<ReadonlyArray<string>, GitCommandError>,
     ) => Effect.Effect<void, GitCommandError>;
     readonly createRef: (
       input: VcsCreateRefInput,
@@ -313,9 +325,17 @@ export const make = Effect.gen(function* () {
       ensureGitCommand("GitWorkflowService.resolveRemoteTrackingCommit", input.cwd).pipe(
         Effect.andThen(git.resolveRemoteTrackingCommit(input)),
       ),
-    removeWorktree: (input) =>
+    compareRefs: (input) =>
+      ensureGitCommand("GitWorkflowService.compareRefs", input.cwd).pipe(
+        Effect.andThen(compareRefs(git.execute, input)),
+      ),
+    inspectWorktree: (input) =>
+      ensureGitCommand("GitWorkflowService.inspectWorktree", input.cwd).pipe(
+        Effect.andThen(git.inspectWorktree(input)),
+      ),
+    removeWorktree: (input, readOwners) =>
       ensureGitCommand("GitWorkflowService.removeWorktree", input.cwd).pipe(
-        Effect.andThen(git.removeWorktree(input)),
+        Effect.andThen(git.removeWorktree(input, readOwners)),
       ),
     createRef: (input) =>
       ensureGitCommand("GitWorkflowService.createRef", input.cwd).pipe(

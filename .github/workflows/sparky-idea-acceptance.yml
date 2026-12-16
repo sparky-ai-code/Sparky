@@ -1,0 +1,84 @@
+name: Sparky idea acceptance
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/sparky-idea-acceptance.yml
+      - .github/sparky-acceptance/**
+      - sparky-desktop/source/**
+      - crates/sparky_memory/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sparky-idea-acceptance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Run selected acceptance tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.validated.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.10.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: sparky-desktop/source/pnpm-lock.yaml
+      - name: Install workspace dependencies
+        working-directory: sparky-desktop/source
+        run: pnpm install --frozen-lockfile --filter "./apps/*" --filter "./packages/*" --filter "./scripts"
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+          PUPPETEER_SKIP_DOWNLOAD: "true"
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Run selected cases and verify test receipts
+        id: validated
+        env:
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          python3 .github/sparky-acceptance/run.py "$PR_SHA" acceptance-receipts.json
+          printf 'matrix=%s\n' "$(python3 .github/sparky-acceptance/gate.py matrix --manifest .github/sparky-acceptance/registry.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sparky-acceptance-${{ github.event.pull_request.head.sha }}
+          path: acceptance-receipts.json
+          if-no-files-found: error
+          retention-days: 3
+  acceptance:
+    name: Acceptance / ${{ matrix.check }}
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.tests.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/sparky-acceptance
+      - uses: actions/download-artifact@v4
+        with:
+          name: sparky-acceptance-${{ github.event.pull_request.head.sha }}
+      - name: Verify this exact assertion passed on this pull request head
+        env:
+          CHECK_ID: ${{ matrix.check }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 .github/sparky-acceptance/gate.py verify \
+            --manifest .github/sparky-acceptance/registry.json \
+            --proof acceptance-receipts.json --id "$CHECK_ID" --sha "$PR_SHA"

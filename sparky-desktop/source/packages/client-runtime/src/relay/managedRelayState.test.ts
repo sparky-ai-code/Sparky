@@ -320,22 +320,19 @@ describe("createManagedRelayQueryManager", () => {
       expect(readManagedRelaySnapshotState(registry.get(atom)).data?.status).toBe("online");
     });
 
-    expect(onQueryEvent).toHaveBeenCalledWith({
+    const base = {
       operation: "environment-status",
-      stage: "clerk-token",
-      phase: "start",
       accountId: "account-1",
       environmentId: environment.environmentId,
-    });
-    expect(onQueryEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        operation: "environment-status",
-        stage: "relay-request",
-        phase: "success",
-        accountId: "account-1",
-        environmentId: environment.environmentId,
-      }),
-    );
+    };
+    expect(onQueryEvent.mock.calls.map(([event]) => event)).toEqual([
+      { ...base, stage: "account-token", phase: "start" },
+      expect.objectContaining({ ...base, stage: "account-token", phase: "success" }),
+      { ...base, stage: "relay-request", phase: "start" },
+      expect.objectContaining({ ...base, stage: "relay-request", phase: "success" }),
+      { ...base, stage: "validation", phase: "start" },
+      expect.objectContaining({ ...base, stage: "validation", phase: "success" }),
+    ]);
   });
 
   it("rejects status responses for a different environment", async () => {

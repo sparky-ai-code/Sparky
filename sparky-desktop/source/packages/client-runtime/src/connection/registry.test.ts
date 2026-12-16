@@ -13,6 +13,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as TokenStore from "../authorization/tokenStore.ts";
@@ -39,6 +40,7 @@ import {
   type ConnectionTarget,
   type PreparedConnection,
   type SupervisorConnectionState,
+  withConnectionPause,
 } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
@@ -132,6 +134,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     readonly beforeRegistrationRegister?: (
       registration: ConnectionRegistration,
     ) => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
+    readonly beforePause?: () => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
     readonly beforeRegistrationRemove?: (
       target: ConnectionTarget,
     ) => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
@@ -175,6 +178,15 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     list: Ref.get(storedTargets).pipe(Effect.map((targets) => [...targets.values()])),
   });
   const registrationStore = Persistence.ConnectionRegistrationStore.of({
+    setPaused: (target, paused) =>
+      Effect.gen(function* () {
+        yield* options?.beforePause?.() ?? Effect.void;
+        const next = withConnectionPause(target, paused);
+        yield* Ref.update(storedTargets, (current) =>
+          new Map(current).set(target.environmentId, next),
+        );
+        return next;
+      }),
     register: (registration) =>
       Effect.gen(function* () {
         yield* options?.beforeRegistrationRegister?.(registration) ?? Effect.void;
@@ -418,6 +430,161 @@ function awaitConnectionState(
 }
 
 describe("EnvironmentRegistry", () => {
+  it.effect("holds a saved route through backoff and a restart until one explicit resume", () =>
+    Effect.gen(function* () {
+      const id = RELAY_TARGET.environmentId;
+      const harness = yield* makeHarness([RELAY_TARGET]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.start;
+        yield* awaitConnectionState(registry, id, (state) => state.phase === "connected");
+        const active = (yield* Ref.get(harness.sessions))[0]!;
+        yield* Deferred.fail(
+          active.closed,
+          new ConnectionTransientError({
+            reason: "transport",
+            detail: "Test connection interrupted",
+          }),
+        );
+        const waiting = yield* awaitConnectionState(
+          registry,
+          id,
+          (state) => state.phase === "backoff",
+        );
+        expect(waiting.retryAt).not.toBeNull();
+        yield* registry.setPaused(id, true);
+        yield* TestClock.adjust("20 seconds");
+        expect(yield* Ref.get(harness.sessions)).toHaveLength(1);
+        expect(yield* registry.state(id)).toMatchObject({
+          desired: false,
+          phase: "available",
+          retryAt: null,
+        });
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+
+      const restarted = yield* makeHarness([...(yield* Ref.get(harness.storedTargets)).values()]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.start;
+        yield* registry.retryNow(id);
+        yield* SubscriptionRef.set(restarted.networkStatus, "offline");
+        yield* SubscriptionRef.set(restarted.networkStatus, "online");
+        yield* TestClock.adjust("30 seconds");
+        expect(yield* Ref.get(restarted.sessions)).toHaveLength(0);
+        yield* Effect.all([registry.setPaused(id, false), registry.setPaused(id, false)], {
+          concurrency: "unbounded",
+        });
+        yield* awaitConnectionState(registry, id, (state) => state.phase === "connected");
+        expect(yield* Ref.get(restarted.sessions)).toHaveLength(1);
+      }).pipe(Effect.provide(restarted.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("pauses one of five routes without removing SSH, cached state, or other leases", () =>
+    Effect.gen(function* () {
+      const peers = [
+        RELAY_TARGET,
+        SECOND_RELAY_TARGET,
+        BEARER_TARGET,
+        new RelayConnectionTarget({
+          environmentId: EnvironmentId.make("peer-4"),
+          label: "Fourth peer",
+        }),
+      ];
+      const harness = yield* makeHarness([SSH_CONNECTION, ...peers], [SSH_PROFILE, BEARER_PROFILE]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.start;
+        for (const target of [SSH_CONNECTION, ...peers]) {
+          yield* awaitConnectionState(
+            registry,
+            target.environmentId,
+            (state) => state.phase === "connected",
+          );
+        }
+        yield* registry.setPaused(SSH_CONNECTION.environmentId, true);
+        expect(yield* Ref.get(harness.releasedSessions)).toBe(1);
+        expect(yield* Ref.get(harness.cacheClears)).toEqual([]);
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([]);
+        expect((yield* Ref.get(harness.storedRemoteTokens)).has(SSH_CONNECTION.environmentId)).toBe(
+          true,
+        );
+        expect((yield* Ref.get(harness.storedProfiles)).get(SSH_CONNECTION.connectionId)).toEqual(
+          SSH_PROFILE,
+        );
+        for (const target of peers) {
+          expect((yield* registry.state(target.environmentId)).phase).toBe("connected");
+        }
+        yield* registry.remove(SSH_CONNECTION.environmentId);
+        expect(yield* Ref.get(harness.cacheClears)).toEqual([SSH_CONNECTION.environmentId]);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([SSH_PROFILE.target]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("does not forget a replacement connection after stale confirmation", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([RELAY_TARGET]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const id = RELAY_TARGET.environmentId;
+        const replacement = new RelayConnectionTarget({ environmentId: id, label: "New pairing" });
+        yield* registry.register(new RelayConnectionRegistration({ target: replacement }));
+        const error = yield* Effect.flip(registry.remove(id, RELAY_TARGET));
+        expect(error._tag).toBe("ConnectionPersistenceError");
+        expect((yield* Ref.get(harness.storedTargets)).get(id)).toEqual(replacement);
+        expect(yield* Ref.get(harness.ownedDataClears)).toEqual([]);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("preserves an active lease when saving its pause fails", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([RELAY_TARGET], [], [], {
+        beforePause: () =>
+          Effect.fail(
+            new Persistence.ConnectionPersistenceError({
+              operation: "set-connection-pause",
+              message: "No storage",
+            }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        const id = RELAY_TARGET.environmentId;
+        yield* registry.start;
+        yield* awaitConnectionState(registry, id, (state) => state.phase === "connected");
+        const error = yield* Effect.flip(registry.setPaused(id, true));
+        expect(error._tag).toBe("ConnectionPersistenceError");
+        expect((yield* registry.state(id)).phase).toBe("connected");
+        expect(yield* Ref.get(harness.releasedSessions)).toBe(0);
+        expect((yield* Ref.get(harness.storedTargets)).get(id)).toEqual(RELAY_TARGET);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("rejects pause on a platform-managed secondary bearer connection", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([]);
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.reconcilePlatform([
+          new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: new BearerConnectionCredential({ token: "test" }),
+          }),
+        ]);
+        const id = BEARER_TARGET.environmentId;
+        const error = yield* Effect.flip(registry.setPaused(id, true));
+        expect(error._tag).toBe("ConnectionPersistenceError");
+        expect((yield* Ref.get(harness.storedTargets)).has(id)).toBe(false);
+        yield* awaitConnectionState(registry, id, (state) => state.phase === "connected");
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
   it.effect("hydrates connection profiles into catalog entries", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness([SSH_CONNECTION], [SSH_PROFILE]);

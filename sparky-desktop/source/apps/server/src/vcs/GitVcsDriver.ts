@@ -25,6 +25,8 @@ import {
   type VcsListRefsResult,
   type VcsPullResult,
   type VcsRemoveWorktreeInput,
+  type VcsInspectWorktreeInput,
+  type VcsInspectWorktreeResult,
   type VcsStatusInput,
   type VcsStatusResult,
 } from "@sparky/contracts";
@@ -250,8 +252,12 @@ export class GitVcsDriver extends Context.Service<
     readonly setBranchUpstream: (
       input: GitSetBranchUpstreamInput,
     ) => Effect.Effect<void, GitCommandError>;
+    readonly inspectWorktree: (
+      input: VcsInspectWorktreeInput,
+    ) => Effect.Effect<VcsInspectWorktreeResult, GitCommandError>;
     readonly removeWorktree: (
       input: VcsRemoveWorktreeInput,
+      readOwners?: Effect.Effect<ReadonlyArray<string>, GitCommandError>,
     ) => Effect.Effect<void, GitCommandError>;
     readonly renameBranch: (
       input: GitRenameBranchInput,
@@ -712,14 +718,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           // The isolated index must still honor normal ignore rules. The
           // explicit advice setting prevents an ignored runtime directory
           // from turning an otherwise valid snapshot into exit code 1.
-          args: [
-            "-c",
-            "advice.addIgnoredFile=false",
-            "add",
-            "-A",
-            "--",
-            ...checkpointPathspec,
-          ],
+          args: ["-c", "advice.addIgnoredFile=false", "add", "-A", "--", ...checkpointPathspec],
           env: commitEnv,
           timeoutMs: 300_000,
         });

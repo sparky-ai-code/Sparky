@@ -1,5 +1,6 @@
 import type {
   DesktopBridge,
+  GitHubCiSnapshot,
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingFrame,
   DesktopPreviewTabState,
@@ -49,8 +50,9 @@ type GitHubPullRequest = {
   body: string | null;
   commentsCount: number;
   reviewsCount: number;
-  checksCount: number;
-  failedChecksCount: number;
+  checksCount: number | null;
+  failedChecksCount: number | null;
+  ci: GitHubCiSnapshot | null;
   reviewers: string[];
   labels: string[];
 };
@@ -86,6 +88,8 @@ type GitHubPullRequestCommentsResult = {
 };
 
 type GitHubPullRequestDiffResult = {
+  baseSha?: string;
+  changedFiles?: number;
   diff: string | null;
   headSha: string | null;
   error: string | null;
@@ -134,6 +138,7 @@ type ExtendedDesktopBridge = DesktopBridge & {
     scope: "all" | "authored";
   }) => Promise<GitHubPullRequestListResult>;
   getGitHubPullRequest: (input: {
+    inspectCi?: boolean;
     repository: string;
     number: number;
   }) => Promise<GitHubPullRequestDetailResult>;

@@ -37,6 +37,7 @@ import {
   enqueueAgentInboxMessage,
   onAgentInboxEnqueued,
 } from "../persistence/AgentInbox.ts";
+import { recordAssignmentState } from "../persistence/CommanderAssignments.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { OrchestrationEngineService } from "../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -45,7 +46,6 @@ import { makeCommanderAutomation, startCommanderAutomation } from "./commanderAu
 import { makeCommanderRunPrompt } from "./commanderPromptBinding.ts";
 import { registerCommanderLifecycleHooks } from "./commanderStore.ts";
 import { makeCommanderRecommandHandler, registerCommanderRecommand } from "./commanderRecommand.ts";
-import { makeFinishedTagReporter } from "./finishedTag.ts";
 import {
   addHiddenThreadCreatedListener,
   isCommanderThread,
@@ -183,6 +183,16 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       const record = await commanderStore.get(commanderId);
       return record?.active ?? false;
     },
+    settleAssignment: async (threadId, status) => {
+      // Do not suppress a real inbox outcome on a ledger failure. A retained
+      // reservation fails closed instead of starting another worker.
+      await Effect.runPromise(
+        recordAssignmentState(threadId, status).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.catchCause(() => Effect.logWarning("Could not record Commander assignment outcome.")),
+        ),
+      );
+    },
     readAgent: async (threadId) => {
       // Background threads are hidden, and the snapshot's thread list leaves hidden threads out.
       // Read the shell by id, which includes them.
@@ -190,6 +200,7 @@ export const commanderAutomationProgram = Effect.gen(function* () {
       if (Option.isNone(shell)) return null;
       return {
         sessionStatus: shell.value.session?.status ?? null,
+        activeTurnId: shell.value.session?.activeTurnId ?? null,
         lastError: shell.value.session?.lastError ?? null,
       };
     },

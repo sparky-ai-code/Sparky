@@ -44,6 +44,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { ConnectionRecoverySection } from "./ConnectionRecoverySection";
 import { formatDiagnosticsDescription } from "./SettingsPanels.logic";
 import {
   SettingResetButton,
@@ -1011,6 +1012,8 @@ export function GeneralSettingsPanel() {
           }
         />
       </SettingsSection>
+
+      <ConnectionRecoverySection />
 
       <SettingsSection title="About">
         {isElectron || HOSTED_APP_CHANNEL ? (

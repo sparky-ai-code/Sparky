@@ -3201,6 +3201,53 @@ describe("ProviderRuntimeIngestion", () => {
     });
   });
 
+  it("freezes list pricing against the reported model rather than the thread picker at ingestion", async () => {
+    const harness = await createHarness();
+    const emit = (id: string, reportedModel?: string) =>
+      harness.emit({
+        type: "thread.token-usage.updated",
+        eventId: asEventId(id),
+        provider: ProviderDriverKind.make("codex"),
+        createdAt: "2026-01-01T00:00:00.000Z",
+        threadId: asThreadId("thread-1"),
+        payload: {
+          usage: {
+            usedTokens: 100_000,
+            lastInputTokens: 100_000,
+            lastOutputTokens: 0,
+            requestedModel: "gpt-6-astra",
+            routedModel: "openai/gpt-6-sol",
+            ...(reportedModel ? { reportedModel } : {}),
+          },
+        },
+      });
+    emit("receipt-confirmed", "claude-sonnet-4-6");
+    emit("receipt-unverified");
+    const thread = await waitForThread(
+      harness.readModel,
+      (entry) =>
+        entry.activities.filter(
+          (activity: ProviderRuntimeTestActivity) => activity.kind === "context-window.updated",
+        ).length === 2,
+    );
+    const receipts = thread.activities.filter(
+      (activity: ProviderRuntimeTestActivity) => activity.kind === "context-window.updated",
+    );
+    expect(receipts[0]?.payload).toMatchObject({
+      requestedModel: "gpt-6-astra",
+      routedModel: "openai/gpt-6-sol",
+      reportedModel: "claude-sonnet-4-6",
+      apiPrice: {
+        schedule: "sparky-list-v1",
+        model: "claude-sonnet-4-6",
+        freshInputTokens: 100_000,
+        estimatedUsd: 0.3,
+      },
+    });
+    expect(receipts[1]?.payload).not.toHaveProperty("apiPrice");
+    expect(receipts[1]?.payload).not.toHaveProperty("reportedModel");
+  });
+
   it("persists an observed provider context window into the same thread selection", async () => {
     const harness = await createHarness();
     const baseEvent = {

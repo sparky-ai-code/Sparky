@@ -22,8 +22,8 @@ import { readLocalApi } from "../localApi";
 import { readEnvironmentThreadRefs, readProject, readThreadShell } from "../state/entities";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
-import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
-import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { getOrphanedWorktreePathForThread } from "../worktreeCleanup";
+import { offerWorktreeCleanup } from "../worktreeCleanupOffer";
 import { useClientSettings } from "./useSettings";
 import { useAtomCommand } from "../state/use-atom-command";
 
@@ -54,7 +54,10 @@ export function useThreadActions() {
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, {
     reportFailure: false,
   });
-  const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
+  const inspectWorktree = useAtomCommand(vcsEnvironment.inspectWorktree, {
+    reportFailure: false,
+  });
+  const restoreWorktree = useAtomCommand(vcsEnvironment.createWorktree, {
     reportFailure: false,
   });
   const sidebarThreadSortOrder = useClientSettings((settings) => settings.sidebarThreadSortOrder);
@@ -187,33 +190,9 @@ export function useThreadActions() {
         survivingThreads,
         threadRef.threadId,
       );
-      const displayWorktreePath = orphanedWorktreePath
-        ? formatWorktreePathForDisplay(orphanedWorktreePath)
-        : null;
-      // An unsent draft (for example a "Continue in new thread" draft) still uses this
-      // worktree, so keep it instead of offering to delete it.
-      const canDeleteWorktree =
-        orphanedWorktreePath !== null &&
-        threadProject !== null &&
-        !hasUnsentDraftForWorktree(orphanedWorktreePath);
-      const localApi = readLocalApi();
-      let shouldDeleteWorktree = false;
-      if (canDeleteWorktree && localApi) {
-        const confirmationResult = await settlePromise(() =>
-          localApi.dialogs.confirm(
-            [
-              "This thread is the only one linked to this worktree:",
-              displayWorktreePath ?? orphanedWorktreePath,
-              "",
-              "Delete the worktree too?",
-            ].join("\n"),
-          ),
-        );
-        if (confirmationResult._tag === "Failure") {
-          return confirmationResult;
-        }
-        shouldDeleteWorktree = confirmationResult.value;
-      }
+      // Remember an unsent draft even if the store is cleared by deletion.
+      const keepForDraft =
+        orphanedWorktreePath !== null && hasUnsentDraftForWorktree(orphanedWorktreePath);
 
       if (thread.session && thread.session.status !== "stopped") {
         await stopThreadSession({
@@ -289,64 +268,39 @@ export function useThreadActions() {
         }
       }
 
-      if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
-        return deleteResult;
-      }
-      // The awaits above can take a while. A "Continue in new thread" draft can open on this
-      // worktree in that time, and it can be sent and become a server thread. Re-read both the
-      // unsent drafts and the current server threads right before removal.
-      const worktreeStillInUse =
-        hasUnsentDraftForWorktree(orphanedWorktreePath) ||
-        readEnvironmentThreadRefs(threadRef.environmentId).some((ref) => {
-          if (ref.threadId === threadRef.threadId || (deletedIds?.has(ref.threadId) ?? false)) {
-            return false;
-          }
-          const shell = readThreadShell(ref);
-          return shell !== null && shell.worktreePath?.trim() === orphanedWorktreePath;
-        });
-      if (worktreeStillInUse) {
-        return deleteResult;
-      }
-
-      const removeResult = await removeWorktree({
-        environmentId: threadRef.environmentId,
-        input: {
-          cwd: threadProject.workspaceRoot,
-          path: orphanedWorktreePath,
-          force: true,
+      const localApi = readLocalApi();
+      if (keepForDraft || !orphanedWorktreePath || !threadProject || !localApi) return deleteResult;
+      const environmentId = threadRef.environmentId;
+      const input = { cwd: threadProject.workspaceRoot, path: orphanedWorktreePath };
+      // The folder is not part of the delete operation. Leaving the offer
+      // untouched, closing it, or losing the connection never removes it.
+      void offerWorktreeCleanup({
+        ...input,
+        inUse: () =>
+          hasUnsentDraftForWorktree(input.path) ||
+          readEnvironmentThreadRefs(environmentId).some((ref) => {
+            if (ref.threadId === threadRef.threadId) return false;
+            const shell = readThreadShell(ref);
+            return !shell || shell.worktreePath?.trim() === input.path;
+          }),
+        inspect: async () => {
+          const result = await inspectWorktree({ environmentId, input });
+          if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+          return result.value;
+        },
+        confirm: (message) => localApi.dialogs.confirm(message),
+        remove: async (expected) => {
+          const result = await removeWorktree({ environmentId, input: { ...input, expected } });
+          if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+        },
+        restore: async ({ refName, head }) => {
+          const result = await restoreWorktree({
+            environmentId,
+            input: { ...input, refName, restoreHead: head },
+          });
+          if (result._tag === "Failure") throw squashAtomCommandFailure(result);
         },
       });
-      const refreshResult =
-        removeResult._tag === "Success"
-          ? await refreshVcsStatus({
-              environmentId: threadRef.environmentId,
-              input: { cwd: threadProject.workspaceRoot },
-            })
-          : null;
-      const cleanupFailure =
-        removeResult._tag === "Failure"
-          ? removeResult
-          : refreshResult?._tag === "Failure"
-            ? refreshResult
-            : null;
-      if (cleanupFailure) {
-        const error = squashAtomCommandFailure(cleanupFailure);
-        const message = error instanceof Error ? error.message : "Unknown error removing worktree.";
-        console.error("Failed to remove orphaned worktree after thread deletion", {
-          threadId: threadRef.threadId,
-          projectCwd: threadProject.workspaceRoot,
-          worktreePath: orphanedWorktreePath,
-          error,
-        });
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Thread deleted, but worktree removal failed",
-            description: `Could not remove ${displayWorktreePath ?? orphanedWorktreePath}. ${message}`,
-          }),
-        );
-        return cleanupFailure;
-      }
       return deleteResult;
     },
     [
@@ -356,7 +310,8 @@ export function useThreadActions() {
       closeTerminal,
       deleteThreadMutation,
       getCurrentRouteThreadRef,
-      refreshVcsStatus,
+      inspectWorktree,
+      restoreWorktree,
       removeWorktree,
       router,
       resolveThreadTarget,

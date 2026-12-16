@@ -3,6 +3,8 @@ import type { OrchestrationThread } from "@sparky/contracts";
 import { recordPluginAnalyticsEvent } from "../components/plugins/pluginApi";
 import { recordAccountUsageEvent } from "./accountApi";
 import { recordModelAnalyticsEvent } from "./modelAnalytics";
+import { hasModelApiPricing } from "./modelApiPricing";
+import { readUsageRequest, uniqueUsageActivities } from "./requestUsage";
 
 type NumericUsage = {
   readonly inputTokens?: unknown;
@@ -22,46 +24,61 @@ function numeric(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-function usageForTurn(thread: OrchestrationThread, turnId: string): NumericUsage {
-  const updates = thread.activities.filter(
-    (candidate) => candidate.turnId === turnId && candidate.kind === "context-window.updated",
-  );
-  if (updates.length === 0) return {};
+function usageForTurn(updates: ReadonlyArray<ThreadActivity>) {
+  const reports = updates.map(readUsageRequest);
+  const models = new Set(reports.map((receipt) => receipt?.reportedModel));
+  const model = reports[0]?.reportedModel?.split("/").at(-1)?.toLowerCase();
+  // No user-defined route, diagnostic text or prompt should be forwarded to analytics.
+  const analyticsModel =
+    models.has(undefined) || !model
+      ? "unverified"
+      : models.size > 1
+        ? "multiple-models"
+        : hasModelApiPricing(model)
+          ? model
+          : "other-model";
+  let estimatedUsd: number | undefined = reports.length > 0 ? 0 : undefined;
+  let totalCostUsd: number | undefined;
+  let totalTokens = 0;
+  const rows: NumericUsage[] = [];
+  for (const [index, activity] of updates.entries()) {
+    const report = reports[index];
+    estimatedUsd =
+      estimatedUsd === undefined || report?.costUsd === undefined
+        ? undefined
+        : estimatedUsd + report.costUsd;
+    if (typeof activity.payload !== "object" || activity.payload === null) continue;
+    const row = activity.payload as NumericUsage;
+    rows.push(row);
+    // Claude's total is restated on every result. Only the last one is the end balance.
+    totalCostUsd = numeric(row.totalCostUsd) ?? totalCostUsd;
+    totalTokens +=
+      report?.totalTokens ??
+      numeric(row.lastUsedTokens) ??
+      (numeric(row.lastInputTokens) ?? numeric(row.inputTokens) ?? 0) +
+        (numeric(row.lastOutputTokens) ?? numeric(row.outputTokens) ?? 0) +
+        (numeric(row.lastReasoningOutputTokens) ?? numeric(row.reasoningOutputTokens) ?? 0);
+  }
 
-  const sum = (key: keyof NumericUsage, alternate?: keyof NumericUsage) => {
-    let total = 0;
-    let found = false;
-    for (const activity of updates) {
-      if (typeof activity.payload !== "object" || activity.payload === null) continue;
-      const payload = activity.payload as NumericUsage;
-      const value = numeric(payload[key]) ?? (alternate ? numeric(payload[alternate]) : undefined);
-      if (value !== undefined) {
-        total += value;
-        found = true;
-      }
+  const sum = (key: keyof NumericUsage, alternate: keyof NumericUsage) => {
+    let total: number | undefined;
+    for (const row of rows) {
+      const value = numeric(row[key]) ?? numeric(row[alternate]);
+      if (value !== undefined) total = (total ?? 0) + value;
     }
-    return found ? total : undefined;
+    return total;
   };
 
-  const latestPayload = updates[updates.length - 1]?.payload;
-  const latestToolUses =
-    typeof latestPayload === "object" && latestPayload !== null
-      ? numeric((latestPayload as NumericUsage).toolUses)
-      : undefined;
-
   return {
+    model: analyticsModel,
     lastInputTokens: sum("lastInputTokens", "inputTokens"),
     lastCachedInputTokens: sum("lastCachedInputTokens", "cachedInputTokens"),
     lastOutputTokens: sum("lastOutputTokens", "outputTokens"),
     lastReasoningOutputTokens: sum("lastReasoningOutputTokens", "reasoningOutputTokens"),
-    lastUsedTokens:
-      sum("lastUsedTokens") ??
-      (sum("lastInputTokens", "inputTokens") ?? 0) +
-        (sum("lastCachedInputTokens", "cachedInputTokens") ?? 0) +
-        (sum("lastOutputTokens", "outputTokens") ?? 0) +
-        (sum("lastReasoningOutputTokens", "reasoningOutputTokens") ?? 0),
-    toolUses: latestToolUses,
-    totalCostUsd: sum("totalCostUsd"),
+    lastUsedTokens: totalTokens,
+    toolUses: numeric(rows.at(-1)?.toolUses),
+    totalCostUsd,
+    estimatedUsd,
   };
 }
 
@@ -104,19 +121,6 @@ export function turnCostFromRunningTotal(
   return runningTotalUsd;
 }
 
-function modelRequestCountForTurn(thread: OrchestrationThread, turnId: string): number {
-  // Each context-window update is emitted by the provider request loop. Counting
-  // those events captures multi-request tool/reasoning turns instead of assuming
-  // one model request per submitted prompt. A settled provider turn still implies
-  // at least one request even when an older harness omitted the activity event.
-  return Math.max(
-    1,
-    thread.activities.filter(
-      (candidate) => candidate.turnId === turnId && candidate.kind === "context-window.updated",
-    ).length,
-  );
-}
-
 /**
  * Records one idempotent usage row after a provider turn settles. Prompts,
  * responses, and tool payloads are deliberately excluded; only operational
@@ -131,15 +135,12 @@ export async function recordCompletedTurnUsage(input: {
 
   const threadId = String(input.thread.id);
   const turnId = String(turn.turnId);
-  const usage = usageForTurn(input.thread, turnId);
-  const totalTokens =
-    numeric(usage.lastUsedTokens) ??
-    (numeric(usage.lastInputTokens) ?? 0) +
-      (numeric(usage.lastCachedInputTokens) ?? 0) +
-      (numeric(usage.lastOutputTokens) ?? 0) +
-      (numeric(usage.lastReasoningOutputTokens) ?? 0);
+  const activities = uniqueUsageActivities(input.thread.activities);
+  const updates = activities.filter((activity) => activity.turnId === turnId);
+  const usage = usageForTurn(updates);
+  const totalTokens = usage.lastUsedTokens;
   const providerInstanceId = String(input.thread.modelSelection.instanceId);
-  const model = input.thread.modelSelection.model;
+  const model = usage.model;
 
   const event = {
     eventId: `turn:${threadId}:${turnId}`,
@@ -157,10 +158,16 @@ export async function recordCompletedTurnUsage(input: {
     toolUses: numeric(usage.toolUses),
     // Providers that report their own cost (Claude Code) win over the list-price estimate.
     // Claude reports a running session total, so this is the increase for this turn.
-    costUsd: turnCostFromRunningTotal(input.thread.activities, turnId, numeric(usage.totalCostUsd)),
+    costUsd: turnCostFromRunningTotal(activities, turnId, usage.totalCostUsd),
     occurredAt: turn.completedAt ?? input.thread.updatedAt,
   };
-  recordModelAnalyticsEvent(event);
+  // Keep list estimates local. Never substitute them for a provider-reported charge.
+  const localCost = event.costUsd ?? usage.estimatedUsd;
+  recordModelAnalyticsEvent({
+    ...event,
+    costUsd: localCost,
+    priceUnavailable: localCost === undefined,
+  });
 
   const analyticsEvents = [
     recordPluginAnalyticsEvent({
@@ -179,7 +186,7 @@ export async function recordCompletedTurnUsage(input: {
       model,
       provider: providerInstanceId,
     }),
-    ...Array.from({ length: modelRequestCountForTurn(input.thread, turnId) }, (_, index) =>
+    ...Array.from({ length: Math.max(1, updates.length) }, (_, index) =>
       recordPluginAnalyticsEvent({
         type: "model_request",
         eventId: `model-request:${threadId}:${turnId}:${index}`,

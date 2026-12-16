@@ -1,3 +1,4 @@
+import type { GitHubCiSnapshot } from "@sparky/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
@@ -50,6 +51,8 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
+import { PullRequestChecks } from "./ci/PullRequestChecks.tsx";
+import { selectedCi } from "./ci/checkSummary.ts";
 import { findPullRequestReviewWorkspace } from "./pullRequestReview.ts";
 import {
   getPullRequestReviewProgressSnapshot,
@@ -67,6 +70,8 @@ import {
   isTransientGitHubStatus,
   shouldApplyGitHubListResult,
 } from "./githubResilience.ts";
+import { PatchReader } from "./review/PatchReader.tsx";
+import { clearReadingSessions } from "./review/readingSession.ts";
 
 type PullRequestScope = "all" | "authored";
 type PullRequestView = "summary" | "code";
@@ -110,6 +115,7 @@ type GitHubPullRequest = {
   reviewsCount: number;
   checksCount: number | null;
   failedChecksCount: number | null;
+  ci?: GitHubCiSnapshot | null;
   reviewers: string[];
   labels: string[];
 };
@@ -131,6 +137,8 @@ type GitHubPullRequestDetailResult = {
 };
 
 type GitHubPullRequestDiffResult = {
+  baseSha?: string;
+  changedFiles?: number;
   diff: string | null;
   headSha: string | null;
   error: string | null;
@@ -166,6 +174,7 @@ type GitHubDesktopBridge = {
     scope: PullRequestScope;
   }) => Promise<GitHubPullRequestListResult>;
   getGitHubPullRequest: (input: {
+    inspectCi?: boolean;
     repository: string;
     number: number;
   }) => Promise<GitHubPullRequestDetailResult>;
@@ -192,8 +201,9 @@ type GitHubDesktopBridge = {
   openExternal: (url: string) => Promise<unknown>;
 };
 
-type PullRequestDiffCacheEntry = {
-  diff: string | null;
+type PullRequestDiffCacheEntry = GitHubPullRequestDiffResult & {
+  account: string | null;
+  key: string;
   updatedAt: string;
 };
 
@@ -250,6 +260,7 @@ function clearGitHubPageData(): void {
   selectedNumberCache.clear();
   pullRequestDetailCache.clear();
   pullRequestDiffCache.clear();
+  clearReadingSessions();
 }
 
 function getGitHubBridge(): GitHubDesktopBridge | null {
@@ -296,13 +307,6 @@ function reviewLabel(pr: GitHubPullRequest): string {
   if (pr.reviewDecision === "CHANGES_REQUESTED") return "Changes requested";
   if (pr.reviewDecision === "REVIEW_REQUIRED") return "Review required";
   return pr.reviewers.length > 0 ? pr.reviewers.join(", ") : "No review requested";
-}
-
-function checksLabel(pr: GitHubPullRequest): string {
-  if (pr.checksCount === null || pr.failedChecksCount === null) return "Unavailable";
-  if (pr.checksCount === 0) return "No checks";
-  if (pr.failedChecksCount > 0) return `${pr.failedChecksCount} failing of ${pr.checksCount}`;
-  return `${pr.checksCount} check${pr.checksCount === 1 ? "" : "s"}`;
 }
 
 function errorMessage(cause: unknown, fallback: string): string {
@@ -402,36 +406,6 @@ function PullRequestDescription({ body }: { body: string | null }) {
   );
 }
 
-function DiffViewer({ diff }: { diff: string }) {
-  const lines = diff.split(/\r?\n/);
-  return (
-    <div className="min-w-max font-mono text-[12px] leading-5">
-      {lines.map((line, index) => {
-        const added = line.startsWith("+") && !line.startsWith("+++");
-        const removed = line.startsWith("-") && !line.startsWith("---");
-        const hunk = line.startsWith("@@");
-        const fileHeader = line.startsWith("diff --git ");
-        return (
-          <div
-            key={index}
-            className={cn(
-              "min-h-5 whitespace-pre px-4",
-              fileHeader &&
-                "mt-3 border-y border-border bg-muted/70 py-1 font-semibold text-foreground",
-              hunk && "bg-accent/50 text-accent-foreground",
-              added && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-              removed && "bg-destructive/10 text-destructive",
-              !fileHeader && !hunk && !added && !removed && "text-foreground/80",
-            )}
-          >
-            {line || " "}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 export function PullRequestsPage() {
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -519,15 +493,26 @@ export function PullRequestsPage() {
   const [selectedPullRequest, setSelectedPullRequest] = useState<GitHubPullRequest | null>(
     initialDetail,
   );
-  const [diff, setDiff] = useState<string | null>(
-    initialDiffIsFresh ? (initialDiffEntry?.diff ?? null) : null,
+  const [loadedDiff, setDiff] = useState<PullRequestDiffCacheEntry | null>(
+    initialDiffIsFresh ? initialDiffEntry : null,
   );
+  const account = status?.auth === "authenticated" ? status.account : null;
+  const diff =
+    selectedRepository &&
+    loadedDiff?.account === account &&
+    selectedNumber !== null &&
+    loadedDiff?.key === pullRequestCacheKey(selectedRepository, selectedNumber)
+      ? loadedDiff.diff
+      : null;
+  const [diffRefresh, setDiffRefresh] = useState(0);
   const [statusBusy, setStatusBusy] = useState<GitHubBusyState>(
     pageCache.status === null ? "checking" : null,
   );
   const [loadingRepositories, setLoadingRepositories] = useState(false);
   const [loadingPullRequests, setLoadingPullRequests] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const inspectCiKey = useRef<string | null>(null);
+  const [checkRefresh, setCheckRefresh] = useState(0);
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -575,6 +560,7 @@ export function PullRequestsPage() {
   }, [selectedNumber, selectedRepository]);
 
   const markAuthRequired = useCallback((detail: string | null) => {
+    clearReadingSessions();
     const next: GitHubCliStatus = {
       installed: true,
       version: pageCache.status?.version ?? null,
@@ -855,16 +841,18 @@ export function PullRequestsPage() {
       latestUpdatedAt !== undefined &&
       cachedDiff.updatedAt === latestUpdatedAt
     ) {
-      setDiff(cachedDiff.diff);
+      setDiff(cachedDiff);
     } else {
       setDiff(null);
     }
 
     // Check-run status can change without the pull request's updated_at changing.
     const requestId = ++detailRequestRef.current;
-    setLoadingDetail(current === null);
+    setLoadingDetail(true);
+    const inspectCi = inspectCiKey.current === key;
+    inspectCiKey.current = null;
     void bridge
-      .getGitHubPullRequest({ repository: selectedRepository, number: selectedNumber })
+      .getGitHubPullRequest({ repository: selectedRepository, number: selectedNumber, inspectCi })
       .then((result) => {
         if (requestId !== detailRequestRef.current) return;
         const nextError = result.pullRequest === null ? result.error : null;
@@ -889,12 +877,13 @@ export function PullRequestsPage() {
           markAuthRequired(detail);
           return;
         }
-        if (requestId === detailRequestRef.current && current === null) setDetailError(detail);
+        if (requestId === detailRequestRef.current)
+          setDetailError("Could not refresh pull request details.");
       })
       .finally(() => {
         if (requestId === detailRequestRef.current) setLoadingDetail(false);
       });
-  }, [markAuthRequired, pullRequests, scope, selectedNumber, selectedRepository]);
+  }, [checkRefresh, markAuthRequired, pullRequests, scope, selectedNumber, selectedRepository]);
 
   useEffect(() => {
     const bridge = getGitHubBridge();
@@ -902,11 +891,18 @@ export function PullRequestsPage() {
 
     const key = pullRequestCacheKey(selectedRepository, selectedNumber);
     const current =
-      selectedPullRequest ?? pullRequests.find((pr) => pr.number === selectedNumber) ?? null;
+      selectedPullRequest?.number === selectedNumber
+        ? selectedPullRequest
+        : pullRequests.find((pr) => pr.number === selectedNumber);
     const updatedAt = current?.updatedAt;
     const cached = pullRequestDiffCache.get(key);
-    if (cached !== undefined && updatedAt !== undefined && cached.updatedAt === updatedAt) {
-      setDiff(cached.diff);
+    if (
+      cached !== undefined &&
+      cached.account === account &&
+      updatedAt !== undefined &&
+      cached.updatedAt === updatedAt
+    ) {
+      setDiff(cached);
       setLoadingDiff(false);
       setDiffError(null);
       return;
@@ -923,18 +919,17 @@ export function PullRequestsPage() {
           markAuthRequired(result.error);
           return;
         }
-        if (result.error === null && updatedAt !== undefined) {
-          setBoundedCache(
-            pullRequestDiffCache,
-            key,
-            { diff: result.diff, updatedAt },
-            MAX_DIFF_CACHE_ENTRIES,
-          );
+        if (result.error !== null) {
+          setDiff(null);
+          setDiffError("Could not verify these changes. Refresh the diff to try again.");
+          return;
         }
-        if (result.error === null) {
-          setDiff(result.diff);
-          setDiffError(null);
+        const entry = { ...result, key, account, updatedAt: updatedAt ?? "" };
+        if (updatedAt !== undefined) {
+          setBoundedCache(pullRequestDiffCache, key, entry, MAX_DIFF_CACHE_ENTRIES);
         }
+        setDiff(entry);
+        setDiffError(null);
       })
       .catch((cause) => {
         const detail = errorMessage(cause, "Could not load pull request code changes.");
@@ -949,6 +944,8 @@ export function PullRequestsPage() {
       });
   }, [
     diff,
+    diffRefresh,
+    account,
     markAuthRequired,
     pullRequests,
     selectedNumber,
@@ -1149,17 +1146,15 @@ export function PullRequestsPage() {
         if (!diffResult.diff || !diffResult.headSha) {
           throw new Error("GitHub did not return a pull request diff and head commit.");
         }
-        if (selectedPullRequestKeyRef.current === reviewKey) setDiff(diffResult.diff);
+        const entry = {
+          ...diffResult,
+          key: reviewKey,
+          account,
+          updatedAt: currentPullRequest.updatedAt,
+        };
+        if (selectedPullRequestKeyRef.current === reviewKey) setDiff(entry);
         if (currentPullRequest.updatedAt) {
-          setBoundedCache(
-            pullRequestDiffCache,
-            reviewKey,
-            {
-              diff: diffResult.diff,
-              updatedAt: currentPullRequest.updatedAt,
-            },
-            MAX_DIFF_CACHE_ENTRIES,
-          );
+          setBoundedCache(pullRequestDiffCache, reviewKey, entry, MAX_DIFF_CACHE_ENTRIES);
         }
 
         report("reviewing", "Reviewing the diff and validating bugs with your review settings…");
@@ -1242,6 +1237,7 @@ export function PullRequestsPage() {
     selectedRepository,
     settings.pullRequestReviewEffort,
     settings.pullRequestReviewFocus,
+    account,
   ]);
 
   const visiblePullRequests = useMemo(() => {
@@ -1557,6 +1553,22 @@ export function PullRequestsPage() {
                     changed file{displayedPullRequest.changedFiles === 1 ? "" : "s"}
                     <span className="ml-3 text-emerald-500">+{displayedPullRequest.additions}</span>
                     <span className="ml-2 text-destructive">-{displayedPullRequest.deletions}</span>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="ml-auto"
+                      disabled={loadingDiff}
+                      onClick={() => {
+                        if (!selectedReviewKey) return;
+                        diffRequestRef.current += 1;
+                        pullRequestDiffCache.delete(selectedReviewKey);
+                        setDiff(null);
+                        setDiffRefresh((n) => n + 1);
+                      }}
+                    >
+                      <RefreshCwIcon className="size-3.5" />
+                      Refresh diff
+                    </Button>
                   </div>
                   {loadingDiff && diff === null ? (
                     <div className="flex min-w-[500px] items-center justify-center gap-2 py-20 text-sm text-muted-foreground">
@@ -1566,8 +1578,21 @@ export function PullRequestsPage() {
                     <div className="m-5 min-w-[500px] rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
                       {diffError}
                     </div>
-                  ) : diff !== null ? (
-                    <DiffViewer diff={diff} />
+                  ) : diff !== null && loadedDiff && selectedReviewKey === loadedDiff.key ? (
+                    <PatchReader
+                      key={JSON.stringify([
+                        status?.account,
+                        selectedReviewKey,
+                        loadedDiff.baseSha,
+                        loadedDiff.headSha,
+                      ])}
+                      account={account}
+                      pullRequest={selectedReviewKey}
+                      diff={diff}
+                      baseSha={loadedDiff.baseSha}
+                      headSha={loadedDiff.headSha}
+                      changedFiles={loadedDiff.changedFiles}
+                    />
                   ) : (
                     <div className="p-8 text-sm text-muted-foreground">
                       No code changes were returned for this pull request.
@@ -1672,7 +1697,7 @@ export function PullRequestsPage() {
                         </p>
                       ) : null}
                     </div>
-                    {loadingDetail ? (
+                    {loadingDetail && !displayedPullRequest.ci ? (
                       <LoaderCircleIcon className="mt-1 size-4 animate-spin text-muted-foreground" />
                     ) : null}
                   </div>
@@ -1719,7 +1744,21 @@ export function PullRequestsPage() {
                       </div>
                     </DetailRow>
                     <DetailRow icon={<CheckCircle2Icon className="size-4" />} label="Checks">
-                      {checksLabel(displayedPullRequest)}
+                      <PullRequestChecks
+                        key={selectedReviewKey}
+                        snapshot={selectedCi(
+                          displayedPullRequest.ci,
+                          selectedRepository,
+                          displayedPullRequest.number,
+                        )}
+                        stale={detailError !== null}
+                        refreshing={loadingDetail}
+                        onRefresh={(inspect) => {
+                          inspectCiKey.current = inspect ? selectedReviewKey : null;
+                          setCheckRefresh((value) => value + 1);
+                        }}
+                        openExternal={(url) => void getGitHubBridge()?.openExternal(url)}
+                      />
                     </DetailRow>
                     <DetailRow icon={<GitPullRequestIcon className="size-4" />} label="Status">
                       {statusLabel(displayedPullRequest)}

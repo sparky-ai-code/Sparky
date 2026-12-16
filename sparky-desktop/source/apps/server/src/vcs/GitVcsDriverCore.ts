@@ -30,6 +30,8 @@ import { compactTraceAttributes } from "@sparky/shared/observability";
 import { decodeJsonResult } from "@sparky/shared/schemaJson";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { makeWorktreeInspector, worktreeError } from "./WorktreeSafety.ts";
+import { isWorktreeLockContention, makeWorktreeQueue } from "./WorktreeQueue.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -2270,20 +2272,148 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     },
   );
 
-  const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
-    "createWorktree",
-  )(function* (input) {
-    const targetBranch = input.newRefName ?? input.refName;
-    const sanitizedBranch = targetBranch.replace(/\//g, "-");
-    const repoName = path.basename(input.cwd);
-    const worktreePath = input.path ?? path.join(worktreesDir, repoName, sanitizedBranch);
-    const args = input.newRefName
-      ? ["worktree", "add", "-b", input.newRefName, worktreePath, input.refName]
-      : ["worktree", "add", worktreePath, input.refName];
+  const queueWorktree = makeWorktreeQueue();
+  const worktreeRepoKey = (cwd: string) =>
+    resolveGitCommonDir(cwd).pipe(
+      Effect.flatMap((dir) =>
+        fileSystem.realPath(dir).pipe(
+          Effect.mapError(
+            () =>
+              new GitCommandError({
+                operation: "GitVcsDriver.createWorktree",
+                cwd,
+                command: "git",
+                detail: "Could not verify the shared Git directory.",
+              }),
+          ),
+        ),
+      ),
+    );
 
-    yield* executeGit("GitVcsDriver.createWorktree", input.cwd, args, {
-      fallbackErrorDetail: "git worktree add failed",
-    });
+  const prepareStep = Effect.fn("worktree.prepareStep")(function* (
+    operation: string,
+    cwd: string,
+    args: readonly string[],
+  ) {
+    for (let attempt = 0; ; attempt++) {
+      const result = yield* executeGitWithStableDiagnostics(operation, cwd, args, {
+        allowNonZeroExit: true,
+      });
+      if (result.exitCode === 0) return;
+      const busy = isWorktreeLockContention(result.stderr);
+      if (!busy || attempt >= 3) {
+        return yield* new GitCommandError({
+          ...gitCommandContext({ operation, cwd, args }),
+          exitCode: result.exitCode,
+          detail: busy
+            ? "The repository is locked. Retry preparation after the other Git operation finishes."
+            : operation.endsWith("configureBaseRef")
+              ? "The checkout exists, but its merge base could not be saved."
+              : "git worktree add failed",
+        });
+      }
+      yield* Effect.sleep(Duration.millis(75 * 2 ** attempt));
+    }
+  });
+
+  const prepareWorktree = Effect.fn("prepareWorktree")(function* (
+    input: Parameters<GitVcsDriver.GitVcsDriver["Service"]["createWorktree"]>[0],
+    bases: Map<string, string>,
+  ) {
+    if (input.restoreHead !== undefined) {
+      if (
+        !input.path ||
+        input.newRefName ||
+        !path.isAbsolute(input.path) ||
+        (yield* fileSystem
+          .exists(input.path)
+          .pipe(Effect.mapError(() => worktreeError(input.cwd, "Cannot verify the restore path."))))
+      ) {
+        return yield* worktreeError(input.cwd, "Restore needs an unused original path.");
+      }
+      const revision = yield* runGitStdout("GitVcsDriver.restoreWorktree", input.cwd, [
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        `refs/heads/${input.refName}^{commit}`,
+      ]);
+      if (revision.trim() !== input.restoreHead) {
+        return yield* worktreeError(
+          input.cwd,
+          "The branch moved. Restore the saved revision in a new folder instead.",
+        );
+      }
+    }
+    let targetBranch = input.newRefName ?? input.refName;
+    let base = input.refName;
+    // Caller-supplied explicit paths (including Undo) must never be
+    // redirected. Only auto-managed new checkouts receive a free suffix.
+    if (input.path === null && input.newRefName) {
+      // HEAD and other relative revisions are scoped to their source
+      // checkout even when two siblings share the same Git directory.
+      // A length prefix preserves both boundaries even when the checkout
+      // or ref contains punctuation used in a composite key.
+      const sourcePath = path.resolve(input.cwd);
+      const baseKey = `${sourcePath.length}:${sourcePath}${input.refName}`;
+      const pinned = bases.get(baseKey);
+      if (pinned) {
+        base = pinned;
+      } else {
+        base = (yield* runGitStdout("GitVcsDriver.createWorktree.pin", input.cwd, [
+          "rev-parse",
+          "--verify",
+          "--end-of-options",
+          `${input.refName}^{commit}`,
+        ])).trim();
+        if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base)) {
+          return yield* new GitCommandError({
+            operation: "GitVcsDriver.createWorktree.pin",
+            command: "git",
+            cwd: input.cwd,
+            detail: "Cannot verify the worktree base.",
+          });
+        }
+        bases.set(baseKey, base);
+      }
+      const branches = yield* executeGit("GitVcsDriver.createWorktree.reserve", input.cwd, [
+        "for-each-ref",
+        "--format=%(refname:strip=2)",
+        "refs/heads/",
+      ]);
+      if (branches.stdoutTruncated)
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.createWorktree.reserve",
+          command: "git",
+          cwd: input.cwd,
+          detail: "Cannot verify the full local branch list.",
+        });
+      const taken = new Set(branches.stdout.split("\n").map((name) => name.toLowerCase()));
+      let suffix = 1;
+      while (taken.has(targetBranch.toLowerCase()))
+        targetBranch = `${input.newRefName}-${suffix++}`;
+    }
+    let worktreePath = input.path;
+    if (worktreePath === null) {
+      // A unique suffix disambiguates fix/ui vs fix-ui and repositories
+      // with identical basenames, including concurrent calls from other apps.
+      const slug = targetBranch.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 64);
+      const nonce = yield* crypto.randomUUIDv4.pipe(
+        Effect.mapError(
+          () =>
+            new GitCommandError({
+              operation: "GitVcsDriver.createWorktree.reserve",
+              command: "git",
+              cwd: input.cwd,
+              detail: "Cannot allocate a distinct checkout path.",
+            }),
+        ),
+      );
+      worktreePath = path.join(worktreesDir, path.basename(input.cwd), `${slug}-${nonce}`);
+    }
+    const args = input.newRefName
+      ? ["worktree", "add", "-b", targetBranch, "--", worktreePath, base]
+      : ["worktree", "add", "--", worktreePath, input.refName];
+    yield* prepareStep("GitVcsDriver.createWorktree", input.cwd, args);
 
     if (input.newRefName && input.baseRefName) {
       const remoteNames = yield* listRemoteNames(input.cwd).pipe(Effect.orElseSucceed(() => []));
@@ -2292,9 +2422,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         remoteNames.toSorted((left, right) => right.length - left.length),
       );
       const baseBranch = parsedBaseRef?.branchName ?? input.baseRefName;
-      yield* runGit("GitVcsDriver.createWorktree.configureBaseRef", input.cwd, [
+      yield* prepareStep("GitVcsDriver.createWorktree.configureBaseRef", input.cwd, [
         "config",
-        `branch.${input.newRefName}.gh-merge-base`,
+        `branch.${targetBranch}.gh-merge-base`,
         baseBranch,
       ]);
     }
@@ -2305,6 +2435,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         refName: targetBranch,
       },
     };
+  });
+
+  const createWorktree: GitVcsDriver.GitVcsDriver["Service"]["createWorktree"] = Effect.fn(
+    "createWorktree",
+  )(function* (input) {
+    const key = yield* worktreeRepoKey(input.cwd);
+    return yield* queueWorktree(key, (bases) => prepareWorktree(input, bases));
   });
 
   const fetchPullRequestBranch: GitVcsDriver.GitVcsDriver["Service"]["fetchPullRequestBranch"] =
@@ -2399,19 +2536,87 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       input.branch,
     ]);
 
-  const removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"] = Effect.fn(
+  const inspectWorktree = makeWorktreeInspector({ execute, fileSystem, path });
+  const removeVerifiedWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"] = Effect.fn(
     "removeWorktree",
-  )(function* (input) {
-    const args = ["worktree", "remove"];
-    if (input.force) {
-      args.push("--force");
+  )(function* (input, readOwners) {
+    if (input.force) return yield* worktreeError(input.cwd, "Forced removal is disabled.");
+    const inventory = yield* inspectWorktree(input);
+    if (inventory.blocked) return yield* worktreeError(input.cwd, inventory.blocked);
+    if (
+      input.expected &&
+      (inventory.refName !== input.expected.refName || inventory.head !== input.expected.head)
+    ) {
+      return yield* worktreeError(
+        input.cwd,
+        "The checkout changed after inspection. The folder was kept.",
+      );
     }
-    args.push(input.path);
-    yield* executeGit("GitVcsDriver.removeWorktree", input.cwd, args, {
-      timeoutMs: 15_000,
-      fallbackErrorDetail: "git worktree remove failed",
-    });
+    // Keep a local name for an existing commit only. Never add ignored or
+    // uncommitted bytes to Git. Git's normal removal also leaves the branch.
+    if (input.expected) {
+      yield* runGit("GitVcsDriver.saveWorktreeRevision", input.cwd, [
+        "update-ref",
+        "--no-deref",
+        `refs/sparky/recovered-worktrees/${inventory.head}`,
+        inventory.head,
+      ]);
+    }
+    if (readOwners) {
+      const owners = yield* readOwners;
+      for (const owner of new Set(owners)) {
+        const actual = yield* fileSystem
+          .realPath(owner)
+          .pipe(
+            Effect.catch((error) =>
+              error.reason._tag === "NotFound"
+                ? Effect.succeed(owner)
+                : Effect.fail(worktreeError(input.cwd, "Could not verify the worktree owners.")),
+            ),
+          );
+        const relative = path.relative(input.path, actual);
+        if (
+          !relative ||
+          (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))
+        ) {
+          return yield* worktreeError(
+            input.cwd,
+            "Another project or thread still uses this folder.",
+          );
+        }
+      }
+      // The owner query may block on storage. Git itself ignores new
+      // ignored files, so repeat the inventory before the normal remove.
+      const current = yield* inspectWorktree(input);
+      if (
+        current.blocked ||
+        current.head !== inventory.head ||
+        current.refName !== inventory.refName
+      ) {
+        return yield* worktreeError(
+          input.cwd,
+          "The checkout changed during cleanup. The folder was kept.",
+        );
+      }
+    }
+    yield* executeGit(
+      "GitVcsDriver.removeWorktree",
+      input.cwd,
+      ["worktree", "remove", input.path],
+      {
+        timeoutMs: 15_000,
+        fallbackErrorDetail: "git worktree remove failed",
+      },
+    );
   });
+
+  const removeWorktree: GitVcsDriver.GitVcsDriver["Service"]["removeWorktree"] = (
+    input,
+    readOwners,
+  ) =>
+    worktreeRepoKey(input.cwd).pipe(
+      Effect.flatMap((key) => queueWorktree(key, () => removeVerifiedWorktree(input, readOwners))),
+    );
 
   const renameBranch: GitVcsDriver.GitVcsDriver["Service"]["renameBranch"] = Effect.fn(
     "renameBranch",
@@ -2580,6 +2785,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     fetchRemoteBranch,
     fetchRemoteTrackingBranch,
     setBranchUpstream,
+    inspectWorktree,
     removeWorktree,
     renameBranch,
     createRef,

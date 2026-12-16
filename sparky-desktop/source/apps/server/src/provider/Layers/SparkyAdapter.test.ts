@@ -27,6 +27,7 @@ import {
   readSparkySessionBinding,
   resolveSparkySessionId,
   runTurnAfter,
+  sparkyUsageRoute,
   sparkyToolPresentation,
   isHiddenSparkyControlTool,
   sparkyChildEnvironment,
@@ -359,6 +360,19 @@ describe("makeSparkyStreamDecoder", () => {
       },
     ]);
     expect(laterTurn.finish()).toEqual({ response: "Command finished" });
+  });
+
+  it("records the requested model and actual CLI route separately without certifying either", () => {
+    expect(sparkyUsageRoute("google/gemini-pro", "google/gemini-pro", "high")).toEqual({
+      requestedModel: "google/gemini-pro",
+      routedModel: "gemini/gemini-pro",
+      requestedEffort: "high",
+    });
+    expect(sparkyUsageRoute("openai/sk-private", "sk-private", "a private note")).toEqual({});
+    expect(sparkyUsageRoute("GPT-5.6 Sol")).toEqual({ routedModel: "openai/GPT-5.6 Sol" });
+    expect(
+      sparkyUsageRoute("https://private.invalid/?key=1", "sk-private", "custom\ntext"),
+    ).toEqual({});
   });
 
   it("forwards real token usage events to the desktop context meter", () => {

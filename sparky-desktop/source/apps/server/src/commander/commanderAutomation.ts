@@ -67,9 +67,11 @@ export function toCommanderActivityEntry(
     ...(matched === undefined ? {} : { matched }),
     silentRetries: entry.silentRetries,
     escalated: entry.escalated,
-    ...(entry.resolution === "errored"
-      ? { note: "The background thread ended with an error." }
-      : {}),
+    ...(entry.verificationNote
+      ? { note: entry.verificationNote }
+      : entry.resolution === "errored"
+        ? { note: "The background thread ended with an error." }
+        : {}),
   };
 }
 
@@ -103,6 +105,8 @@ export interface CommanderAutomationInput {
   };
   /** Reads a background agent's session now. Null when the thread is gone. */
   readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
+  /** A terminal observation can settle a keyed assignment, never a progress gap or approval. */
+  readonly settleAssignment?: (threadId: string, status: "finished" | "failed") => Promise<void>;
   /** Whether the Commander is still commanded. False once it is un-commanded or deleted. */
   readonly isActiveCommander: (commanderId: string) => Promise<boolean>;
   readonly newId: () => string;
@@ -237,12 +241,25 @@ export function makeCommanderAutomation(input: CommanderAutomationInput): Comman
     isWatchable: async (commanderId) =>
       statusWatch.isHandingOver(commanderId) || (await input.isActiveCommander(commanderId)),
     readAgent: input.readAgent,
-    report: (report) =>
-      writeInbox({
-        commanderId: report.commanderId,
-        threadId: report.threadId,
-        text: agentOutcomeInboxText({ threadId: report.threadId, outcome: report.outcome }),
-      }),
+    report: async ({ commanderId, threadId, outcome }) => {
+      // Observations are visible to the user in activity. Never wake the model
+      // or suggest a retry when only the worker's progress is uncertain.
+      if (outcome.kind === "unknown" || outcome.kind === "resumed") {
+        await input.activityLog.appendActivity(commanderId, {
+          kind: "action",
+          request: outcome.kind === "unknown" ? "Worker status unknown" : "Worker contact restored",
+          backgroundThreadId: threadId,
+          note: `Thread ${threadId}: ${outcome.reason}`,
+          silentRetries: 0,
+          escalated: false,
+        });
+        return;
+      }
+      if (outcome.kind === "finished" || outcome.kind === "failed") {
+        await input.settleAssignment?.(threadId, outcome.kind);
+      }
+      await writeInbox({ commanderId, threadId, text: agentOutcomeInboxText({ threadId, outcome }) });
+    },
     timers: {
       set: (callback, delayMs) => setTimeout(callback, delayMs),
       clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),

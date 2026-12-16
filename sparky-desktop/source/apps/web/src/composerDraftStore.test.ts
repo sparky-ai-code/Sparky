@@ -1440,6 +1440,11 @@ describe("composerDraftStore modelSelection", () => {
   it("preserves other provider options when switching the active model selection", () => {
     const store = useComposerDraftStore.getState();
 
+    // Select both concrete models first. Changing the default Claude model
+    // must not turn this provider-switch case into an incompatible model change.
+    store.setModelSelection(threadRef, modelSelection(CLAUDE_AGENT_DRIVER, "claude-opus-4-6"));
+    store.setModelSelection(threadRef, modelSelection(CODEX_DRIVER, "gpt-5.4"));
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.activeProvider).toBe(CODEX_INSTANCE);
     store.setModelOptions(
       threadRef,
       providerModelOptions({
@@ -1458,6 +1463,30 @@ describe("composerDraftStore modelSelection", () => {
       createModelSelection(CODEX_INSTANCE, "gpt-5.4", toSelections({ fastMode: true })).options,
     );
     expect(draft?.activeProvider).toBe("claudeAgent");
+  });
+
+  it("drops incompatible Claude options on a model change without touching Codex settings", () => {
+    const store = useComposerDraftStore.getState();
+    store.setModelSelection(threadRef, modelSelection(CLAUDE_AGENT_DRIVER, "claude-sonnet-5-5"));
+    store.setModelOptions(
+      threadRef,
+      providerModelOptions({
+        codex: { fastMode: true },
+        claudeAgent: { effort: "max" },
+      }),
+    );
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CLAUDE_AGENT_INSTANCE],
+    ).toEqual(modelSelection(CLAUDE_AGENT_DRIVER, "claude-sonnet-5-5", { effort: "max" }));
+
+    store.setModelSelection(threadRef, modelSelection(CLAUDE_AGENT_DRIVER, "claude-opus-4-6"));
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.modelSelectionByProvider[CLAUDE_AGENT_INSTANCE]).toEqual(
+      modelSelection(CLAUDE_AGENT_DRIVER, "claude-opus-4-6"),
+    );
+    expect(draft?.modelSelectionByProvider[CODEX_INSTANCE]?.options).toEqual(
+      toSelections({ fastMode: true }),
+    );
   });
 
   it("creates the first sticky snapshot from provider option changes", () => {

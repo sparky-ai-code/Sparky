@@ -94,6 +94,7 @@ import {
   serializePluginToken,
   type PluginDefinition,
 } from "../plugins/pluginCatalog";
+import { approvalEditorKey, type ApprovalReview } from "../approvals/decision";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { getRuntimeModePresentation } from "./runtimeModePresentation";
@@ -529,6 +530,7 @@ export interface ChatComposerProps {
     readonly connection: EnvironmentConnectionPresentation;
   } | null;
   activePendingApproval: PendingApproval | null;
+  approvalReview: ApprovalReview | null;
   pendingApprovals: PendingApproval[];
   pendingUserInputs: PendingUserInput[];
   activePendingProgress: {
@@ -622,9 +624,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isPreparingWorktree,
     environmentUnavailable,
     activePendingApproval,
+    approvalReview,
     pendingApprovals,
     pendingUserInputs,
-    activePendingProgress,
+    activePendingProgress: pendingProgress,
     activePendingResolvedAnswers,
     activePendingIsResponding,
     activePendingDraftAnswers,
@@ -677,6 +680,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onExpandImage,
   } = props;
 
+  // Approval takes precedence over a simultaneous question, but never owns the editor.
+  const activePendingProgress = activePendingApproval ? null : pendingProgress;
   const composerDraft = useComposerThreadDraft(composerDraftTarget);
   const prompt = composerDraft.prompt;
   const composerImages = composerDraft.images;
@@ -956,7 +961,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
   const isComposerCollapsedMobile =
-    isMobileViewport && !forceExpandedOnMobile && !isComposerFocused;
+    isMobileViewport && !activePendingApproval && !forceExpandedOnMobile && !isComposerFocused;
 
   const composerEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const composerFormRef = useRef<HTMLFormElement>(null);
@@ -1776,10 +1781,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const submitComposer = useCallback(
     (event?: { preventDefault: () => void }) => {
+      if (isComposerApprovalState) {
+        event?.preventDefault();
+        return;
+      }
       onSend(event);
       if (shouldBlurMobileComposerOnSubmit()) blurMobileComposerAfterSend();
     },
-    [blurMobileComposerAfterSend, onSend, shouldBlurMobileComposerOnSubmit],
+    [blurMobileComposerAfterSend, isComposerApprovalState, onSend, shouldBlurMobileComposerOnSubmit],
   );
 
   const expandMobileComposer = useCallback(() => {
@@ -1818,6 +1827,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     key: "ArrowDown" | "ArrowUp" | "Enter" | "Tab" | "KeyDown",
     event: KeyboardEvent,
   ) => {
+    const reviewKey = approvalEditorKey(isComposerApprovalState, key, event);
+    if (reviewKey !== "normal") return reviewKey === "block";
     if (key === "KeyDown") return handleQueueShortcut(event);
     if (key === "Tab" && event.shiftKey) {
       toggleInteractionMode();
@@ -2254,6 +2265,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ],
   );
 
+  const approvalPanel = activePendingApproval && approvalReview && (
+    <ComposerPendingApprovalPanel
+      approval={activePendingApproval}
+      review={approvalReview}
+      pendingCount={pendingApprovals.length}
+    />
+  );
+  const approvalActions = activePendingApproval && approvalReview && (
+    <ComposerPendingApprovalActions
+      key={approvalReview.key}
+      approval={activePendingApproval}
+      review={approvalReview}
+      isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
+      onRespondToApproval={onRespondToApproval}
+    />
+  );
+
   return (
     <form
       ref={composerFormRef}
@@ -2306,10 +2334,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           {!isComposerCollapsedMobile &&
             (activePendingApproval ? (
               <div className="rounded-t-[19px] border-b border-border/65 bg-muted/20">
-                <ComposerPendingApprovalPanel
-                  approval={activePendingApproval}
-                  pendingCount={pendingApprovals.length}
-                />
+                {approvalPanel}
               </div>
             ) : pendingUserInputs.length > 0 ? (
               <div className="rounded-t-[19px] border-b border-border/65 bg-muted/20">
@@ -2331,24 +2356,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               </div>
             ) : null)}
 
-          {isComposerCollapsedMobile && activePendingApproval ? (
-            <div
-              className="rounded-t-[19px] border-b border-border/65 bg-muted/20"
-              data-chat-composer-collapsed-controls="true"
-            >
-              <ComposerPendingApprovalPanel
-                approval={activePendingApproval}
-                pendingCount={pendingApprovals.length}
-              />
-              <div className="flex flex-wrap items-center justify-end gap-2 px-3 pb-3 sm:px-4">
-                <ComposerPendingApprovalActions
-                  requestId={activePendingApproval.requestId}
-                  isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
-                  onRespondToApproval={onRespondToApproval}
-                />
-              </div>
-            </div>
-          ) : isComposerCollapsedMobile && pendingUserInputs.length > 0 ? (
+          {isComposerCollapsedMobile && pendingUserInputs.length > 0 ? (
             <div
               className="rounded-t-[19px] border-b border-border/65 bg-muted/20"
               data-chat-composer-collapsed-controls="true"
@@ -2639,16 +2647,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <div className="relative">
               <ComposerPromptEditor
                 editorRef={composerEditorRef}
-                value={
-                  isComposerApprovalState
-                    ? ""
-                    : activePendingProgress
-                      ? activePendingProgress.customAnswer
-                      : prompt
-                }
+                value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
                 cursor={composerCursor}
                 terminalContexts={
-                  !isComposerApprovalState && pendingUserInputs.length === 0
+                  isComposerApprovalState || pendingUserInputs.length === 0
                     ? composerTerminalContexts
                     : []
                 }
@@ -2660,7 +2662,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 onPaste={onComposerPaste}
                 placeholder={
                   isComposerApprovalState
-                    ? (activePendingApproval?.detail ?? "Resolve this approval request to continue")
+                    ? "Keep writing your draft. Sending is paused during review."
                     : activePendingProgress
                       ? "Type your own answer, or leave this blank to use the selected option"
                       : showPlanFollowUpPrompt && activeProposedPlan
@@ -2675,9 +2677,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                               ? "Ask for follow-up changes or attach images"
                               : "Ask anything, @tag files/folders, $use skills, or / for commands"
                 }
-                disabled={
-                  isConnecting || isEditPending || isComposerApprovalState || projectSelectionRequired
-                }
+                disabled={isConnecting || isEditPending || projectSelectionRequired}
               />
               {showMobilePendingAnswerActions ? (
                 <div
@@ -2708,12 +2708,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
 
           {isComposerCollapsedMobile ? null : activePendingApproval ? (
-            <div className="flex items-center justify-end gap-2 px-2.5 pb-2.5 sm:px-3 sm:pb-3">
-              <ComposerPendingApprovalActions
-                requestId={activePendingApproval.requestId}
-                isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
-                onRespondToApproval={onRespondToApproval}
-              />
+            <div className="flex flex-wrap items-center justify-end gap-2 px-2.5 pb-2.5 sm:px-3 sm:pb-3">
+              {approvalActions}
             </div>
           ) : (
             <div

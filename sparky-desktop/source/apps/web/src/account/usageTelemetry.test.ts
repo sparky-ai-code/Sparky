@@ -67,7 +67,9 @@ describe("completed-turn usage telemetry", () => {
       ],
     } as unknown as OrchestrationThread;
 
-    await expect(recordCompletedTurnUsage({ environmentId: "environment-1", thread })).resolves.toBe(true);
+    await expect(
+      recordCompletedTurnUsage({ environmentId: "environment-1", thread }),
+    ).resolves.toBe(true);
 
     expect(readLocalModelAnalyticsEvents()).toEqual([
       expect.objectContaining({
@@ -86,7 +88,9 @@ describe("completed-turn usage telemetry", () => {
       }),
     );
     expect(
-      mocks.recordPluginAnalyticsEvent.mock.calls.filter(([event]) => event.type === "model_request"),
+      mocks.recordPluginAnalyticsEvent.mock.calls.filter(
+        ([event]) => event.type === "model_request",
+      ),
     ).toHaveLength(2);
   });
 
@@ -112,7 +116,9 @@ describe("completed-turn usage telemetry", () => {
       ],
     } as unknown as OrchestrationThread;
 
-    await expect(recordCompletedTurnUsage({ environmentId: "environment-1", thread })).resolves.toBe(true);
+    await expect(
+      recordCompletedTurnUsage({ environmentId: "environment-1", thread }),
+    ).resolves.toBe(true);
 
     expect(mocks.recordAccountUsageEvent).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -149,4 +155,86 @@ describe("completed-turn usage telemetry", () => {
     const [stored] = readLocalModelAnalyticsEvents();
     expect(stored?.costUsd).toBeCloseTo(0.15);
   });
+});
+
+function completedThread(turnId: string, activities: ReadonlyArray<object>) {
+  return {
+    id: "thread-ledger",
+    latestTurn: { turnId, state: "completed", completedAt: "2026-02-04T12:00:00.000Z" },
+    modelSelection: { instanceId: "local", model: "gpt-6-astra" },
+    updatedAt: "2026-02-04T12:00:00.000Z",
+    activities,
+  } as unknown as OrchestrationThread;
+}
+
+it("deduplicates replayed requests and uses only the last session balance for a completed turn", async () => {
+  const charge = (id: string, turnId: string, totalCostUsd: number) => ({
+    id,
+    turnId,
+    kind: "context-window.updated",
+    payload: { lastInputTokens: 40, lastOutputTokens: 10, totalCostUsd },
+  });
+  const first = charge("a", "now", 0.3);
+  const thread = completedThread("now", [
+    charge("before", "previous", 0.2),
+    first,
+    charge("b", "now", 0.5),
+    { ...first },
+  ]);
+  await recordCompletedTurnUsage({ environmentId: "local", thread });
+  expect(readLocalModelAnalyticsEvents()[0]).toMatchObject({
+    inputTokens: 80,
+    outputTokens: 20,
+    totalTokens: 100,
+    costUsd: 0.3,
+  });
+  expect(
+    mocks.recordPluginAnalyticsEvent.mock.calls.filter(([event]) => event.type === "model_request"),
+  ).toHaveLength(2);
+});
+
+it("keeps mixed-model estimates local and never reports the picker as the executed model", async () => {
+  const request = (id: string, model: string, estimatedUsd: number) => ({
+    id,
+    turnId: "mixed",
+    kind: "context-window.updated",
+    payload: {
+      reportedModel: model,
+      lastInputTokens: 100_000,
+      lastOutputTokens: 0,
+      apiPrice: { model, freshInputTokens: 100_000, schedule: "sparky-list-v1", estimatedUsd },
+    },
+  });
+  const thread = completedThread("mixed", [
+    request("first", "claude-sonnet-4-6", 0.3),
+    request("second", "gpt-6-luna", 0.01),
+  ]);
+  await recordCompletedTurnUsage({ environmentId: "local", thread });
+  expect(readLocalModelAnalyticsEvents()[0]).toMatchObject({
+    model: "multiple-models",
+    totalTokens: 200_000,
+    costUsd: 0.31,
+  });
+  expect(mocks.recordAccountUsageEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      model: "multiple-models",
+      costUsd: undefined,
+    }),
+  );
+});
+
+it("does not backfill a missing request receipt when reopening known-model usage", async () => {
+  const thread = completedThread("no-receipt", [
+    {
+      id: "missing-price",
+      turnId: "no-receipt",
+      kind: "context-window.updated",
+      payload: { reportedModel: "gpt-6-sol", lastInputTokens: 100_000, lastOutputTokens: 0 },
+    },
+  ]);
+  await recordCompletedTurnUsage({ environmentId: "local", thread });
+  const stored = readLocalModelAnalyticsEvents()[0];
+  expect(stored?.model).toBe("gpt-6-sol");
+  expect(stored?.costUsd).toBeUndefined();
+  expect(readLocalModelAnalyticsEvents()[0]?.costUsd).toBeUndefined();
 });

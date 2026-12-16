@@ -75,7 +75,7 @@ import {
   parseStandaloneComposerSlashCommand,
 } from "../composer-logic";
 import {
-  derivePendingApprovals,
+  derivePendingApprovalRecords,
   derivePendingUserInputs,
   derivePhase,
   deriveTimelineEntries,
@@ -209,6 +209,9 @@ import {
   useThreadRefs,
 } from "../state/entities";
 import { environmentShell } from "../state/shell";
+import { approvalKey, reconcileApprovals, selectApproval } from "./approvals/inbox";
+import { decisionAvailable, type ApprovalReview } from "./approvals/decision";
+import { useApprovalFocus, useApprovalGuard } from "./approvals/review";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { QueuedMessageCard } from "./chat/QueuedMessageCard";
 import {
@@ -225,6 +228,7 @@ import {
 } from "../queuedTurnStore";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
+import { SelectiveHandoffDialog } from "./chat/SelectiveHandoffDialog";
 import { PullRequestThreadDialog } from "./PullRequestThreadDialog";
 import { RevertCheckpointDialog, type RevertCheckpointRequest } from "./RevertCheckpointDialog";
 import { MessagesTimeline, type MessageFocusRequest } from "./chat/MessagesTimeline";
@@ -1492,7 +1496,7 @@ function ChatViewContent(props: ChatViewProps) {
     if (serverThread === null) return null;
     const messages = prependOlderMessages(olderThreadMessages.olderMessages, serverThread.messages);
     // Live hidden turns are known from their start, before any reply has arrived.
-    const hiddenTurnIds = new Set<string>(serverThread.hiddenTurnIds ?? []);
+    const hiddenTurnIds = new Set<TurnId>(serverThread.hiddenTurnIds ?? []);
     for (const message of messages) {
       if (message.hidden === true && message.turnId !== null) {
         hiddenTurnIds.add(message.turnId);
@@ -1502,6 +1506,7 @@ function ChatViewContent(props: ChatViewProps) {
       ...serverThread,
       // Counted before hidden messages are removed, for the handoff truncation check.
       loadedMessageCount: messages.length,
+      hiddenTurnIds: [...hiddenTurnIds],
       messages: messages.filter((message) => message.hidden !== true),
       activities: serverThread.activities.filter(
         (activity) => activity.turnId === null || !hiddenTurnIds.has(activity.turnId),
@@ -2063,9 +2068,14 @@ function ChatViewContent(props: ChatViewProps) {
   const phase = derivePhase(activeThread?.session ?? null);
   const threadActivities = activeThread?.activities ?? EMPTY_ACTIVITIES;
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
-  const pendingApprovals = useMemo(
-    () => derivePendingApprovals(threadActivities),
+  const activityApprovals = useMemo(
+    () => derivePendingApprovalRecords(threadActivities),
     [threadActivities],
+  );
+  const approvalGuard = useApprovalGuard(routeThreadRef, activityApprovals.length > 0);
+  const pendingApprovals = useMemo(
+    () => reconcileApprovals(activityApprovals, approvalGuard.current),
+    [activityApprovals, approvalGuard.current],
   );
   const pendingUserInputs = useMemo(
     () => derivePendingUserInputs(threadActivities),
@@ -2133,7 +2143,29 @@ function ChatViewContent(props: ChatViewProps) {
     interactionMode === "plan" &&
     latestTurnSettled &&
     hasActionableProposedPlan(activeProposedPlan);
-  const activePendingApproval = pendingApprovals[0] ?? null;
+  const approvalFocus = useApprovalFocus((state) => state.target);
+  const { active: activePendingApproval, replaced } = selectApproval(
+    activeThread ?? null,
+    pendingApprovals,
+    approvalFocus,
+  );
+  const approvalReview: ApprovalReview | null = activeThread && activePendingApproval
+    ? {
+        key: approvalKey(activeThread, activePendingApproval),
+        worker: activeThread.title,
+        project: activeProject?.title ?? (isUnscopedChatThread ? "Chat" : "Project unavailable"),
+        environment: environmentById.get(environmentId)?.label ?? "Environment unavailable",
+        branch: activeThread.branch,
+        checkout: activeThread.worktreePath ?? activeProject?.workspaceRoot ?? null,
+        position: pendingApprovals.indexOf(activePendingApproval) + 1,
+        fromInbox: approvalFocus?.key === approvalKey(activeThread, activePendingApproval),
+        verified: approvalGuard.current !== null,
+        replaced,
+        reviewCurrent: () => useApprovalFocus.setState({
+          target: { ref: routeThreadRef, key: approvalKey(activeThread, activePendingApproval) },
+        }),
+      }
+    : null;
   const {
     beginLocalDispatch,
     resetLocalDispatch,
@@ -4576,6 +4608,7 @@ function ChatViewContent(props: ChatViewProps) {
   const onSend = async (e?: { preventDefault: () => void }) => {
     e?.preventDefault();
     if (
+      activePendingApproval ||
       !activeThread ||
       isSendBusy ||
       isConnecting ||
@@ -5248,6 +5281,7 @@ function ChatViewContent(props: ChatViewProps) {
   // start a turn: QueuedTurnDispatcher starts it later.
   const onQueueForNextTurn = async () => {
     if (
+      activePendingApproval ||
       !activeThread ||
       activeThreadKey === null ||
       !isServerThread ||
@@ -5514,9 +5548,19 @@ function ChatViewContent(props: ChatViewProps) {
     }
   };
 
+  const answeringApprovals = useRef(new Set<string>());
   const onRespondToApproval = useCallback(
     async (requestId: ApprovalRequestId, decision: ProviderApprovalDecision) => {
-      if (!activeThreadId) return;
+      if (
+        !activeThreadId ||
+        !approvalReview ||
+        !activePendingApproval ||
+        activePendingApproval.requestId !== requestId ||
+        !decisionAvailable(approvalReview, activePendingApproval, decision) ||
+        !approvalGuard.stillCurrent(activePendingApproval) ||
+        answeringApprovals.current.has(approvalReview.key)
+      ) return;
+      answeringApprovals.current.add(approvalReview.key);
 
       setRespondingRequestIds((existing) =>
         existing.includes(requestId) ? existing : [...existing, requestId],
@@ -5528,6 +5572,9 @@ function ChatViewContent(props: ChatViewProps) {
           requestId,
           decision,
         },
+      }).finally(() => {
+        answeringApprovals.current.delete(approvalReview.key);
+        setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
       });
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -5536,10 +5583,17 @@ function ChatViewContent(props: ChatViewProps) {
           error instanceof Error ? error.message : "Failed to submit approval decision.",
         );
       }
-      setRespondingRequestIds((existing) => existing.filter((id) => id !== requestId));
       return result;
     },
-    [activeThreadId, environmentId, respondToThreadApproval, setThreadError],
+    [
+      activeThreadId,
+      activePendingApproval,
+      approvalGuard,
+      approvalReview,
+      environmentId,
+      respondToThreadApproval,
+      setThreadError,
+    ],
   );
 
   const onRespondToUserInput = useCallback(
@@ -5853,6 +5907,24 @@ function ChatViewContent(props: ChatViewProps) {
   );
   const canContinueInNewThread =
     visibleServerThread !== null && canContinueThreadInNewDraft(visibleServerThread);
+  const [handoffThreadKey, setHandoffThreadKey] = useState<string | null>(null);
+  const canChooseHandoff =
+    canContinueInNewThread &&
+    activeEnvironmentBootstrapComplete &&
+    visibleServerThread !== null &&
+    activeProject !== null &&
+    activeProject.id === visibleServerThread.projectId &&
+    activeProject.environmentId === visibleServerThread.environmentId;
+  if (
+    handoffThreadKey !== null &&
+    (handoffThreadKey !== activeThreadKey || !canChooseHandoff || hasPendingUserMessage)
+  ) {
+    setHandoffThreadKey(null);
+  }
+  const onChooseHandoff = useCallback(
+    () => setHandoffThreadKey(activeThreadKey),
+    [activeThreadKey],
+  );
   const onContinueInNewThread = useCallback(() => {
     if (!visibleServerThread || !canContinueThreadInNewDraft(visibleServerThread)) {
       return;
@@ -6409,6 +6481,24 @@ function ChatViewContent(props: ChatViewProps) {
       ref={chatRootRef}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
+      {handoffThreadKey !== null &&
+      handoffThreadKey === activeThreadKey &&
+      canChooseHandoff &&
+      !hasPendingUserMessage &&
+      activeProject &&
+      visibleServerThread ? (
+        <SelectiveHandoffDialog
+          key={handoffThreadKey}
+          thread={visibleServerThread}
+          projectName={activeProject.title}
+          logicalProjectKey={deriveLogicalProjectKeyFromSettings(
+            activeProject,
+            projectGroupingSettings,
+          )}
+          handleNewThread={handleNewThread}
+          onClose={() => setHandoffThreadKey(null)}
+        />
+      ) : null}
       {rightPanelOpen && !shouldUsePlanSidebarSheet ? panelLayoutControls : null}
       <div
         className={cn(
@@ -6441,6 +6531,7 @@ function ChatViewContent(props: ChatViewProps) {
             threadEnvironmentId={activeThread.environmentId}
             activeThreadId={activeThread.id}
             {...(canContinueInNewThread ? { onContinueInNewThread } : {})}
+            {...(canChooseHandoff ? { onChooseHandoff } : {})}
             {...(routeKind === "draft" && draftId ? { draftId } : {})}
             activeThreadTitle={activeThread.title}
             activeProjectId={activeProject?.id}
@@ -6687,6 +6778,7 @@ function ChatViewContent(props: ChatViewProps) {
                         isPreparingWorktree={isPreparingWorktree}
                         environmentUnavailable={activeEnvironmentUnavailableState}
                         activePendingApproval={activePendingApproval}
+                        approvalReview={approvalReview}
                         pendingApprovals={pendingApprovals}
                         pendingUserInputs={pendingUserInputs}
                         activePendingProgress={activePendingProgress}

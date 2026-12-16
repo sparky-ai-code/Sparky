@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
 
 const { getPathMock } = vi.hoisted(() => ({
@@ -15,11 +16,14 @@ vi.mock("electron", () => ({
   app: { getPath: getPathMock },
   safeStorage: {
     isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => "gnome_libsecret",
     encryptString: (value: string) => Buffer.from(value),
     decryptString: (value: Buffer) => value.toString("utf8"),
   },
   shell: { openExternal: vi.fn() },
 }));
+
+const encodeUnknownJson = Schema.encodeUnknownEffect(Schema.UnknownFromJsonString);
 
 const HEAD_SHA = "a".repeat(40);
 const PULL_REQUEST_PATH = "/repos/example/project/pulls/17";
@@ -56,16 +60,32 @@ function setupGitHubMock(headShas: string[]): void {
   fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.pathname === "/user") return makeGitHubResponse({ login: "sparky-test" });
+    if (url.pathname.endsWith("/rules/branches/main")) return makeGitHubResponse([]);
+    if (url.pathname.endsWith("/protection/required_status_checks"))
+      return makeGitHubResponse({ contexts: ["matrix", "release"] });
+    if (url.pathname.endsWith("/actions/jobs/82/logs"))
+      return new Response("private error", { status: 403 });
+    if (url.pathname.endsWith("/check-suites")) return makeGitHubResponse({ total_count: 1 });
     if (url.pathname.endsWith("/check-runs")) {
       return makeGitHubResponse({
         total_count: 2,
-        check_runs: [{ conclusion: "success" }, { conclusion: "failure" }],
+        check_runs: ["success", "failure"].map((conclusion, index) => ({
+          id: index + 1,
+          name: "matrix",
+          app: { slug: "github-actions", id: 11 },
+          html_url: "https://github.com/example/project/actions/runs/81/job/82",
+          status: "completed",
+          head_sha: HEAD_SHA,
+          conclusion,
+        })),
       });
     }
     if (url.pathname.endsWith("/status")) {
       return makeGitHubResponse({
         total_count: 1,
-        statuses: [{ state: "error" }],
+        sha: HEAD_SHA,
+        state: "failure",
+        statuses: [{ id: 1, context: "external", state: "error" }],
       });
     }
     if (url.pathname === `${PULL_REQUEST_PATH}/reviews` && init?.method === "POST") {
@@ -83,7 +103,7 @@ function setupGitHubMock(headShas: string[]): void {
         updated_at: "2026-10-01T00:00:00Z",
         created_at: "2026-09-30T00:00:00Z",
         head: { sha: pullRequestHeadShas.shift() ?? HEAD_SHA, ref: "feature" },
-        base: { ref: "main" },
+        base: { ref: "main", repo: { full_name: "example/project" } },
         comments: 2,
         review_comments: 3,
       });
@@ -125,6 +145,60 @@ afterEach(async () => {
 });
 
 describe("GitHub pull request details", () => {
+  effectIt.effect("probes rules and log access only on explicit inspection", () =>
+    Effect.gen(function* () {
+      setupGitHubMock([HEAD_SHA]);
+      const { getPullRequestMethod } = yield* Effect.promise(() => loadGitHubCli());
+      const input = { repository: "example/project", number: 17 };
+      yield* getPullRequestMethod.handler(input);
+      expect(
+        fetchMock.mock.calls.some(
+          ([path]) => String(path).includes("/logs") || String(path).includes("/rules/"),
+        ),
+      ).toBe(false);
+      const result = yield* getPullRequestMethod.handler({ ...input, inspectCi: true });
+      expect(result).toMatchObject({
+        pullRequest: {
+          failedChecksCount: 2,
+          ci: {
+            complete: true,
+            diagnostics: {
+              logIssue: "forbidden",
+              logJobId: 82,
+              contexts: [
+                { name: "matrix", state: "failed" },
+                { name: "release", state: "missing" },
+              ],
+            },
+          },
+        },
+      });
+      expect(yield* encodeUnknownJson(result)).not.toContain("private error");
+    }),
+  );
+  effectIt.effect("invalidates counts when the pull request changes after the final page", () =>
+    Effect.gen(function* () {
+      setupGitHubMock([HEAD_SHA, "b".repeat(40)]);
+      const { getPullRequestMethod } = yield* Effect.promise(() => loadGitHubCli());
+      const result = yield* getPullRequestMethod.handler({
+        repository: "example/project",
+        number: 17,
+      });
+      expect(result).toMatchObject({
+        pullRequest: {
+          checksCount: null,
+          failedChecksCount: null,
+          ci: {
+            headSha: HEAD_SHA,
+            headIssue: "changed",
+            complete: false,
+            runs: { inspected: 2 },
+            statuses: { inspected: 1 },
+          },
+        },
+      });
+    }),
+  );
   effectIt.effect("loads conversation comments, inline comments, and commit checks", () =>
     Effect.gen(function* () {
       setupGitHubMock([HEAD_SHA]);
@@ -140,6 +214,12 @@ describe("GitHub pull request details", () => {
           commentsCount: 2,
           reviewsCount: 3,
           checksCount: 3,
+          ci: {
+            complete: true,
+            headSha: HEAD_SHA,
+            runs: { inspected: 2 },
+            statuses: { inspected: 1 },
+          },
           failedChecksCount: 2,
         },
       });

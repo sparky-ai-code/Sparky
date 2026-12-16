@@ -5,8 +5,11 @@
  * thread is watched until it reaches an outcome, without the user asking:
  * - finished: the agent replied and its session went idle, so the turn is over,
  * - blocked: the agent asked for approval or for user input,
- * - failed: the session errored or stopped, the status could not be read after
- *   retries, or it was still running after MAX_STATUS_CHECKS scheduled checks.
+ * - failed: the session explicitly errored, was interrupted or stopped.
+ *
+ * Missing progress and unreadable status are not worker failures. A quiet spell
+ * is recorded in activity, not the inbox: it must not start a new turn. A
+ * deadline, if a task has one, is a separate policy outside this observer.
  *
  * An assistant reply alone does not finish a turn. An agent can stream a reply,
  * then ask for approval, so the turn ends only when the session goes idle
@@ -38,9 +41,9 @@ import type { TimerPort } from "./memorySchedule.ts";
 
 /** Time between scheduled status checks while an agent runs. */
 export const STATUS_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-/** Checks before a still-running agent is reported as failed (12 x 5 min = 1 hour). */
-export const MAX_STATUS_CHECKS = 12;
-/** Retries after a status read rejects, before the watch gives up and reports failure. */
+/** Two quiet intervals make progress unknown, not terminal. A status read is not progress. */
+export const UNKNOWN_AFTER_MS = 2 * STATUS_CHECK_INTERVAL_MS;
+/** Fast retries after a read rejects, before returning to ordinary polling. */
 export const MAX_READ_RETRIES = 3;
 /** Delay before retrying a status read that rejected. */
 export const READ_RETRY_DELAY_MS = 30 * 1000;
@@ -54,10 +57,15 @@ export type AgentOutcome =
   | { readonly kind: "blocked"; readonly reason: string }
   | { readonly kind: "failed"; readonly reason: string };
 
+export type AgentContact =
+  | { readonly kind: "unknown"; readonly reason: string }
+  | { readonly kind: "resumed"; readonly reason: string };
+
 /** The parts of an agent's session the status check reads. */
 export interface AgentSnapshot {
   /** `OrchestrationSessionStatus` of the agent's session, or null when it has none. */
   readonly sessionStatus: string | null;
+  readonly activeTurnId?: string | null;
   readonly lastError: string | null;
 }
 
@@ -70,16 +78,12 @@ const IDLE_STATES: ReadonlySet<string> = new Set(["ready", "idle"]);
  * What one status check concludes. Null means keep watching.
  * Pure, so the rules are easy to test.
  */
-export function outcomeFromSnapshot(snapshot: AgentSnapshot, checks: number): AgentOutcome | null {
+export function outcomeFromSnapshot(snapshot: AgentSnapshot): AgentOutcome | null {
   if (snapshot.sessionStatus !== null && STOPPED_STATES.has(snapshot.sessionStatus)) {
     return {
       kind: "failed",
       reason: snapshot.lastError ?? `The agent stopped before it finished (${snapshot.sessionStatus}).`,
     };
-  }
-  if (checks >= MAX_STATUS_CHECKS) {
-    const minutes = (MAX_STATUS_CHECKS * STATUS_CHECK_INTERVAL_MS) / 60_000;
-    return { kind: "failed", reason: `It was still running after ${minutes} minutes, so the watch stopped.` };
   }
   return null;
 }
@@ -88,6 +92,7 @@ export type WatchSignal =
   | { readonly kind: "start" }
   /** The session began a turn. A turn with no assistant text still ends with an idle session. */
   | { readonly kind: "turn-started" }
+  | { readonly kind: "progress" }
   /** One streamed chunk of an assistant message. Chunks are joined in order by message id. */
   | { readonly kind: "delta"; readonly messageId: string; readonly text: string }
   /**
@@ -160,6 +165,9 @@ export function watchSignalFromEvent(
       if (activity.kind === "approval.resolved" || activity.kind === "user-input.resolved") {
         return { threadId: event.payload.threadId, signal: { kind: "resume" } };
       }
+      if (["tool.started", "tool.updated", "tool.completed", "turn.plan.updated"].includes(activity.kind)) {
+        return { threadId: event.payload.threadId, signal: { kind: "progress" } };
+      }
       return null;
     }
     default:
@@ -177,11 +185,13 @@ export interface AgentStatusWatchDeps {
   readonly isWatchable?: (commanderId: string) => Promise<boolean>;
   /** Reads the agent's session now. Null when the thread no longer exists. */
   readonly readAgent: (threadId: string) => Promise<AgentSnapshot | null>;
-  /** Posts one outcome to the owner's chat. */
+  /** Monotonic clock, independent from provider timestamps and any task deadline. */
+  readonly nowMs?: () => number;
+  /** Contact notices go to activity only. Only actual outcomes may wake a Commander. */
   readonly report: (input: {
     readonly commanderId: string;
     readonly threadId: string;
-    readonly outcome: AgentOutcome;
+    readonly outcome: AgentOutcome | AgentContact;
   }) => Promise<void>;
   readonly timers: TimerPort;
   readonly onError?: (cause: unknown) => void;
@@ -196,8 +206,11 @@ interface Timed {
 interface Watch extends Timed {
   /** Reassigned in place when a re-command hands the thread to a new Commander. */
   commanderId: string;
-  /** Completed status reads. Retries after a rejected read are not counted. */
-  checks: number;
+  progressAt: number;
+  /** Invalidates a status read if the worker sends a fresher signal while we wait. */
+  revision: number;
+  reading: boolean;
+  unknown: boolean;
   blocked: boolean;
   /** The agent's latest completed reply in the current turn, or null. */
   reply: string | null;
@@ -216,12 +229,16 @@ interface Delivery extends Timed {
 }
 
 function newWatch(
+  progressAt: number,
   commanderId: string,
   reply: string | null = null,
   streams: Map<string, string> = new Map(),
   turnStarted = false,
 ): Watch {
-  return { commanderId, checks: 0, timer: undefined, blocked: false, reply, streams, readFailures: 0, turnStarted };
+  return {
+    commanderId, progressAt, revision: 0, reading: false, unknown: false,
+    timer: undefined, blocked: false, reply, streams, readFailures: 0, turnStarted,
+  };
 }
 
 /**
@@ -229,7 +246,7 @@ function newWatch(
  * with no assistant text. An idle session before any turn ran (session setup) is not a finish. Null otherwise.
  */
 function finishedFromSnapshot(snapshot: AgentSnapshot, watch: Watch): AgentOutcome | null {
-  if (snapshot.sessionStatus === null || !IDLE_STATES.has(snapshot.sessionStatus)) return null;
+  if (snapshot.activeTurnId != null || snapshot.sessionStatus === null || !IDLE_STATES.has(snapshot.sessionStatus)) return null;
   if (watch.reply === null && !watch.turnStarted) return null;
   return { kind: "finished", output: watch.reply ?? "" };
 }
@@ -264,6 +281,7 @@ export interface AgentStatusWatch {
 }
 
 export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusWatch {
+  const nowMs = deps.nowMs ?? (() => performance.now());
   const watches = new Map<string, Watch>();
   const deliveries = new Set<Delivery>();
   // Commanders whose watches are being handed over, and the reports held for them.
@@ -283,7 +301,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     clearTimer(watch);
     watch.timer = deps.timers.set(() => {
       watch.timer = undefined;
-      void check(threadId, watch).catch((cause: unknown) => onReadFailure(threadId, watch, cause));
+      void check(threadId, watch).catch((cause: unknown) => deps.onError?.(cause));
     }, delayMs);
   };
 
@@ -313,53 +331,92 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     deliveries.delete(delivery);
   };
 
-  const onReadFailure = (threadId: string, watch: Watch, cause: unknown) => {
-    deps.onError?.(cause);
-    // Only the current, unblocked watch retries. A replaced or blocked watch has nothing to resume.
-    if (watches.get(threadId) !== watch || watch.blocked) return;
-    watch.readFailures += 1;
-    if (watch.readFailures <= MAX_READ_RETRIES) {
-      schedule(threadId, watch, READ_RETRY_DELAY_MS);
-      return;
+  // A newer observation, a new turn, or a terminal result supersedes an
+  // undelivered contact note (including retries held during re-command).
+  const discardContact = (threadId: string) => {
+    for (const delivery of deliveries) {
+      const { outcome } = delivery.report;
+      if (delivery.report.threadId !== threadId || (outcome.kind !== "unknown" && outcome.kind !== "resumed")) continue;
+      clearTimer(delivery);
+      deliveries.delete(delivery);
+      heldDeliveries.delete(delivery);
     }
-    // Without this report the watch would stall silently.
-    watches.delete(threadId);
-    void deliver({
-      report: {
-        commanderId: watch.commanderId,
-        threadId,
-        outcome: { kind: "failed", reason: "Could not read the agent's status, so the watch stopped." },
-      },
-      attempts: 0,
-      timer: undefined,
+  };
+
+  const contact = (threadId: string, watch: Watch, outcome: AgentContact) => {
+    discardContact(threadId);
+    watch.unknown = outcome.kind === "unknown";
+    void deliver({ report: { commanderId: watch.commanderId, threadId, outcome }, attempts: 0, timer: undefined });
+  };
+
+  const progress = (threadId: string, watch: Watch) => {
+    if (watch.blocked) return;
+    watch.progressAt = nowMs();
+    watch.revision += 1;
+    if (watch.unknown) contact(threadId, watch, { kind: "resumed", reason: "Received new worker activity." });
+  };
+
+  const checkContact = (threadId: string, watch: Watch) => {
+    if (watch.unknown || nowMs() - watch.progressAt < UNKNOWN_AFTER_MS) return;
+    contact(threadId, watch, {
+      kind: "unknown",
+      reason: "No recent progress signal. Still watching this worker; no replacement started.",
     });
   };
 
+  const nextPoll = (watch: Watch) => {
+    const untilUnknown = watch.progressAt + UNKNOWN_AFTER_MS - nowMs();
+    return untilUnknown > 0 ? Math.min(untilUnknown, STATUS_CHECK_INTERVAL_MS) : STATUS_CHECK_INTERVAL_MS;
+  };
+
   const check = async (threadId: string, watch: Watch) => {
-    if (watches.get(threadId) !== watch) return;
-    const snapshot = await deps.readAgent(threadId);
-    // The watch may have ended, restarted, or blocked while the read was in flight.
     if (watches.get(threadId) !== watch || watch.blocked) return;
+    // Arm the watchdog before awaiting I/O. A hung read must not freeze status
+    // reporting or create an unbounded number of simultaneous reads.
+    schedule(threadId, watch, nextPoll(watch));
+    if (watch.reading) {
+      checkContact(threadId, watch);
+      return;
+    }
+    watch.reading = true;
+    const revision = watch.revision;
+    let snapshot: AgentSnapshot | null;
+    try {
+      snapshot = await deps.readAgent(threadId);
+    } catch (cause) {
+      if (watches.get(threadId) !== watch || watch.blocked) return;
+      watch.readFailures += 1;
+      if (watch.readFailures <= MAX_READ_RETRIES) {
+        schedule(threadId, watch, Math.min(READ_RETRY_DELAY_MS, nextPoll(watch)));
+      }
+      checkContact(threadId, watch);
+      deps.onError?.(cause);
+      return;
+    } finally {
+      watch.reading = false;
+    }
+    if (watches.get(threadId) !== watch || watch.blocked || watch.revision !== revision) return;
+    watch.readFailures = 0;
     if (snapshot === null) {
+      clearTimer(watch);
+      discardContact(threadId);
       watches.delete(threadId);
       return;
     }
-    watch.readFailures = 0;
-    // Only completed reads count toward MAX_STATUS_CHECKS. Read retries are bounded
-    // separately by MAX_READ_RETRIES, so they cannot shorten the one-hour budget.
-    watch.checks += 1;
-    const outcome = finishedFromSnapshot(snapshot, watch) ?? outcomeFromSnapshot(snapshot, watch.checks);
+    const outcome = finishedFromSnapshot(snapshot, watch) ?? outcomeFromSnapshot(snapshot);
     if (outcome === null) {
-      schedule(threadId, watch, STATUS_CHECK_INTERVAL_MS);
+      checkContact(threadId, watch);
       return;
     }
-    watches.delete(threadId);
-    await deliver({ report: { commanderId: watch.commanderId, threadId, outcome }, attempts: 0, timer: undefined });
+    await onOutcome(threadId, outcome);
   };
 
   /** Installs a watch object. A new object makes reads started against the old one stale. */
   const install = (threadId: string, watch: Watch, previous?: Watch) => {
-    if (previous) clearTimer(previous);
+    if (previous) {
+      clearTimer(previous);
+      discardContact(threadId);
+    }
     watches.set(threadId, watch);
     schedule(threadId, watch, STATUS_CHECK_INTERVAL_MS);
   };
@@ -367,7 +424,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
   const onStart = async (threadId: string) => {
     const existing = watches.get(threadId);
     if (existing) {
-      install(threadId, newWatch(existing.commanderId), existing);
+      install(threadId, newWatch(nowMs(), existing.commanderId), existing);
       return;
     }
     const movesBefore = moves.length;
@@ -390,7 +447,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
     }
     // Check again: another start may have arrived during the lookups.
     if (watches.has(threadId)) return;
-    install(threadId, newWatch(commanderId));
+    install(threadId, newWatch(nowMs(), commanderId));
   };
 
   /** Applies the owner moves committed since `fromIndex` to an owner read at that point. */
@@ -405,12 +462,14 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
   const onDelta = (threadId: string, messageId: string, text: string) => {
     const watch = watches.get(threadId);
     if (!watch) return;
+    if (text.length > 0) progress(threadId, watch);
     watch.streams.set(messageId, (watch.streams.get(messageId) ?? "") + text);
   };
 
   const onReply = (threadId: string, messageId: string, text: string) => {
     const watch = watches.get(threadId);
     if (!watch) return;
+    progress(threadId, watch);
     // The completion marker can be empty when the answer was streamed. Use the chunks then.
     watch.reply = text.length > 0 ? text : (watch.streams.get(messageId) ?? "");
     watch.streams.delete(messageId);
@@ -418,33 +477,31 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
 
   const onTurnStarted = (threadId: string) => {
     const watch = watches.get(threadId);
-    if (watch) watch.turnStarted = true;
+    if (!watch || watch.turnStarted) return;
+    watch.turnStarted = true;
+    progress(threadId, watch);
   };
 
   const onIdle = async (threadId: string) => {
     const watch = watches.get(threadId);
     // An idle session before any turn ran is session setup, not a finish.
     if (!watch || watch.blocked || (watch.reply === null && !watch.turnStarted)) return;
-    clearTimer(watch);
-    watches.delete(threadId);
-    await deliver({
-      report: { commanderId: watch.commanderId, threadId, outcome: { kind: "finished", output: watch.reply ?? "" } },
-      attempts: 0,
-      timer: undefined,
-    });
+    await onOutcome(threadId, { kind: "finished", output: watch.reply ?? "" });
   };
 
   const onResume = (threadId: string) => {
     const watch = watches.get(threadId);
     if (!watch?.blocked) return;
     // Keeps the reply, which may belong to the turn that is still running.
-    install(threadId, newWatch(watch.commanderId, watch.reply, watch.streams, watch.turnStarted), watch);
+    install(threadId, newWatch(nowMs(), watch.commanderId, watch.reply, watch.streams, watch.turnStarted), watch);
   };
 
   const onOutcome = async (threadId: string, outcome: AgentOutcome) => {
     const watch = watches.get(threadId);
     if (!watch) return;
     clearTimer(watch);
+    discardContact(threadId);
+    if (watch.unknown) contact(threadId, watch, { kind: "resumed", reason: `Confirmed worker status: ${outcome.kind}.` });
     if (outcome.kind === "blocked") {
       // A blocked agent waits for the user, so it is not polled until it resumes.
       watch.blocked = true;
@@ -482,7 +539,7 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
   };
 
   const releaseHeld = (commanderId: string) => {
-    for (const delivery of [...heldDeliveries]) {
+    for (const delivery of heldDeliveries) {
       if (delivery.report.commanderId !== commanderId) continue;
       heldDeliveries.delete(delivery);
       // A report cancelled while held (un-command) is no longer tracked, so it must not be posted.
@@ -516,6 +573,11 @@ export function createAgentStatusWatch(deps: AgentStatusWatchDeps): AgentStatusW
         case "turn-started":
           onTurnStarted(threadId);
           return;
+        case "progress": {
+          const watch = watches.get(threadId);
+          if (watch) progress(threadId, watch);
+          return;
+        }
         case "delta":
           onDelta(threadId, signal.messageId, signal.text);
           return;

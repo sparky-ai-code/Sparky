@@ -1304,6 +1304,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
   const createTunnelEntry = Effect.fn("ssh/tunnel.ensureTunnelEntry.create")(function* (input: {
     readonly key: string;
     readonly resolvedTarget: DesktopSshEnvironmentTarget;
+    readonly previous: SshTunnelEntry | undefined;
+    readonly pending: Deferred.Deferred<SshTunnelEntry, SshEnvironmentEffectError>;
     readonly runner?: RemoteT3RunnerOptions;
   }): Effect.fn.Return<SshTunnelEntry, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
     yield* Effect.logDebug("ssh.environment.tunnel.create.start", {
@@ -1311,12 +1313,20 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       ...sshRunnerLogFields(input.runner),
       key: input.key,
     });
-    const remoteLaunch = yield* runWithSshAuth({
-      key: input.key,
-      target: input.resolvedTarget,
-      operation: (authOptions) =>
-        launchOrReuseRemoteServer(input.resolvedTarget, authOptions, input.runner),
-    });
+    // Losing the local forward does not prove that the remote process exited.
+    // Reopen only the forward to this exact target's last known remote port.
+    const remoteLaunch =
+      input.previous ??
+      (yield* runWithSshAuth({
+        key: input.key,
+        target: input.resolvedTarget,
+        operation: (authOptions) =>
+          launchOrReuseRemoteServer(input.resolvedTarget, authOptions, input.runner),
+      }));
+    const stillCurrent = () =>
+      pendingTunnelEntries.get(input.key) === input.pending &&
+      tunnels.get(input.key) === input.previous;
+    if (!stillCurrent()) return yield* makeSshTunnelCancelledError(input.resolvedTarget);
     const remotePort = remoteLaunch.remotePort;
     yield* Effect.logDebug("ssh.environment.remotePort.ready", {
       ...sshTargetLogFields(input.resolvedTarget),
@@ -1353,6 +1363,10 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         Exit.isSuccess(exit) ? Effect.void : Scope.close(entryScope, Exit.void).pipe(Effect.ignore),
       ),
     );
+    if (!stillCurrent()) {
+      yield* Scope.close(entryScope, Exit.void).pipe(Effect.ignore);
+      return yield* makeSshTunnelCancelledError(input.resolvedTarget);
+    }
     tunnels.set(input.key, tunnelEntry);
     const spawnerService = yield* ChildProcessSpawner.ChildProcessSpawner;
     const fileSystemService = yield* FileSystem.FileSystem;
@@ -1405,6 +1419,9 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         });
       }).pipe(Effect.ignore),
     );
+    // Transfer ownership first. Closing the old scope must not run its
+    // remote-stop finalizer, even if another caller is also reconnecting.
+    if (input.previous !== undefined) yield* closeTunnelEntry(input.previous);
     yield* Effect.logDebug("ssh.environment.tunnel.create.succeeded", {
       ...sshTargetLogFields(input.resolvedTarget),
       key: input.key,
@@ -1419,19 +1436,20 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     resolvedTarget: DesktopSshEnvironmentTarget,
     runner?: RemoteT3RunnerOptions,
   ): Effect.fn.Return<SshTunnelEntry, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
-    let entry = tunnels.get(key) ?? null;
-
-    if (entry !== null) {
-      yield* Effect.logDebug("ssh.environment.tunnel.existing.check", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-      });
-      const readinessExit = yield* Effect.exit(
-        waitForHttpReady({ baseUrl: entry.httpBaseUrl, timeoutMs: 2_000 }),
-      );
-      if (Exit.isSuccess(readinessExit)) {
+    const entry = tunnels.get(key);
+    if (entry !== undefined) {
+      const running = yield* Effect.exit(entry.process.isRunning);
+      if (Exit.isFailure(running)) {
+        return yield* new SshReadinessError({
+          message: "Could not confirm the local tunnel status. The remote session was left alone.",
+          cause: running.cause,
+        });
+      }
+      if (running.value) {
+        // A busy host may miss the deadline. Never convert a missed probe
+        // into a remote stop, process replacement or a second launch.
+        yield* waitForHttpReady({ baseUrl: entry.httpBaseUrl, timeoutMs: 2_000 });
+        if (tunnels.get(key) !== entry) return yield* makeSshTunnelCancelledError(resolvedTarget);
         yield* Effect.logDebug("ssh.environment.tunnel.reused", {
           ...sshTargetLogFields(resolvedTarget),
           key,
@@ -1440,18 +1458,11 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         });
         return entry;
       }
-      yield* Effect.logWarning("ssh.environment.tunnel.existing.stale", {
-        ...sshTargetLogFields(resolvedTarget),
-        key,
-        localPort: entry.localPort,
-        remotePort: entry.remotePort,
-        cause: readinessExit.cause,
-      });
-      yield* closeTunnelEntry(entry);
-      yield* cancelPendingTunnelEntry(key, resolvedTarget);
-      entry = null;
     }
 
+    // Allocate before checking the map so two reconnects cannot both pass
+    // the single-flight guard across an effect boundary.
+    const deferred = yield* Deferred.make<SshTunnelEntry, SshEnvironmentEffectError>();
     const pending = pendingTunnelEntries.get(key);
     if (pending) {
       yield* Effect.logDebug("ssh.environment.tunnel.pending.await", {
@@ -1461,12 +1472,14 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       return yield* Deferred.await(pending);
     }
 
-    const deferred = yield* Deferred.make<SshTunnelEntry, SshEnvironmentEffectError>();
+    if (tunnels.get(key) !== entry) return yield* makeSshTunnelCancelledError(resolvedTarget);
     pendingTunnelEntries.set(key, deferred);
 
     return yield* createTunnelEntry({
       key,
       resolvedTarget,
+      previous: entry,
+      pending: deferred,
       ...(runner === undefined ? {} : { runner }),
     }).pipe(
       Effect.tapError((cause) =>

@@ -15,10 +15,17 @@ export class PrimaryConnectionTarget extends Schema.TaggedClass<PrimaryConnectio
   },
 ) {}
 
+// Local preference, never a command to the remote host. Existing v1 catalogs
+// omit the flag, which keeps their automatic connections enabled.
+const SavedConnectionTargetBase = {
+  ...ConnectionTargetBase,
+  paused: Schema.optionalKey(Schema.Boolean),
+};
+
 export class BearerConnectionTarget extends Schema.TaggedClass<BearerConnectionTarget>()(
   "BearerConnectionTarget",
   {
-    ...ConnectionTargetBase,
+    ...SavedConnectionTargetBase,
     connectionId: Schema.String,
   },
 ) {}
@@ -26,14 +33,14 @@ export class BearerConnectionTarget extends Schema.TaggedClass<BearerConnectionT
 export class RelayConnectionTarget extends Schema.TaggedClass<RelayConnectionTarget>()(
   "RelayConnectionTarget",
   {
-    ...ConnectionTargetBase,
+    ...SavedConnectionTargetBase,
   },
 ) {}
 
 export class SshConnectionTarget extends Schema.TaggedClass<SshConnectionTarget>()(
   "SshConnectionTarget",
   {
-    ...ConnectionTargetBase,
+    ...SavedConnectionTargetBase,
     connectionId: Schema.String,
   },
 ) {}
@@ -52,6 +59,20 @@ export const PersistedConnectionTarget = Schema.Union([
   SshConnectionTarget,
 ]);
 export type PersistedConnectionTarget = typeof PersistedConnectionTarget.Type;
+
+export function withConnectionPause(
+  target: PersistedConnectionTarget,
+  paused: boolean,
+): PersistedConnectionTarget {
+  switch (target._tag) {
+    case "BearerConnectionTarget":
+      return new BearerConnectionTarget({ ...target, paused });
+    case "RelayConnectionTarget":
+      return new RelayConnectionTarget({ ...target, paused });
+    case "SshConnectionTarget":
+      return new SshConnectionTarget({ ...target, paused });
+  }
+}
 
 export type ConnectionTargetKind = ConnectionTarget["_tag"];
 
@@ -132,7 +153,20 @@ export type SupervisorConnectionPhase =
 
 export type ConnectionAttemptStage = "preparing" | "opening" | "synchronizing";
 
+// Runtime-only observations. No URLs, credentials or transport error text.
+// Route preparation is not proof that the server or any thread is responsive.
+export interface ConnectionObservations {
+  readonly networkObservedAt: number;
+  readonly preparedAt: number | null;
+  readonly serverRespondedAt: number | null;
+  readonly failure: {
+    readonly stage: ConnectionAttemptStage | "connected" | null;
+    readonly at: number;
+  } | null;
+}
+
 export interface SupervisorConnectionState {
+  readonly observations?: ConnectionObservations;
   readonly desired: boolean;
   readonly network: NetworkStatus;
   readonly phase: SupervisorConnectionPhase;

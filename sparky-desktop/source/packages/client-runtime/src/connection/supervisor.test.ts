@@ -216,6 +216,55 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
 });
 
 describe("EnvironmentSupervisor", () => {
+  it.effect(
+    "separates prepared routes from server responses and clears a recovered setup failure",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          ready: (attempt) => (attempt === 1 ? Effect.never : Effect.void),
+        });
+        const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
+          initiallyDesired: true,
+        }).pipe(Effect.provide(harness.dependencies));
+        yield* awaitState(supervisor.state, (state) => state.stage === "synchronizing");
+        yield* TestClock.adjust("15 seconds");
+        const lost = yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+        expect(lost.observations).toEqual({
+          networkObservedAt: 15000,
+          preparedAt: 0,
+          serverRespondedAt: null,
+          failure: { stage: "synchronizing", at: 15000 },
+        });
+        yield* TestClock.adjust("1 second");
+        const restored = yield* awaitState(
+          supervisor.state,
+          (state) => state.phase === "connected",
+        );
+        expect(restored.observations).toMatchObject({
+          serverRespondedAt: 16000,
+          failure: null,
+        });
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("retains the last confirmed heartbeat when a later transport fails", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const supervisor = yield* EnvironmentSupervisor.make(TARGET_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.phase === "connected");
+      yield* TestClock.adjust("32 seconds");
+      yield* harness.closeLatestSession();
+      const lost = yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+      expect(lost.observations).toMatchObject({
+        preparedAt: 0,
+        serverRespondedAt: 30000,
+        failure: { stage: "connected", at: 32000 },
+      });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("exports each relay setup as a standalone linked trace that ends at readiness", () =>
     Effect.gen(function* () {
       const spans: Array<Tracer.NativeSpan> = [];

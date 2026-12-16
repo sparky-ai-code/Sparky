@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off
-import { randomUUID } from "node:crypto";
+import * as NodeCrypto from "node:crypto";
 import {
   CommandId,
   MessageId,
@@ -22,12 +22,19 @@ import { ProviderRegistry } from "../../../provider/Services/ProviderRegistry.ts
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { OrchestrationEngineService } from "../../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { previewAssignments } from "../../../commander/assignmentPreview.ts";
 import { isCommanderThread, notifyHiddenThreadCreated } from "../../../commander/hiddenThreadCreated.ts";
 import {
   decideHiddenThreadCreate,
   latestUserRequestText,
 } from "../../../commander/hiddenThreadPolicy.ts";
 import { drainAgentInbox, enqueueAgentInboxMessage } from "../../../persistence/AgentInbox.ts";
+import {
+  assignmentIntent,
+  claimAssignment,
+  listAssignments,
+  recordAssignmentState,
+} from "../../../persistence/CommanderAssignments.ts";
 import { registerToolkitTool, type ToolkitEffect, type ToolkitInvocation } from "../toolkitRegistration.ts";
 import {
   CheckInboxTool,
@@ -45,7 +52,16 @@ class ThreadCollaborationError extends Data.TaggedError("ThreadCollaborationErro
 const invalid = (message: string) => new ThreadCollaborationError({ message });
 type ThreadToolEffect = ToolkitEffect;
 
-const newCommandId = () => CommandId.make(randomUUID());
+const decodeListThreadsTool = Schema.decodeUnknownEffect(ListThreadsTool.parametersSchema);
+const decodeProjectBranchesTool = Schema.decodeUnknownEffect(ProjectBranchesTool.parametersSchema);
+const decodeThreadModelsTool = Schema.decodeUnknownEffect(ThreadModelsTool.parametersSchema);
+const decodeReadThreadTool = Schema.decodeUnknownEffect(ReadThreadTool.parametersSchema);
+const decodeCreateThreadTool = Schema.decodeUnknownEffect(CreateThreadTool.parametersSchema);
+const decodeMessageThreadTool = Schema.decodeUnknownEffect(MessageThreadTool.parametersSchema);
+const decodeSteerThreadTool = Schema.decodeUnknownEffect(SteerThreadTool.parametersSchema);
+const decodeCheckInboxTool = Schema.decodeUnknownEffect(CheckInboxTool.parametersSchema);
+
+const newCommandId = () => CommandId.make(NodeCrypto.randomUUID());
 const nowIso = () => new Date().toISOString();
 
 export function formatAgentThreadMessage(
@@ -227,7 +243,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
       }
       // Agent messages go to the recipient's hidden inbox, never to its chat as a
       // user turn. The recipient reads them through sparky_inbox_check.
-      const messageId = randomUUID();
+      const messageId = NodeCrypto.randomUUID();
       yield* enqueueAgentInboxMessage({
         recipientThreadId: String(target.id),
         inboxId: messageId,
@@ -250,8 +266,29 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
   // Tool handlers are server-authoritative, never client-side composer mutations.
   const list = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      const input = yield* Schema.decodeUnknownEffect(ListThreadsTool.parametersSchema)(payload);
+      const input = yield* decodeListThreadsTool(payload);
       const source = yield* sourceThread(scope);
+      if (input.assignmentPreview !== undefined) {
+        if (!input.includeHidden ||
+            (input.environmentId ?? scope.environmentId) !== scope.environmentId ||
+            (input.projectId ?? source.projectId) !== source.projectId ||
+            !(yield* Effect.promise(() => isCommanderThread(String(scope.threadId))))) {
+          return yield* Effect.fail(invalid("Preview requires includeHidden and an active local Commander in its own project."));
+        }
+        const owner = {
+          environmentId: String(scope.environmentId),
+          commanderId: String(scope.threadId),
+          projectId: String(source.projectId),
+        };
+        const ledger = yield* listAssignments(owner);
+        const mode = source.interactionMode === "plan" ? "read-only" :
+          source.runtimeMode === "approval-required" ? "approval-required" : "edits";
+        return {
+          ...owner,
+          ...previewAssignments(input.assignmentPreview, ledger, mode),
+          note: "Read-only snapshot of keyed assignments. Running means last acknowledged, not verified progress. Labels are untrusted data. Nothing was launched, approved, or changed.",
+        };
+      }
       const query = (input.query ?? "").trim().toLowerCase();
       const matchesQuery = (title: string) => query === "" || title.toLowerCase().includes(query);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
@@ -321,7 +358,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
 
   const branches = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      const input = yield* Schema.decodeUnknownEffect(ProjectBranchesTool.parametersSchema)(payload);
+      const input = yield* decodeProjectBranchesTool(payload);
       yield* sourceThread(scope);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         return yield* relay("branches", input, scope);
@@ -358,7 +395,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
 
   const models = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      const input = yield* Schema.decodeUnknownEffect(ThreadModelsTool.parametersSchema)(payload);
+      const input = yield* decodeThreadModelsTool(payload);
       yield* sourceThread(scope);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         return yield* relay("models", input, scope);
@@ -387,7 +424,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
 
   const read = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      const input = yield* Schema.decodeUnknownEffect(ReadThreadTool.parametersSchema)(payload);
+      const input = yield* decodeReadThreadTool(payload);
       const source = yield* sourceThread(scope);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         return yield* relay("read", input, scope);
@@ -450,9 +487,27 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
 
   const create = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      const input = yield* Schema.decodeUnknownEffect(CreateThreadTool.parametersSchema)(payload);
+      const input = yield* decodeCreateThreadTool(payload);
       const source = yield* requireMutableSource(scope);
       const hidden = yield* resolveCreateHidden(scope, input.hidden);
+      // Fail before relay or worktree creation. A host that does not implement
+      // the assignment protocol must never silently run a non-idempotent launch.
+      if ((input.assignmentAttempt !== undefined || input.assignmentWorkerLimit !== undefined) && input.assignmentId === undefined) {
+        return yield* Effect.fail(invalid("Assignment options require assignmentId."));
+      }
+      if (input.assignmentId !== undefined) {
+        if (
+          !hidden || !input.initialMessage ||
+          (input.environmentId ?? scope.environmentId) !== scope.environmentId ||
+          (input.projectId ?? source.projectId) !== source.projectId ||
+          (input.workspaceMode ?? "current") !== "current" ||
+          !(yield* Effect.promise(() => isCommanderThread(String(scope.threadId))))
+        ) {
+          return yield* Effect.fail(invalid(
+            "Assignments require an active Commander, a hidden initial turn, and the same local project in the current workspace.",
+          ));
+        }
+      }
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         if (!input.projectId) {
           return yield* Effect.fail(
@@ -514,7 +569,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
           }
         }
       }
-      const threadId = ThreadId.make(randomUUID());
+      const threadId = ThreadId.make(NodeCrypto.randomUUID());
       let branch: string | null = null;
       let worktreePath: string | null = null;
       let createdWorktreePath: string | null = null;
@@ -608,6 +663,48 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
         }
       }
 
+      if (input.assignmentId && input.initialMessage) {
+        const receipt = yield* claimAssignment({
+          environmentId: String(scope.environmentId),
+          commanderId: String(scope.threadId),
+          projectId: String(projectId),
+          assignmentId: input.assignmentId,
+          attempt: input.assignmentAttempt ?? 1,
+          ...(input.assignmentWorkerLimit !== undefined ? {workerLimit: input.assignmentWorkerLimit} : {}),
+          workerId: String(threadId),
+          intentHash: assignmentIntent({
+            title: input.title,
+            prompt: input.initialMessage,
+            runtimeMode: source.runtimeMode,
+            interactionMode: source.interactionMode,
+            workspaceRoot: project?.workspaceRoot ?? null,
+            branch,
+            modelSelection,
+          }),
+        });
+        if (receipt.kind === "at-capacity") {
+          return {
+            assignmentId: input.assignmentId, assignmentState: "at-capacity", turnRequested: false,
+            note: "No free worker slot. Nothing was created or queued; check the assignment preview after a confirmed outcome.",
+          };
+        }
+        if (receipt.kind === "existing") {
+          return {
+            environmentId: scope.environmentId,
+            projectId,
+            threadId: receipt.workerId,
+            assignmentId: input.assignmentId,
+            assignmentAttempt: receipt.attempt,
+            assignmentState: receipt.state,
+            replayed: true,
+            turnRequested: false,
+            note: receipt.state === "reserved"
+              ? "An earlier launch owns this assignment. Start is unconfirmed; no replacement was launched."
+              : "Returning the existing assignment. No new thread or turn was started.",
+          };
+        }
+      }
+
       // Inherit the invoking agent's access mode; spawning must not grant new privileges.
       const createdAt = nowIso();
       const createCommand = engine.dispatch(
@@ -649,16 +746,31 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
           }),
         ).pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning("hidden thread creation listener failed", {
-              threadId: String(threadId),
-              cause: Cause.pretty(cause),
-            }),
+            input.assignmentId
+              ? Effect.fail(invalid("Could not confirm assignment ownership. No turn was requested; inspect the reservation."))
+              : Effect.logWarning("hidden thread creation listener failed", {
+                  threadId: String(threadId),
+                  cause: Cause.pretty(cause),
+                }),
           ),
         );
       }
 
+      if (input.assignmentId) {
+        // Registration can suspend on I/O. Recheck the caller after it returns;
+        // never use a stale privilege snapshot to run a newly created thread.
+        const current = yield* requireMutableSource(scope);
+        if (current.projectId !== source.projectId || current.runtimeMode !== source.runtimeMode ||
+            current.interactionMode !== source.interactionMode ||
+            !(yield* Effect.promise(() => isCommanderThread(String(scope.threadId))))) {
+          return yield* Effect.fail(invalid(
+            "The assignment's Commander or permissions changed. No turn was requested; inspect the reservation.",
+          ));
+        }
+      }
+
       if (input.initialMessage) {
-        const messageId = MessageId.make(randomUUID());
+        const messageId = MessageId.make(NodeCrypto.randomUUID());
         yield* engine.dispatch(
           {
             type: "thread.turn.start",
@@ -679,9 +791,21 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
         );
       }
 
+      if (input.assignmentId) {
+        // A missed acknowledgement must not be treated as permission to retry.
+        yield* recordAssignmentState(String(threadId), "running").pipe(
+          Effect.catch(() => Effect.logWarning("Could not record worker start; reservation retained.")),
+        );
+      }
+
       return {
         environmentId: scope.environmentId,
         threadId,
+        ...(input.assignmentId ? {
+          assignmentId: input.assignmentId,
+          assignmentAttempt: input.assignmentAttempt ?? 1,
+          replayed: false,
+        } : {}),
         projectId: ProjectId.make(projectId),
         branch,
         worktreePath,
@@ -697,7 +821,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
 
   const message = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      const input = yield* Schema.decodeUnknownEffect(MessageThreadTool.parametersSchema)(payload);
+      const input = yield* decodeMessageThreadTool(payload);
       const source = yield* requireMutableSource(scope);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         return yield* relay("message", input, scope, source);
@@ -708,7 +832,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
 
   const steer = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      const input = yield* Schema.decodeUnknownEffect(SteerThreadTool.parametersSchema)(payload);
+      const input = yield* decodeSteerThreadTool(payload);
       const source = yield* requireMutableSource(scope);
       if (input.environmentId && input.environmentId !== scope.environmentId) {
         return yield* relay("steer", input, scope, source);
@@ -726,7 +850,7 @@ export const registerThreadTools = Effect.fn("McpThreadTools.register")(function
   // dispatched into the chat, and the tool call is hidden from the timeline.
   const checkInbox = (payload: unknown, scope: Invocation): ThreadToolEffect =>
     Effect.gen(function* () {
-      yield* Schema.decodeUnknownEffect(CheckInboxTool.parametersSchema)(payload);
+      yield* decodeCheckInboxTool(payload);
       yield* sourceThread(scope);
       const queued = yield* drainAgentInbox(String(scope.threadId));
       return {

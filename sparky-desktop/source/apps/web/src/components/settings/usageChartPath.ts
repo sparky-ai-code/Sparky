@@ -70,9 +70,13 @@ export function smoothLinePath(points: ReadonlyArray<ChartPoint>): string {
 }
 
 /** Filled area under the smooth line, closed down to the baseline. */
-export function smoothAreaPath(points: ReadonlyArray<ChartPoint>, baseline: number): string {
+export function smoothAreaPath(
+  points: ReadonlyArray<ChartPoint>,
+  baseline: number,
+  line = smoothLinePath(points),
+): string {
   if (points.length === 0) return "";
   const first = points[0]!;
   const last = points[points.length - 1]!;
-  return `${smoothLinePath(points)} L${round(last.x)} ${baseline} L${round(first.x)} ${baseline} Z`;
+  return `${line} L${round(last.x)} ${baseline} L${round(first.x)} ${baseline} Z`;
 }

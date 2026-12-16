@@ -151,21 +151,30 @@ function MiniTrend({
   metric: "tokens" | "cost";
 }) {
   const [hover, setHover] = useState<ChartHover | null>(null);
-  const chartRows = metric === "cost" ? rows.filter((row) => row.costEvents > 0) : rows;
-  const valueFor = (row: DailyUsage) => (metric === "tokens" ? row.tokens : row.costUsd);
-  const max = Math.max(1, ...chartRows.map(valueFor));
-  const pointFor = (index: number, value: number) => ({
-    x: chartRows.length < 2 ? 50 : 4 + (index / (chartRows.length - 1)) * 92,
-    y: 20 + (1 - value / max) * 196,
-  });
-  const points = chartRows.map((row, index) => pointFor(index, valueFor(row)));
+  const { chartRows, points, xCoordinates, line, area } = useMemo(() => {
+    const chartRows = metric === "cost" ? rows.filter((row) => row.costEvents > 0) : rows;
+    const values = chartRows.map((row) => (metric === "tokens" ? row.tokens : row.costUsd));
+    const max = Math.max(1, ...values);
+    const points = values.map((value, index) => ({
+      x: chartRows.length < 2 ? 50 : 4 + (index / (chartRows.length - 1)) * 92,
+      y: 20 + (1 - value / max) * 196,
+    }));
+    const line = smoothLinePath(points);
+    return {
+      chartRows,
+      points,
+      xCoordinates: points.map((point) => point.x),
+      line,
+      area: smoothAreaPath(points, 240, line),
+    };
+  }, [rows, metric]);
   // The SVG is stretched horizontally, so map the pointer through the rendered width
   // to viewBox units before picking the nearest day along the x axis.
   const updateHover = (event: ReactPointerEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     if (box.width === 0) return;
     const viewX = ((event.clientX - box.left) / box.width) * 100;
-    const index = nearestPointIndex(points.map((point) => point.x), viewX);
+    const index = nearestPointIndex(xCoordinates, viewX);
     setHover((previous) =>
       previous?.index === index && previous.width === box.width && previous.height === box.height
         ? previous
@@ -245,9 +254,9 @@ function MiniTrend({
               vectorEffect="non-scaling-stroke"
             />
           ))}
-          <path d={smoothAreaPath(points, 240)} fill="url(#usage-chart-fill)" />
+          <path d={area} fill="url(#usage-chart-fill)" />
           <path
-            d={smoothLinePath(points)}
+            d={line}
             fill="none"
             stroke="var(--color-primary)"
             strokeWidth="2"
@@ -256,7 +265,7 @@ function MiniTrend({
             vectorEffect="non-scaling-stroke"
           />
           {chartRows.map((row, index) => {
-            const { x, y } = pointFor(index, valueFor(row));
+            const { x, y } = points[index]!;
             const label = `${formatFullDate(row.date)}: ${
               metric === "tokens" ? `${formatCount(row.tokens)} tokens` : formatUsd(row.costUsd)
             }`;

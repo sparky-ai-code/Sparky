@@ -52,3 +52,18 @@ describe("usage chart smoothing", () => {
     expect(area.endsWith("L96 240 L4 240 Z")).toBe(true);
   });
 });
+
+it("reuses the stroke boundary exactly when a smooth line is already available", () => {
+  const samples = [
+    [],
+    [{ x: 50, y: 20 }],
+    [
+      { x: 4, y: 24.8 },
+      { x: 50, y: 10 },
+      { x: 96, y: 146 },
+    ],
+  ];
+  for (const points of samples) {
+    expect(smoothAreaPath(points, 240, smoothLinePath(points))).toBe(smoothAreaPath(points, 240));
+  }
+});

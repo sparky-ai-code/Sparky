@@ -9,6 +9,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as RcMap from "effect/RcMap";
 
 import * as ProcessRunner from "../processRunner.ts";
 
@@ -157,11 +158,25 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     },
   );
 
+  const probeRoot = (cwd: string) =>
+    resolveRepositoryIdentityCacheKey(cwd).pipe(
+      Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+    );
+
+  // Only share overlapping probes for the exact same requested path. The
+  // completed root is never kept after the last request stops awaiting it.
+  const inFlightRoots = yield* RcMap.make({
+    lookup: probeRoot,
+    idleTimeToLive: Duration.zero,
+    capacity: options.cacheCapacity ?? DEFAULT_REPOSITORY_IDENTITY_CACHE_CAPACITY,
+  });
+
   const resolve: RepositoryIdentityResolver["Service"]["resolve"] = Effect.fn(
     "RepositoryIdentityResolver.resolve",
   )(function* (cwd) {
-    const cacheKey = yield* resolveRepositoryIdentityCacheKey(cwd).pipe(
-      Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+    const cacheKey = yield* RcMap.get(inFlightRoots, cwd).pipe(
+      Effect.scoped,
+      Effect.catchTag("ExceededCapacityError", () => probeRoot(cwd)),
     );
     return yield* Cache.get(repositoryIdentityCache, cacheKey);
   });

@@ -1,3 +1,5 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 import { hasBundledVoice, transcribeBundledVoice, verifyVoiceInput } from "./hexDictation.ts";
 
@@ -13,9 +15,15 @@ describe("offline dictation input", () => {
 
   it("fails closed for missing packaged assets, without downloading", async () => {
     const missing = "missing-sparky-hex-test-resources";
-    await expect(hasBundledVoice(missing)).resolves.toBe(false);
-    await expect(transcribeBundledVoice(missing, new ArrayBuffer(2))).rejects.toThrow(
-      "The bundled voice model is missing.",
-    );
+    await expect(
+      Effect.runPromise(hasBundledVoice(missing).pipe(Effect.provide(NodeServices.layer))),
+    ).resolves.toBe(false);
+    await expect(
+      Effect.runPromise(
+        transcribeBundledVoice(missing, new ArrayBuffer(2)).pipe(
+          Effect.provide(NodeServices.layer),
+        ),
+      ),
+    ).rejects.toThrow("The bundled voice model is missing.");
   });
 });

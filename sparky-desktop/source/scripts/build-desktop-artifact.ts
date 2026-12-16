@@ -1882,15 +1882,12 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   yield* fs.copy(distDirs.desktopResources, stageResourcesDir);
   yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
   yield* Effect.log("[desktop-artifact] Bundling the pinned offline Hex model and engine...");
-  yield* Effect.tryPromise({
-    try: () => stageHexDictation({
-      repoRoot,
-      resourcesDir: stageResourcesDir,
-      platform: options.platform,
-      arch: options.arch,
-    }),
-    catch: (cause) => new Error("Offline dictation bundle could not be staged.", { cause }),
-  });
+  yield* stageHexDictation({
+    repoRoot,
+    resourcesDir: stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+  }).pipe(Effect.provide(FetchHttpClient.layer));
 
   if (options.platform === "win") {
     const sparkyBinary = path.resolve(repoRoot, "../..", "target", "release", "sparky.exe");
@@ -2146,10 +2143,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     });
   }
 
-  yield* Effect.tryPromise({
-    try: () => verifyPackagedHexDictation(stageDistDir, options.platform),
-    catch: (cause) => new Error("Installer output is missing its bundled offline dictation.", { cause }),
-  });
+  yield* verifyPackagedHexDictation(stageDistDir, options.platform);
   const stageEntries = yield* fs.readDirectory(stageDistDir);
   yield* fs.makeDirectory(options.outputDir, { recursive: true });
 

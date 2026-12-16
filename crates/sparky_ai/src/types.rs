@@ -168,7 +168,7 @@ impl Message {
                     characters = characters.saturating_add(1_024);
                 }
                 ContentPart::ProviderState { data, .. } => {
-                    characters = characters.saturating_add(data.to_string().len());
+                    characters = characters.saturating_add(serialized_json_len(data));
                 }
             }
         }
@@ -181,10 +181,31 @@ impl Message {
             characters = characters
                 .saturating_add(call.id.len())
                 .saturating_add(call.name.len())
-                .saturating_add(call.arguments.to_string().len());
+                .saturating_add(serialized_json_len(&call.arguments));
         }
         characters.div_ceil(4).max(1)
     }
+}
+
+fn serialized_json_len(value: &serde_json::Value) -> usize {
+    // Count the compact serializer's exact UTF-8 bytes without retaining JSON.
+    // Provider state and tool arguments can each be large.
+    struct ByteCount(usize);
+
+    impl std::io::Write for ByteCount {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(bytes.len());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut counter = ByteCount(0);
+    serde_json::to_writer(&mut counter, value).expect("writing JSON to a byte counter cannot fail");
+    counter.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,4 +251,44 @@ pub enum AssistantMessageEvent {
         usage: Option<UsageStats>,
     },
     Error(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn estimated_tokens_matches_legacy_compact_json_for_escaped_and_nested_data() {
+        let cases = [
+            json!(null),
+            json!(true),
+            json!(-89.625),
+            json!("é水🛰\n\t\u{000b}\\\""),
+            json!({"key":"content","values":[39, "mixed\nvalue", {"nested": false}]}),
+        ];
+        for state in &cases {
+            for args in &cases {
+                for padding in ["", "x", "xx", "xxx"] {
+                    let mut message = Message::assistant(
+                        padding,
+                        Some(vec![ToolCall {
+                            id: "id".into(),
+                            name: "task".into(),
+                            arguments: args.clone(),
+                        }]),
+                    );
+                    message.content.push(ContentPart::ProviderState {
+                        provider: "test".into(),
+                        data: state.clone(),
+                    });
+                    let legacy_len = state.to_string().len()
+                        + args.to_string().len()
+                        + "idtask".len()
+                        + padding.len();
+                    assert_eq!(message.estimated_tokens(), legacy_len.div_ceil(4).max(1));
+                }
+            }
+        }
+    }
 }

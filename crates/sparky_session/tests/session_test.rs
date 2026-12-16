@@ -230,6 +230,43 @@ async fn compaction_trims_memory_and_rebuilds_summary_plus_kept_messages() {
 }
 
 #[tokio::test]
+async fn appended_session_rows_preserve_exact_json_lines() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cwd = workspace.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    let mut expected = tokio::fs::read(session.session_file()).await.unwrap();
+    let rows = [
+        SessionEntry::Message {
+            id: "first".into(),
+            parent_id: None,
+            timestamp: "fixed".into(),
+            message: Message::user("Text ☀️ with \n embedded \r\n line breaks and \"quotes\"."),
+        },
+        SessionEntry::CustomMessage {
+            id: "rich".into(),
+            parent_id: Some("first".into()),
+            timestamp: "fixed".into(),
+            custom_type: "artifact".into(),
+            content: "سجل \"\\\n".repeat(32 * 1024),
+            display: true,
+        },
+    ];
+    for row in rows {
+        expected.extend(serde_json::to_string(&row).unwrap().bytes());
+        expected.push(b'\n');
+        session.append_entry(row).await.unwrap();
+        assert_eq!(
+            tokio::fs::read(session.session_file()).await.unwrap(),
+            expected
+        );
+    }
+    let reloaded = SessionManager::load(cwd, session.session_id())
+        .await
+        .unwrap();
+    assert_eq!(reloaded.entry_count(), 2);
+}
+
+#[tokio::test]
 async fn concurrent_managers_append_complete_json_lines() {
     let dir = tempdir().unwrap();
     let cwd = dir.path().to_str().unwrap();

@@ -241,7 +241,8 @@ impl SessionManager {
     }
 
     pub async fn append_entry(&mut self, entry: SessionEntry) -> anyhow::Result<()> {
-        let line = format!("{}\n", serde_json::to_string(&entry)?);
+        let mut line = serde_json::to_vec(&entry)?;
+        line.push(b'\n');
         let file_lock = Arc::clone(&self.file_lock);
         let _guard = file_lock.lock().await;
         let mut file = OpenOptions::new()
@@ -250,7 +251,7 @@ impl SessionManager {
             .open(&self.session_file)
             .await?;
 
-        file.write_all(line.as_bytes()).await?;
+        file.write_all(&line).await?;
         file.flush().await?;
         if let SessionEntry::Compaction {
             first_kept_entry_id,

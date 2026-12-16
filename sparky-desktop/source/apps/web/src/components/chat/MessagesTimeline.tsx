@@ -44,6 +44,7 @@ import {
   resolveFileDiffPath,
 } from "../../lib/diffRendering";
 import ChatMarkdown from "../ChatMarkdown";
+import { createTimelineMinimapItemDeriver, type TimelineMinimapItem } from "./timelineMinimapItems";
 import {
   applyThreadFindHighlights,
   clearThreadFindHighlights,
@@ -524,7 +525,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusRequest.messageId);
   }, [focusRequest, listRef, onManualNavigation, rows, timelineEntries]);
 
-  const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
+  const deriveMinimapItems = useMemo(createTimelineMinimapItemDeriver, []);
+  const minimapItems = useMemo(() => deriveMinimapItems(rows), [deriveMinimapItems, rows]);
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
@@ -895,6 +897,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   );
 });
 
+export { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
+
 function keyExtractor(item: MessagesTimelineRow) {
   return item.id;
 }
@@ -903,61 +907,12 @@ function getItemType(item: MessagesTimelineRow) {
   return item.kind === "message" ? `message:${item.message.role}` : item.kind;
 }
 
-export interface TimelineMinimapItem {
-  readonly id: string;
-  readonly rowIndex: number;
-  readonly userText: string | null;
-  readonly assistantText: string | null;
-}
-
 interface TimelinePositionState {
   readonly contentLength?: number;
   readonly scroll?: number;
   readonly scrollLength?: number;
   readonly positionAtIndex?: (index: number) => number | undefined;
   readonly sizeAtIndex?: (index: number) => number | undefined;
-}
-
-export function deriveTimelineMinimapItems(
-  rows: ReadonlyArray<MessagesTimelineRow>,
-): TimelineMinimapItem[] {
-  const items: TimelineMinimapItem[] = [];
-  let currentItem: TimelineMinimapItem | null = null;
-  let assistantText: string | null = null;
-
-  const pushCurrentItem = () => {
-    if (currentItem) {
-      items.push({ ...currentItem, assistantText: compactMinimapPreview(assistantText) });
-    }
-  };
-
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    if (row?.kind !== "message") {
-      continue;
-    }
-
-    if (row.message.role === "user") {
-      pushCurrentItem();
-      currentItem = {
-        id: row.id,
-        rowIndex: index,
-        userText: compactMinimapPreview(row.message.text),
-        assistantText: null,
-      };
-      assistantText = null;
-    } else if (row.message.role === "assistant" && currentItem) {
-      assistantText = row.message.text ?? null;
-    }
-  }
-
-  pushCurrentItem();
-  return items;
-}
-
-function compactMinimapPreview(text: string | null | undefined) {
-  const compact = text?.replace(/\s+/g, " ").trim() ?? "";
-  return compact.length > 0 ? compact : null;
 }
 
 function resolveTimelineRowTop(state: TimelinePositionState, rowIndex: number) {

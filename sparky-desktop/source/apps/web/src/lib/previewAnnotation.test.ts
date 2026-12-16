@@ -84,4 +84,25 @@ describe("preview annotations", () => {
     expect(extractedFirst.annotation?.id).toBe("annotation_1");
     expect(extractedFirst.promptText).toBe("Fix this");
   });
+
+  it("preserves earlier literal markup, CRLF and the fallback annotation id", () => {
+    const body = "First line\r\nReference <preview_annotation> in prose";
+    const prompt = `${body}\r\n\n<preview_annotation>\nPage: Details\n</preview_annotation>  \n`;
+    const result = extractTrailingPreviewAnnotation(prompt);
+    expect(result.promptText).toBe(`${body}\r`);
+    expect(result.annotation).toMatchObject({ id: String(body.length + 1), title: "Details" });
+  });
+
+  it("keeps ordinary prompts and blocks followed by user text unchanged", () => {
+    const prompts = [
+      "A normal message",
+      appendPreviewAnnotationPrompt("Fix", annotation) + "\nThen retest.",
+    ];
+    for (const prompt of prompts) {
+      expect(extractTrailingPreviewAnnotation(prompt)).toEqual({
+        promptText: prompt,
+        annotation: null,
+      });
+    }
+  });
 });

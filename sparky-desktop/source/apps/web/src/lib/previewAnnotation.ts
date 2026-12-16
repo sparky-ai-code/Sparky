@@ -1,8 +1,10 @@
 import type { PreviewAnnotationPayload } from "@sparky/contracts";
 import { buildElementContextBlock, normalizeElementContextSelection } from "./elementContext";
 
+const PREVIEW_ANNOTATION_START = "<preview_annotation>";
+const PREVIEW_ANNOTATION_END = "</preview_annotation>";
 const TRAILING_PREVIEW_ANNOTATION_BLOCK_PATTERN =
-  /\n*<preview_annotation>\n((?:(?!<preview_annotation>)[\s\S])*)\n<\/preview_annotation>\s*$/;
+  /^<preview_annotation>\n([\s\S]*)\n<\/preview_annotation>\s*$/;
 
 export interface ParsedPreviewAnnotation {
   id: string;
@@ -68,8 +70,17 @@ export function appendPreviewAnnotationPrompt(
 }
 
 export function extractTrailingPreviewAnnotation(prompt: string): ExtractedPreviewAnnotation {
-  const match = TRAILING_PREVIEW_ANNOTATION_BLOCK_PATTERN.exec(prompt);
+  // A plain prompt or an earlier non-trailing block needs no search.
+  if (!prompt.trimEnd().endsWith(PREVIEW_ANNOTATION_END)) {
+    return { promptText: prompt, annotation: null };
+  }
+  // A trailing block cannot contain another opener; start at the final one.
+  const opener = prompt.lastIndexOf(PREVIEW_ANNOTATION_START);
+  if (opener === -1) return { promptText: prompt, annotation: null };
+  const match = TRAILING_PREVIEW_ANNOTATION_BLOCK_PATTERN.exec(prompt.slice(opener));
   if (!match) return { promptText: prompt, annotation: null };
+  let blockStart = opener;
+  while (blockStart > 0 && prompt[blockStart - 1] === "\n") blockStart -= 1;
   const body = match[1] ?? "";
   const lines = body.split("\n");
   const pageLine = lines.find((line) => line.startsWith("Page: "));
@@ -87,9 +98,9 @@ export function extractTrailingPreviewAnnotation(prompt: string): ExtractedPrevi
           .filter((line) => line.startsWith("- "))
           .map((line) => line.slice(2));
   return {
-    promptText: prompt.slice(0, match.index).replace(/\n+$/, ""),
+    promptText: prompt.slice(0, blockStart),
     annotation: {
-      id: idLine?.slice("Id: ".length).trim() || `${match.index}`,
+      id: idLine?.slice("Id: ".length).trim() || `${blockStart}`,
       title: pageLine?.slice("Page: ".length).trim() || "Preview annotation",
       comment: commentLine?.slice("Comment: ".length).trim() || "",
       targetSummary: targetsLine?.slice("Targets: ".length).trim() || "",

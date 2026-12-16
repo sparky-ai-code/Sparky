@@ -362,14 +362,21 @@ function errorMessage(error: unknown): string {
 
 function search(store: LoadedStore, query: string): ReadonlyArray<Memory> {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
-  return store.memories
-    .map((memory) => ({
-      memory,
-      score: terms.filter((term) =>
-        `${memory.title} ${memory.content} ${memory.category}`.toLocaleLowerCase().includes(term),
-      ).length,
-    }))
-    .filter(({ score }) => terms.length === 0 || score > 0)
+  if (terms.length === 0) {
+    return store.memories
+      .toSorted((left, right) => right.importance - left.importance)
+      .map(toContract);
+  }
+  const matches: Array<{ memory: StoredMemory; score: number }> = [];
+  for (const memory of store.memories) {
+    const haystack = `${memory.title} ${memory.content} ${memory.category}`.toLocaleLowerCase();
+    let score = 0;
+    for (const term of terms) {
+      if (haystack.includes(term)) score++;
+    }
+    if (score > 0) matches.push({ memory, score });
+  }
+  return matches
     .sort((a, b) => b.score - a.score || b.memory.importance - a.memory.importance)
     .map(({ memory }) => toContract(memory));
 }

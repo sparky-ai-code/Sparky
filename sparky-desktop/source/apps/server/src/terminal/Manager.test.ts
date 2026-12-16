@@ -30,6 +30,23 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as TerminalManager from "./Manager.ts";
 import * as PtyAdapter from "./PtyAdapter.ts";
 
+it("passes ordinary output through without disturbing split terminal sequences", () => {
+  const plain = "building λ 🌍 \r\n\t cafè\b".repeat(500);
+  expect(TerminalManager.sanitizeTerminalHistoryChunk("", plain)).toEqual({
+    visibleText: plain,
+    pendingControlSequence: "",
+  });
+
+  expect(TerminalManager.sanitizeTerminalHistoryChunk("\u001b[32", "mok")).toEqual({
+    visibleText: "\u001b[32mok",
+    pendingControlSequence: "",
+  });
+  expect(TerminalManager.sanitizeTerminalHistoryChunk("", "ready\u009b32mok")).toEqual({
+    visibleText: "ready\u009b32mok",
+    pendingControlSequence: "",
+  });
+});
+
 it("uses a less aggressive default process scan cadence on Windows", () => {
   expect(TerminalManager.defaultSubprocessPollIntervalMs("win32")).toBe(5_000);
   expect(TerminalManager.defaultSubprocessPollIntervalMs("linux")).toBe(2_000);

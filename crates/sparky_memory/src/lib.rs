@@ -42,6 +42,12 @@ struct MemoryFile {
     memories: Vec<Memory>,
 }
 
+#[derive(Serialize)]
+struct MemoryFileRef<'a> {
+    version: u32,
+    memories: &'a [&'a Memory],
+}
+
 #[derive(Debug, Clone)]
 pub struct MemoryStore {
     global_file: PathBuf,
@@ -256,7 +262,6 @@ impl MemoryStore {
             .memories
             .iter()
             .filter(|memory| &memory.scope == scope)
-            .cloned()
             .collect();
         write_file(path, &memories).await
     }
@@ -300,17 +305,18 @@ async fn read_file(path: &Path) -> anyhow::Result<Vec<Memory>> {
     }
 }
 
-async fn write_file(path: &Path, memories: &[Memory]) -> anyhow::Result<()> {
+async fn write_file(path: &Path, memories: &[&Memory]) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).await?;
     }
-    let file = MemoryFile {
+    let file = MemoryFileRef {
         version: 1,
-        memories: memories.to_vec(),
+        memories,
     };
     let temp = path.with_extension(format!("json.{}.tmp", Uuid::new_v4()));
     let backup = backup_path(path);
-    let serialized = format!("{}\n", serde_json::to_string_pretty(&file)?);
+    let mut serialized = serde_json::to_vec_pretty(&file)?;
+    serialized.push(b'\n');
     if let Err(error) = fs::write(&temp, serialized).await {
         let _ = fs::remove_file(&temp).await;
         return Err(error.into());
@@ -564,6 +570,27 @@ mod tests {
         }
         // Keep scanning title and body as a single value, including the separator.
         assert!(validate_memory("Password", "= example").is_err());
+    }
+
+    #[tokio::test]
+    async fn borrowed_writes_match_the_existing_pretty_json_format() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join(MEMORY_FILE_NAME);
+        let mut first = entry("first", "Étagère", "line 1\nline 2", "test", 4);
+        first.source = Some("owner".into());
+        let second = entry("second", "Desk", "C:\\Working", "test", 2);
+
+        write_file(&path, &[&first, &second]).await.unwrap();
+        let expected_file = MemoryFile {
+            version: 1,
+            memories: vec![first, second],
+        };
+        let expected = format!(
+            "{}\n",
+            serde_json::to_string_pretty(&expected_file).unwrap()
+        );
+        assert_eq!(fs::read(&path).await.unwrap(), expected.as_bytes());
+        assert_eq!(read_file(&path).await.unwrap(), expected_file.memories);
     }
 
     #[tokio::test]

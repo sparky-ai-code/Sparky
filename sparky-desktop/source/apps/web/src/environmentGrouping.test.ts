@@ -218,6 +218,35 @@ describe("environment grouping", () => {
     ]);
   });
 
+  it("preserves first-seen remote labels and the local group representative", () => {
+    const firstRemoteId = EnvironmentId.make("env-first");
+    const secondRemoteId = EnvironmentId.make("env-second");
+    const thirdRemoteId = EnvironmentId.make("env-third");
+    const projects = [firstRemoteId, secondRemoteId, thirdRemoteId, primaryEnvironmentId].map(
+      (environmentId, index) =>
+        makeProject({
+          id: ProjectId.make(`group-${index}`),
+          environmentId,
+          workspaceRoot: `/tmp/group-${index}`,
+          repositoryIdentity,
+        }),
+    );
+    const snapshots = buildSidebarProjectSnapshots({
+      projects,
+      settings: defaultGroupingSettings,
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: (id) => (id === secondRemoteId ? "B" : "A"),
+      isDesktopLocalEnvironment: (id) => id !== secondRemoteId,
+    });
+    expect(snapshots[0]?.memberProjects.map((project) => project.id)).toEqual(
+      projects.map((project) => project.id),
+    );
+    expect(snapshots[0]?.environmentPresence).toBe("mixed");
+    expect(snapshots[0]?.environmentId).toBe(primaryEnvironmentId);
+    expect(snapshots[0]?.remoteEnvironmentLabels).toEqual(["A", "B"]);
+    expect(snapshots[0]?.allRemoteMembersAreDesktopLocal).toBe(false);
+  });
+
   it("routes duplicate physical project keys to the winning logical group", () => {
     const staleWithoutRepositoryIdentity = makeProject({
       id: ProjectId.make("project-stale"),

@@ -70,6 +70,70 @@ it.layer(TestLayer, { excludeTestServices: true })("MemoryStore", (it) => {
     }),
   );
 
+  it.effect("keeps locale-aware, stable scoring for repeated search terms", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const globalDirectory = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "sparky-memory-ranking-",
+      });
+      const now = "2026-01-01T00:00:00.000Z";
+      const memories = [
+        { id: "first", title: "ÉTAGÈRE cuisine", importance: 2 },
+        { id: "second", title: "Étagère cuisine", importance: 2 },
+        { id: "starred", title: "Étagère CUISINE", importance: 4 },
+        { id: "shelf-only", title: "Étagère", importance: 1 },
+        { id: "kitchen-only", title: "Cuisine", importance: 5 },
+        { id: "miss", title: "Salon", importance: 5 },
+      ].map((memory) => ({
+        ...memory,
+        scope: "global",
+        content: "",
+        category: "general",
+        created_at: now,
+        updated_at: now,
+      }));
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(
+          NodePath.join(globalDirectory, "memories.json"),
+          JSON.stringify({ version: 1, memories }),
+          "utf8",
+        ),
+      );
+      vi.stubEnv("SPARKY_MEMORY_GLOBAL_DIR", globalDirectory);
+
+      try {
+        const memoryStoreLayer = MemoryStore.layer.pipe(
+          Layer.provide(
+            ServerConfig.ServerConfig.layerTest(globalDirectory, {
+              prefix: "sparky-memory-ranking-test-",
+            }),
+          ),
+          Layer.provide(NodeServices.layer),
+        );
+        const store = yield* MemoryStore.MemoryStoreService.pipe(Effect.provide(memoryStoreLayer));
+        const results = yield* store.list({ query: "   ÉTAGÈRE étagère\tCUISINE  " });
+        expect(results.memories.map((memory) => memory.id)).toEqual([
+          "starred",
+          "first",
+          "second",
+          "shelf-only",
+          "kitchen-only",
+        ]);
+        const emptyQuery = yield* store.list({ query: "  " });
+        expect(emptyQuery.memories.map((memory) => memory.id)).toEqual([
+          "kitchen-only",
+          "miss",
+          "starred",
+          "first",
+          "second",
+          "shelf-only",
+        ]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }),
+  );
+
   it.effect("reports an invalid store through the memory RPC error contract", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

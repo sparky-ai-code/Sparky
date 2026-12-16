@@ -8,9 +8,9 @@ export interface CollectedUint8StreamText {
 }
 
 interface CollectState {
-  chunks: Uint8Array[];
-  readonly bytes: number;
-  readonly truncated: boolean;
+  readonly chunks: Uint8Array[];
+  bytes: number;
+  truncated: boolean;
 }
 
 export const collectUint8StreamText = <E>(input: {
@@ -39,27 +39,31 @@ export const collectUint8StreamText = <E>(input: {
 
         const remainingBytes = maxBytes - state.bytes;
         if (remainingBytes <= 0) {
-          return {
-            ...state,
-            truncated: true,
-          };
+          state.truncated = true;
+          return state;
         }
 
         const nextChunk =
           chunk.byteLength > remainingBytes ? chunk.slice(0, remainingBytes) : chunk;
         state.chunks.push(nextChunk);
-        const bytes = state.bytes + nextChunk.byteLength;
-        const truncated = chunk.byteLength > remainingBytes;
-
-        return {
-          chunks: state.chunks,
-          bytes,
-          truncated,
-        };
+        // The seed is new for every evaluation; don't allocate a second
+        // accumulator for every chunk.
+        state.bytes += nextChunk.byteLength;
+        state.truncated = chunk.byteLength > remainingBytes;
+        return state;
       },
     ),
     Effect.map((state): CollectedUint8StreamText => {
-      const text = Buffer.concat(state.chunks, state.bytes).toString("utf8");
+      const single = state.chunks.length === 1 ? state.chunks[0] : undefined;
+      // Keep the UTF-8 decoder (and its replacement/BOM semantics) identical.
+      // For a single chunk, use only the received view rather than copying it.
+      const buffer =
+        single === undefined
+          ? Buffer.concat(state.chunks, state.bytes)
+          : Buffer.isBuffer(single)
+            ? single
+            : Buffer.from(single.buffer, single.byteOffset, single.byteLength);
+      const text = buffer.toString("utf8");
       return {
         text: state.truncated && truncatedMarker.length > 0 ? `${text}${truncatedMarker}` : text,
         bytes: state.bytes,

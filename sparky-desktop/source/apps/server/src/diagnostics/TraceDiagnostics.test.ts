@@ -138,6 +138,73 @@ describe("TraceDiagnostics", () => {
     }),
   );
 
+  it.effect("caps recents without losing counts or changing tie order across rotations", () =>
+    Effect.sync(() => {
+      const traceFilePath = "/tmp/server.trace.ndjson";
+      const spans = Array.from({ length: 45 }, (_, index) => ({
+        index,
+        startMs: 1000 + ((index * 13) % 17) * 100,
+        durationMs: 100,
+        eventMs: 1000 + ((index * 5) % 19) * 50,
+      }));
+      const rows = spans.map(({ index, startMs, durationMs, eventMs }) =>
+        record({
+          name: "test",
+          spanId: `span-${index}`,
+          traceId: "trace",
+          startMs,
+          durationMs,
+          exit: { _tag: "Failure", cause: "same cause" },
+          events: [
+            {
+              name: `warning-${index}`,
+              timeUnixNano: ns(eventMs),
+              attributes: { "effect.logLevel": "Warning" },
+            },
+            {
+              name: `error-${index}`,
+              timeUnixNano: ns(eventMs),
+              attributes: { "effect.logLevel": "Error" },
+            },
+          ],
+        }),
+      );
+      const result = TraceDiagnostics.aggregateTraceDiagnostics({
+        traceFilePath,
+        readAt: DateTime.makeUnsafe(9999),
+        files: [
+          { path: `${traceFilePath}.1`, text: [...rows.slice(0, 21), "", "bad", ""].join("\r\n") },
+          { path: traceFilePath, text: ["", ...rows.slice(21)].join("\n") },
+        ],
+      });
+      const latestFailures = spans
+        .toSorted((left, right) => right.startMs - left.startMs)
+        .slice(0, 20)
+        .map(({ index }) => `span-${index}`);
+      const latestLogs = spans
+        .flatMap(({ index, eventMs }) => [
+          { eventMs, message: `warning-${index}` },
+          { eventMs, message: `error-${index}` },
+        ])
+        .toSorted((left, right) => right.eventMs - left.eventMs)
+        .slice(0, 20)
+        .map(({ message }) => message);
+      assert.deepStrictEqual(
+        result.latestFailures.map(({ spanId }) => spanId),
+        latestFailures,
+      );
+      assert.deepStrictEqual(
+        result.latestWarningAndErrorLogs.map(({ message }) => message),
+        latestLogs,
+      );
+      assert.deepStrictEqual(result.logLevelCounts, { Warning: 45, Error: 45 });
+      assert.equal(result.failureCount, 45);
+      assert.equal(result.commonFailures[0]?.count, 45);
+      assert.equal(result.parseErrorCount, 1);
+      assert.equal(result.recordCount, 45);
+    }),
+  );
+
   it.effect("returns a not-found diagnostic when no files are available", () =>
     Effect.sync(() => {
       const diagnostics = TraceDiagnostics.aggregateTraceDiagnostics({

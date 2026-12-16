@@ -8,6 +8,18 @@ import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext";
 import { replacePluginTokensWithNames, searchPlugins } from "./components/plugins/pluginCatalog";
 
 describe("splitPromptIntoComposerSegments", () => {
+  it("preserves plain Unicode with long spans between terminal placeholders", () => {
+    const plain = "ا 🧪 ordinary text ".repeat(900);
+    expect(
+      splitPromptIntoComposerSegments(`${plain}${INLINE_TERMINAL_CONTEXT_PLACEHOLDER}${plain}`),
+    ).toEqual([
+      { type: "text", text: plain },
+      { type: "terminal-context", context: null },
+      { type: "text", text: plain },
+    ]);
+    expect(selectionTouchesMentionBoundary(plain, 0, plain.length)).toBe(false);
+  });
+
   it("splits plugin tokens into plugin segments", () => {
     expect(splitPromptIntoComposerSegments("Use @plugin:github please")).toEqual([
       { type: "text", text: "Use " },

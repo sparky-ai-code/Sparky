@@ -71,10 +71,12 @@ function collectProjectWinnersByPhysicalKey(input: {
   projects: ReadonlyArray<Project>;
   settings: ProjectGroupingSettings;
   primaryEnvironmentId: EnvironmentId | null;
+  logicalKeyOrder?: Set<string>;
 }): Map<string, SidebarProjectGroupCandidate> {
   const winnersByPhysicalKey = new Map<string, SidebarProjectGroupCandidate>();
   for (const project of input.projects) {
     const logicalKey = deriveLogicalProjectKeyFromSettings(project, input.settings);
+    input.logicalKeyOrder?.add(logicalKey);
     const physicalProjectKey = derivePhysicalProjectKey(project);
     const existing = winnersByPhysicalKey.get(physicalProjectKey);
     if (!existing) {
@@ -117,12 +119,13 @@ export function buildSidebarProjectSnapshots(input: {
   // legacy behavior.
   isDesktopLocalEnvironment?: (environmentId: EnvironmentId) => boolean;
 }): SidebarProjectSnapshot[] {
-  const winnersByPhysicalKey = collectProjectWinnersByPhysicalKey(input);
+  const logicalKeyOrder = new Set<string>();
+  const winnersByPhysicalKey = collectProjectWinnersByPhysicalKey({ ...input, logicalKeyOrder });
   const groupedMembers = new Map<string, SidebarProjectGroupMember[]>();
-  for (const { logicalKey, project } of winnersByPhysicalKey.values()) {
+  for (const [physicalProjectKey, { logicalKey, project }] of winnersByPhysicalKey) {
     const member: SidebarProjectGroupMember = {
       ...project,
-      physicalProjectKey: derivePhysicalProjectKey(project),
+      physicalProjectKey,
       environmentLabel: input.resolveEnvironmentLabel(project.environmentId),
     };
     const existingMembers = groupedMembers.get(logicalKey);
@@ -134,41 +137,30 @@ export function buildSidebarProjectSnapshots(input: {
   }
 
   const result: SidebarProjectSnapshot[] = [];
-  const seen = new Set<string>();
-  for (const project of input.projects) {
-    const logicalKey = deriveLogicalProjectKeyFromSettings(project, input.settings);
-    if (seen.has(logicalKey)) {
-      continue;
-    }
-    seen.add(logicalKey);
+  const { primaryEnvironmentId, isDesktopLocalEnvironment } = input;
+  // Order by the first source occurrence, even when a later duplicate wins.
+  for (const logicalKey of logicalKeyOrder) {
+    const members = groupedMembers.get(logicalKey);
+    if (!members?.length) continue;
 
-    const members = groupedMembers.get(logicalKey) ?? [];
-    const representative =
-      (input.primaryEnvironmentId
-        ? members.find((member) => member.environmentId === input.primaryEnvironmentId)
-        : null) ?? members[0];
-    if (!representative) {
-      continue;
+    let firstLocal: SidebarProjectGroupMember | undefined;
+    let hasRemote = false;
+    let allRemoteAreDesktopLocal = true;
+    const remoteEnvironmentLabels = new Set<string>();
+    if (primaryEnvironmentId !== null) {
+      for (const member of members) {
+        if (member.environmentId === primaryEnvironmentId) {
+          firstLocal ??= member;
+          continue;
+        }
+        hasRemote = true;
+        if (member.environmentLabel) remoteEnvironmentLabels.add(member.environmentLabel);
+        if (allRemoteAreDesktopLocal) {
+          allRemoteAreDesktopLocal = isDesktopLocalEnvironment?.(member.environmentId) ?? false;
+        }
+      }
     }
-
-    const hasLocal =
-      input.primaryEnvironmentId !== null &&
-      members.some((member) => member.environmentId === input.primaryEnvironmentId);
-    const hasRemote =
-      input.primaryEnvironmentId !== null
-        ? members.some((member) => member.environmentId !== input.primaryEnvironmentId)
-        : false;
-    const remoteMembers = members.filter(
-      (member) =>
-        input.primaryEnvironmentId !== null && member.environmentId !== input.primaryEnvironmentId,
-    );
-    const remoteEnvironmentLabels = remoteMembers
-      .flatMap((member) => (member.environmentLabel ? [member.environmentLabel] : []))
-      .filter((label, index, labels) => labels.indexOf(label) === index);
-    const isDesktopLocal = input.isDesktopLocalEnvironment ?? (() => false);
-    const allRemoteMembersAreDesktopLocal =
-      remoteMembers.length > 0 &&
-      remoteMembers.every((member) => isDesktopLocal(member.environmentId));
+    const representative = (primaryEnvironmentId ? firstLocal : undefined) ?? members[0]!;
 
     result.push({
       ...representative,
@@ -182,11 +174,11 @@ export function buildSidebarProjectSnapshots(input: {
           : representative.title,
       groupedProjectCount: members.length,
       environmentPresence:
-        hasLocal && hasRemote ? "mixed" : hasRemote ? "remote-only" : "local-only",
-      allRemoteMembersAreDesktopLocal,
+        firstLocal && hasRemote ? "mixed" : hasRemote ? "remote-only" : "local-only",
+      allRemoteMembersAreDesktopLocal: hasRemote && allRemoteAreDesktopLocal,
       memberProjects: members,
       memberProjectRefs: members.map((member) => scopeProjectRef(member.environmentId, member.id)),
-      remoteEnvironmentLabels,
+      remoteEnvironmentLabels: [...remoteEnvironmentLabels],
     });
   }
 

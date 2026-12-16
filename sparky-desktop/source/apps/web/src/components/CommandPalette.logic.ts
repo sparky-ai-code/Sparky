@@ -4,8 +4,6 @@ import {
   type ThreadSearchMessageHit,
 } from "@sparky/contracts";
 import type { SidebarThreadSortOrder } from "@sparky/contracts/settings";
-import * as Arr from "effect/Array";
-import * as Result from "effect/Result";
 import { type ReactNode } from "react";
 import { sortThreads } from "../lib/threadSort";
 import { formatRelativeTimeLabel } from "../timestampFormat";
@@ -187,36 +185,39 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
   });
 }
 
-function rankSearchFieldMatch(field: string, normalizedQuery: string): number {
-  const normalizedField = normalizeSearchText(field);
-  if (normalizedField.length === 0 || !normalizedField.includes(normalizedQuery)) {
-    return Number.NEGATIVE_INFINITY;
-  }
-  if (normalizedField === normalizedQuery) {
-    return 3;
-  }
-  if (normalizedField.startsWith(normalizedQuery)) {
-    return 2;
-  }
-  return 1;
+type PaletteSearchItem = CommandPaletteGroup["items"][number];
+
+interface GroupSearchText {
+  readonly joined: string[];
+  readonly fields: Array<ReadonlyArray<string> | undefined>;
 }
 
+// Thread/project item arrays are rebuilt when their underlying data changes,
+// not on keystrokes. Start retaining normalized text only for groups that
+// are searched more than once, and let it go when the item array is dropped.
+const groupSearchTextByItems = new WeakMap<
+  ReadonlyArray<PaletteSearchItem>,
+  GroupSearchText | null
+>();
+
 function rankCommandPaletteItemMatch(
-  item: CommandPaletteActionItem | CommandPaletteSubmenuItem,
-  normalizedQuery: string,
+  terms: ReadonlyArray<string>,
+  query: string,
+  normalized: boolean,
 ): number {
-  const terms = item.searchTerms.filter((term) => term.length > 0);
-  if (terms.length === 0) {
-    return 0;
+  let index = 0;
+  for (const term of terms) {
+    // Drop raw empty terms, but not whitespace-only terms that normalized to
+    // empty. They still occupy their original ranking position.
+    if (!normalized && term.length === 0) continue;
+    const field = normalized ? term : normalizeSearchText(term);
+    if (field === query) return 1_003 - index * 100;
+    if (field.startsWith(query)) return 1_002 - index * 100;
+    if (field.includes(query)) return 1_001 - index * 100;
+    index += 1;
   }
 
-  for (const [index, field] of terms.entries()) {
-    const fieldRank = rankSearchFieldMatch(field, normalizedQuery);
-    if (fieldRank !== Number.NEGATIVE_INFINITY) {
-      return 1_000 - index * 100 + fieldRank;
-    }
-  }
-
+  // A joined match may span two fields, even though neither one ranks alone.
   return 0;
 }
 
@@ -276,20 +277,35 @@ export function filterCommandPaletteGroups(input: {
     if (group.value === MESSAGE_SEARCH_GROUP_VALUE) {
       return group.items.length > 0 ? [group] : [];
     }
-    const items = Arr.filterMap(group.items, (item, index) => {
-      const haystack = normalizeSearchText(item.searchTerms.join(" "));
-      if (!haystack.includes(normalizedQuery)) {
-        return Result.failVoid;
-      }
-
-      return Result.succeed({
+    const cachedSearchText = groupSearchTextByItems.get(group.items);
+    const newSearchText: GroupSearchText | undefined =
+      cachedSearchText === null ? { joined: [], fields: [] } : undefined;
+    const searchText = cachedSearchText ?? newSearchText;
+    const ranked: { item: PaletteSearchItem; rank: number }[] = [];
+    for (let index = 0; index < group.items.length; index += 1) {
+      const item = group.items[index]!;
+      const joined =
+        cachedSearchText?.joined[index] ?? normalizeSearchText(item.searchTerms.join(" "));
+      newSearchText?.joined.push(joined);
+      if (!joined.includes(normalizedQuery)) continue;
+      const fields = searchText
+        ? (searchText.fields[index] ??= item.searchTerms
+            .filter((term) => term.length > 0)
+            .map(normalizeSearchText))
+        : undefined;
+      ranked.push({
         item,
-        index,
-        rank: rankCommandPaletteItemMatch(item, normalizedQuery),
+        rank: rankCommandPaletteItemMatch(
+          fields ?? item.searchTerms,
+          normalizedQuery,
+          fields !== undefined,
+        ),
       });
-    })
-      .toSorted((left, right) => right.rank - left.rank || left.index - right.index)
-      .map((entry) => entry.item);
+    }
+    if (!cachedSearchText) groupSearchTextByItems.set(group.items, searchText ?? null);
+
+    // Array.sort is stable, so equal ranks retain the original order.
+    const items = ranked.sort((left, right) => right.rank - left.rank).map((entry) => entry.item);
 
     if (items.length === 0) {
       return [];
@@ -469,7 +485,14 @@ export function buildThreadMarkdownActionItems(input: {
     {
       kind: "action",
       value: "action:copy-thread-markdown",
-      searchTerms: ["copy thread as markdown", "copy", "markdown", "transcript", "export", "thread"],
+      searchTerms: [
+        "copy thread as markdown",
+        "copy",
+        "markdown",
+        "transcript",
+        "export",
+        "thread",
+      ],
       title: "Copy thread as Markdown",
       icon: input.copyIcon,
       run: input.copy,

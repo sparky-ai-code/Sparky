@@ -23,6 +23,7 @@ import * as ServerConfig from "./config.ts";
 
 // Documents live in Sparky's userdata folder, one JSON file per document.
 const DOCS_DIRECTORY_NAME = "docs";
+const DOCS_LIST_READ_CONCURRENCY = 4;
 const DOC_FILE_EXTENSION = ".json";
 const DEFAULT_TITLE = "Untitled document";
 const DOC_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -135,21 +136,36 @@ async function listDocs(docsDirectory: string): Promise<DocsListResult> {
     throw cause;
   }
 
-  const docs: DocSummary[] = [];
-  for (const name of names) {
-    if (!name.endsWith(DOC_FILE_EXTENSION)) continue;
-    const id = name.slice(0, -DOC_FILE_EXTENSION.length);
-    if (!DOC_ID_PATTERN.test(id)) continue;
-    // One unreadable file should not hide every other document, so skip it.
-    let doc: Doc;
-    try {
-      const raw = await NodeFSP.readFile(NodePath.join(docsDirectory, name), "utf8");
-      doc = decodeStoredDoc(raw, id);
-    } catch {
-      continue;
+  const summaries: Array<DocSummary | undefined> = new Array(names.length);
+  let next = 0;
+  const readSummaries = async () => {
+    while (next < names.length) {
+      const index = next++;
+      const name = names[index]!;
+      if (!name.endsWith(DOC_FILE_EXTENSION)) continue;
+      const id = name.slice(0, -DOC_FILE_EXTENSION.length);
+      if (!DOC_ID_PATTERN.test(id)) continue;
+      // One unreadable file should not hide every other document, so skip it.
+      try {
+        const raw = await NodeFSP.readFile(NodePath.join(docsDirectory, name), "utf8");
+        const doc = decodeStoredDoc(raw, id);
+        summaries[index] = {
+          id: doc.id,
+          title: doc.title,
+          createdAt: doc.createdAt,
+          updatedAt: doc.updatedAt,
+        };
+      } catch {
+        continue;
+      }
     }
-    docs.push({ id: doc.id, title: doc.title, createdAt: doc.createdAt, updatedAt: doc.updatedAt });
-  }
+  };
+  // Bound concurrently materialized document bodies while preserving readdir
+  // order for equal updatedAt timestamps even if individual reads finish out of order.
+  await Promise.all(
+    Array.from({ length: Math.min(names.length, DOCS_LIST_READ_CONCURRENCY) }, readSummaries),
+  );
+  const docs = summaries.filter((summary) => summary !== undefined);
   docs.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   return { docs };
 }

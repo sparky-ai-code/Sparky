@@ -29,11 +29,8 @@ export function scoreSubsequenceMatch(value: string, query: string): number | nu
 
   let last = first;
   for (let i = 1; i < query.length; i += 1) {
-    const unit = query.charCodeAt(i);
-    do {
-      last += 1;
-      if (last === value.length) return null;
-    } while (value.charCodeAt(last) !== unit);
+    last = value.indexOf(query.charAt(i), last + 1);
+    if (last === -1) return null;
   }
 
   // The sum of the gaps is the matched span minus the number of matched units.

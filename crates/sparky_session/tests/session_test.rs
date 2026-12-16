@@ -261,6 +261,60 @@ async fn custom_messages_are_restored_as_user_context() {
 }
 
 #[tokio::test]
+async fn recovered_tool_batches_keep_results_and_fill_missing_calls_in_order() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cwd = workspace.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    let call = |id: &str| ToolCall {
+        id: id.into(),
+        name: "read".into(),
+        arguments: serde_json::json!({}),
+    };
+    for message in [
+        Message::assistant(
+            "",
+            Some(vec![
+                call("missing-first"),
+                call("recorded"),
+                call("missing-last"),
+                call("duplicate"),
+                call("duplicate"),
+            ]),
+        ),
+        Message::tool_result("duplicate", "first output", false),
+        Message::tool_result("recorded", "second output", false),
+        Message::tool_result("duplicate", "third output", false),
+        Message::tool_result("duplicate", "orphan", false),
+        Message::user("Next turn"),
+        Message::assistant("", Some(vec![call("missing-at-end")])),
+    ] {
+        session.append_message(message).await.unwrap();
+    }
+
+    let reloaded = SessionManager::load(cwd, session.session_id())
+        .await
+        .unwrap();
+    let context = reloaded.build_context_messages();
+    let results: Vec<_> = context
+        .iter()
+        .filter_map(|message| message.tool_result.as_ref())
+        .map(|result| (result.tool_call_id.as_str(), result.is_error))
+        .collect();
+    assert_eq!(
+        results,
+        [
+            ("duplicate", false),
+            ("recorded", false),
+            ("duplicate", false),
+            ("missing-first", true),
+            ("missing-last", true),
+            ("missing-at-end", true),
+        ],
+    );
+    assert_eq!(context[6].text(), "Next turn");
+}
+
+#[tokio::test]
 async fn interrupted_tool_calls_are_repaired_before_the_next_message() {
     let dir = tempdir().unwrap();
     let cwd = dir.path().to_str().unwrap();

@@ -51,16 +51,18 @@ export function splitPullRequestDiffForReview(diff: string): ReadonlyArray<strin
   const files = diff.split(/(?=^diff --git )/mu).filter((part) => part.startsWith("diff --git "));
   const pieces: string[] = [];
   for (const file of files) {
-    const lines = file.trimEnd().split(/\r?\n/u);
-    const firstHunk = lines.findIndex((line) => line.startsWith("@@ "));
+    // The first hunk starts after LF or CRLF, not bare CR or Unicode separators.
+    const fileText = file.trimEnd();
+    const firstHunk = fileText.indexOf("\n@@ ");
     if (firstHunk < 0) continue;
-    const header = lines.slice(0, firstHunk).join("\n");
-    const hunks = lines
-      .slice(firstHunk)
-      .join("\n")
-      .split(/(?=^@@ )/mu);
+    const headerEnd = fileText.charAt(firstHunk - 1) === "\r" ? firstHunk - 1 : firstHunk;
+    const header = fileText.slice(0, headerEnd).replaceAll("\r\n", "\n");
+    const usesCrLf = fileText.includes("\r\n");
+    const hunks = fileText.slice(firstHunk + 1).split(/(?=^@@ )/mu);
     for (const hunk of hunks) {
-      const [range = "", ...body] = hunk.trimEnd().split("\n");
+      const trimmed = hunk.trimEnd();
+      const lines = usesCrLf ? trimmed.split(/\r?\n/u) : trimmed.split("\n");
+      const range = lines[0] ?? "";
       const match = range.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/u);
       if (!match) throw new Error("The pull request contains an unsupported diff hunk.");
       let oldLine = Number(match[1]);
@@ -83,7 +85,8 @@ export function splitPullRequestDiffForReview(diff: string): ReadonlyArray<strin
         newStart = newLine;
         size = header.length + range.length + 80;
       };
-      for (const line of body) {
+      for (let index = 1; index < lines.length; index += 1) {
+        const line = lines[index]!;
         if (header.length + range.length + line.length + 80 > MAX_SEGMENT_CHARS) {
           throw new Error("A diff line is too large to review safely. No review was posted.");
         }

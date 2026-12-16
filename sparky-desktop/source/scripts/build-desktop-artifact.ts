@@ -14,6 +14,7 @@ import {
   type WebAssetBrand,
 } from "./lib/brand-assets.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
+import { stageHexDictation, verifyPackagedHexDictation } from "./lib/hex-dictation-bundle.ts";
 import {
   CUA_DRIVER_EXECUTABLE_NAME,
   CUA_DRIVER_RS_VERSION,
@@ -844,6 +845,8 @@ export function renderMacPasskeyEntitlements(
     <array>
 ${associatedDomains}
     </array>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
@@ -1466,6 +1469,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     extraResources: [
       { from: "apps/desktop/resources/sparky", to: "sparky" },
       { from: "apps/desktop/resources/read-aloud", to: "read-aloud" },
+      { from: "apps/desktop/resources/hex-dictation", to: "hex-dictation" },
       ...(platform === "win"
         ? [
             { from: "apps/desktop/resources/cua-driver", to: "cua-driver" },
@@ -1492,6 +1496,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
+      extendInfo: {
+        NSMicrophoneUsageDescription: "Sparky uses the microphone only when you start offline dictation.",
+      },
       protocols: [
         {
           name: "Sparky",
@@ -1874,6 +1881,17 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   yield* fs.copy(distDirs.desktopDist, path.join(stageAppDir, "apps/desktop/dist-electron"));
   yield* fs.copy(distDirs.desktopResources, stageResourcesDir);
   yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+  yield* Effect.log("[desktop-artifact] Bundling the pinned offline Hex model and engine...");
+  yield* Effect.tryPromise({
+    try: () => stageHexDictation({
+      repoRoot,
+      resourcesDir: stageResourcesDir,
+      platform: options.platform,
+      arch: options.arch,
+    }),
+    catch: (cause) => new Error("Offline dictation bundle could not be staged.", { cause }),
+  });
+
   if (options.platform === "win") {
     const sparkyBinary = path.resolve(repoRoot, "../..", "target", "release", "sparky.exe");
     const stagedSparkyDir = path.join(stageResourcesDir, "sparky");
@@ -2128,6 +2146,10 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     });
   }
 
+  yield* Effect.tryPromise({
+    try: () => verifyPackagedHexDictation(stageDistDir, options.platform),
+    catch: (cause) => new Error("Installer output is missing its bundled offline dictation.", { cause }),
+  });
   const stageEntries = yield* fs.readDirectory(stageDistDir);
   yield* fs.makeDirectory(options.outputDir, { recursive: true });
 

@@ -67,101 +67,110 @@ interface PlainLine {
   readonly plain: boolean;
 }
 
-/**
- * Converts an agent reply to plain text for a native notification. Hard line
- * breaks inside a paragraph are joined into one line so the OS can wrap them;
- * blank lines, list items and headings stay as separate lines.
- */
-export function markdownToPlainText(markdown: string): string {
-  const lines: Array<PlainLine> = [];
-  // An open fence closes only on a fence of the same marker and at least the same length.
+function* markdownLines(markdown: string): Generator<string> {
+  const newline = /\r\n?|\n/g;
+  let start = 0;
+  for (let match = newline.exec(markdown); match !== null; match = newline.exec(markdown)) {
+    yield markdown.slice(start, match.index);
+    start = newline.lastIndex;
+  }
+  yield markdown.slice(start);
+}
+
+function* markdownPlainLines(markdown: string): Generator<PlainLine> {
+  // A paragraph can extend across several raw lines (even within a link).
+  // Do not emit it until the next entry or a boundary makes it final.
+  let pending: PlainLine | null = null;
   let fence: { readonly marker: string; readonly length: number } | null = null;
-  // True when the last line is a paragraph that a following plain line continues.
-  let continuable = false;
 
-  for (const rawLine of markdown.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const rawLine of markdownLines(markdown)) {
     const line = rawLine.trim();
-
     if (fence !== null) {
       const closing = CLOSE_FENCE_PATTERN.exec(line)?.[1];
       if (closing !== undefined && closing[0] === fence.marker && closing.length >= fence.length) {
         fence = null;
-        continuable = false;
-        continue;
+      } else if (line.length > 0) {
+        yield { prefix: "", text: line, plain: true };
       }
-      if (line.length > 0) lines.push({ prefix: "", text: line, plain: true });
       continue;
     }
 
     const opening = OPEN_FENCE_PATTERN.exec(line)?.[1];
     if (opening !== undefined) {
+      if (pending !== null) yield pending;
+      pending = null;
       fence = { marker: opening[0] ?? "", length: opening.length };
-      continuable = false;
       continue;
     }
-    if (line.length === 0) {
-      continuable = false;
-      continue;
-    }
-    if (HORIZONTAL_RULE_PATTERN.test(line) || TABLE_SEPARATOR_PATTERN.test(line)) {
-      continuable = false;
+    if (
+      line.length === 0 ||
+      HORIZONTAL_RULE_PATTERN.test(line) ||
+      TABLE_SEPARATOR_PATTERN.test(line)
+    ) {
+      if (pending !== null) yield pending;
+      pending = null;
       continue;
     }
 
     if (HEADING_PATTERN.test(line)) {
-      lines.push({ prefix: "", text: line.replace(HEADING_PATTERN, ""), plain: false });
-      continuable = false;
+      if (pending !== null) yield pending;
+      pending = null;
+      yield { prefix: "", text: line.replace(HEADING_PATTERN, ""), plain: false };
       continue;
     }
 
     if (line.startsWith("|")) {
+      if (pending !== null) yield pending;
+      pending = null;
       const cells = line
         .split("|")
         .map((cell) => inlineMarkdownToPlain(cell))
         .filter((cell) => cell.length > 0);
-      if (cells.length > 0) lines.push({ prefix: "", text: cells.join(" · "), plain: true });
-      continuable = false;
+      if (cells.length > 0) yield { prefix: "", text: cells.join(" · "), plain: true };
       continue;
     }
 
     const quoteStripped = line.replace(/^>\s?/, "");
     const bulletMatch = BULLET_PATTERN.exec(quoteStripped);
     const orderedMatch = ORDERED_PATTERN.exec(quoteStripped);
-    if (bulletMatch) {
-      lines.push({
-        prefix: "• ",
-        text: quoteStripped.slice(bulletMatch[0].length),
-        plain: false,
-      });
-      continuable = true;
-      continue;
-    }
-    if (orderedMatch) {
-      lines.push({
-        prefix: `${orderedMatch[1]}. `,
-        text: quoteStripped.slice(orderedMatch[0].length),
-        plain: false,
-      });
-      continuable = true;
-      continue;
-    }
-
-    const previous = lines[lines.length - 1];
-    if (continuable && previous !== undefined) {
-      previous.text = `${previous.text} ${quoteStripped}`;
+    if (bulletMatch || orderedMatch) {
+      if (pending !== null) yield pending;
+      pending = bulletMatch
+        ? { prefix: "• ", text: quoteStripped.slice(bulletMatch[0].length), plain: false }
+        : {
+            prefix: `${orderedMatch![1]}. `,
+            text: quoteStripped.slice(orderedMatch![0].length),
+            plain: false,
+          };
+    } else if (pending !== null) {
+      pending.text = `${pending.text} ${quoteStripped}`;
     } else {
-      lines.push({ prefix: "", text: quoteStripped, plain: false });
+      pending = { prefix: "", text: quoteStripped, plain: false };
     }
-    continuable = true;
   }
 
-  return lines
-    .map((entry) => {
-      const text = entry.plain ? entry.text : inlineMarkdownToPlain(entry.text);
-      return text.length === 0 ? "" : `${entry.prefix}${text}`;
-    })
-    .filter((line) => line.length > 0)
-    .join("\n");
+  if (pending !== null) yield pending;
+}
+
+function formatMarkdownPlainText(markdown: string, stopAfter: number): string {
+  const lines: string[] = [];
+  let length = 0;
+  for (const entry of markdownPlainLines(markdown)) {
+    const text = entry.plain ? entry.text : inlineMarkdownToPlain(entry.text);
+    if (text.length === 0) continue;
+    length += (lines.length === 0 ? 0 : 1) + entry.prefix.length + text.length;
+    lines.push(`${entry.prefix}${text}`);
+    // The caller can now apply its existing word-boundary truncation without
+    // formatting any more paragraphs. An equal length still needs a check:
+    // another nonempty line would require adding the ellipsis.
+    if (length > stopAfter) break;
+  }
+  return lines.join("\n");
+}
+
+/** Plain Markdown text with paragraphs, lists, and headings kept on separate lines. */
+export function markdownToPlainText(markdown: string): string {
+  return formatMarkdownPlainText(markdown, Number.POSITIVE_INFINITY);
 }
 
 /** Cuts text to at most maxChars, ending with an ellipsis that counts toward the limit. */
@@ -177,16 +186,20 @@ function truncateAtWordBoundary(text: string, maxChars: number): string {
 
 /** Body text for a completed reply: plain text, paragraph breaks kept, length capped. */
 export function buildAgentNotificationBody(text: string): string {
-  const plain = markdownToPlainText(text);
+  const plain = formatMarkdownPlainText(text, AGENT_NOTIFICATION_MAX_CHARS);
   if (plain.length === 0) return AGENT_NOTIFICATION_FALLBACK_BODY;
   return truncateAtWordBoundary(plain, AGENT_NOTIFICATION_MAX_CHARS);
 }
 
 /** Body text for a failed turn, using the provider's error message when one exists. */
 export function buildAgentFailureNotificationBody(lastError: string | null): string {
-  const detail = lastError === null ? "" : markdownToPlainText(lastError);
+  const prefix = "Failed: ";
+  const detail =
+    lastError === null
+      ? ""
+      : formatMarkdownPlainText(lastError, AGENT_NOTIFICATION_MAX_CHARS - prefix.length);
   const message = detail.length > 0 ? detail : AGENT_NOTIFICATION_FAILURE_FALLBACK;
-  return truncateAtWordBoundary(`Failed: ${message}`, AGENT_NOTIFICATION_MAX_CHARS);
+  return truncateAtWordBoundary(`${prefix}${message}`, AGENT_NOTIFICATION_MAX_CHARS);
 }
 
 export function resolveAssistantMessageForTurn<

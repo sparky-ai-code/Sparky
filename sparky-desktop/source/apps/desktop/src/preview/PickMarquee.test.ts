@@ -55,9 +55,9 @@ describe("selectMarqueeTargets", () => {
   it("keeps a container when none of its descendants match", () => {
     const card = node("card", null, { left: 0, top: 0, width: 400, height: 400 });
     const far = node("far", card, { left: 300, top: 300, width: 40, height: 20 });
-    expect(
-      names(selectMarqueeTargets(toCandidates([card, far]), MARQUEE, 20, parentOf)),
-    ).toEqual(["card"]);
+    expect(names(selectMarqueeTargets(toCandidates([card, far]), MARQUEE, 20, parentOf))).toEqual([
+      "card",
+    ]);
   });
 
   it("drops ancestors of a matched element so a button does not pull in its wrappers", () => {
@@ -80,14 +80,28 @@ describe("selectMarqueeTargets", () => {
 
   it("ignores boxes smaller than the minimum size", () => {
     const sliver = node("sliver", null, { left: 110, top: 110, width: 1, height: 40 });
-    expect(names(selectMarqueeTargets(toCandidates([sliver]), MARQUEE, 20, parentOf))).toEqual(
-      [],
-    );
+    expect(names(selectMarqueeTargets(toCandidates([sliver]), MARQUEE, 20, parentOf))).toEqual([]);
   });
 
   it("returns nothing when no target intersects, so the caller can fall back to a region", () => {
     const far = node("far", null, { left: 400, top: 400, width: 40, height: 40 });
     expect(selectMarqueeTargets(toCandidates([far]), MARQUEE, 20, parentOf)).toEqual([]);
+  });
+
+  it("preserves tie order after discarding matching ancestors and over-limit siblings", () => {
+    const wide = { left: 0, top: 0, width: 300, height: 300 };
+    const root = node("root", null, wide);
+    const children = Array.from({ length: 80 }, (_, index) =>
+      node(`child-${index}`, root, { left: 100, top: 100, width: 3 + (index % 3), height: 2 }),
+    );
+    const candidates = toCandidates([root, ...children]);
+    const expected = children
+      .toSorted((left, right) => left.box.width - right.box.width)
+      .slice(0, 20);
+    expect(selectMarqueeTargets(candidates, MARQUEE, 20, parentOf)).toEqual(expected);
+    expect(selectMarqueeTargets(candidates, MARQUEE, 20.5, parentOf)).toEqual(expected);
+    expect(selectMarqueeTargets(candidates, MARQUEE, Number.NaN, parentOf)).toEqual([]);
+    expect(selectMarqueeTargets(candidates, MARQUEE, -79, parentOf)).toEqual(expected.slice(0, 1));
   });
 
   it("returns the smallest matches first and caps the result at the limit", () => {

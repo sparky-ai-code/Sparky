@@ -76,6 +76,38 @@ describe("evaluateSpreadsheet", () => {
     expect(values.B1).toBe("#ERROR!");
   });
 
+  it("reduces a large sparse range in row-major order, regardless of insertion order", () => {
+    const values = evaluateSpreadsheet({
+      Y1000: "1",
+      A500: "1e20",
+      B1: "-1e20",
+      A1: "3.5",
+      A600: " text stays text ",
+      B400: "=COUNT(4)",
+      A700: "  ",
+      a999: "999",
+      Z1: "=SUM(Y1000:A1)",
+      Z2: "=COUNT(A1:Y1000)",
+      Z3: "=AVERAGE(Y900:A900)",
+      Z4: "=SUM(A1:Y750)",
+    });
+    expect(values.Z1).toBe("1");
+    expect(values.Z2).toBe("5");
+    expect(values.Z3).toBe("#DIV/0!");
+    expect(values.Z4).toBe("0");
+  });
+
+  it("propagates the earliest error and handles cycles through large sparse ranges", () => {
+    const values = evaluateSpreadsheet({
+      B900: "=NOTAFUNCTION()",
+      A2: "=FIND(",
+      Z1: "=SUM(B1000:A1)",
+      D1: "=COUNT(C1:D1000)",
+    });
+    expect(values.Z1).toBe("#ERROR!");
+    expect(values.D1).toBe("#CYCLE!");
+  });
+
   it("returns #NAME? for unknown functions and #REF! for out-of-grid references", () => {
     expect(evaluateSpreadsheet({ A1: "=MAX(1,2)" }).A1).toBe("#NAME?");
     expect(evaluateSpreadsheet({ A1: "=SUM(A0)" }).A1).toBe("#REF!");

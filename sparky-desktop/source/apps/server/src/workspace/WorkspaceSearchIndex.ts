@@ -156,24 +156,33 @@ function mapMixedSearchResult(
 }
 
 function withDirectoryAncestors(entries: ReadonlyArray<ProjectEntry>): ProjectEntry[] {
-  const entryByPath = new Map<string, ProjectEntry>();
+  // null marks an inferred directory whose ancestor chain is already covered.
+  // Native entries have payloads and may not yet have had their parents walked.
+  const entryByPath = new Map<string, ProjectEntry | null>();
   for (const entry of entries) {
     entryByPath.set(entry.path, entry);
   }
-  const visitedParents = new Set<string>();
+  const visitedNativeParents = new Set<string>();
   for (const entry of entries) {
     let parentPath = parentPathOf(entry.path);
-    while (parentPath && !visitedParents.has(parentPath)) {
-      // An explicit directory in the native result may still lack ancestors.
-      // Only stop at paths whose ancestor chain was already walked here.
-      visitedParents.add(parentPath);
-      if (!entryByPath.has(parentPath)) {
-        entryByPath.set(parentPath, { path: parentPath, kind: "directory" });
+    while (parentPath) {
+      const known = entryByPath.get(parentPath);
+      if (known === null) break;
+      if (known === undefined) {
+        entryByPath.set(parentPath, null);
+      } else {
+        if (visitedNativeParents.has(parentPath)) break;
+        visitedNativeParents.add(parentPath);
       }
       parentPath = parentPathOf(parentPath);
     }
   }
-  return [...entryByPath.values()];
+  const result = new Array<ProjectEntry>(entryByPath.size);
+  let index = 0;
+  entryByPath.forEach((entry, path) => {
+    result[index++] = entry ?? { path, kind: "directory" };
+  });
+  return result;
 }
 
 const createFinder = Effect.fn("WorkspaceSearchIndex.createFinder")(function* (cwd: string) {
@@ -296,14 +305,13 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (cwd: strin
     function* () {
       const result = yield* runMixedSearch("", WORKSPACE_INDEX_PAGE_SIZE);
       const mapped = mapMixedSearchResult(result, WORKSPACE_INDEX_MAX_ENTRIES);
-      const sortedEntries = withDirectoryAncestors(mapped.entries).toSorted((left, right) =>
-        left.path.localeCompare(right.path),
-      );
-      const entries = sortedEntries.slice(0, WORKSPACE_INDEX_MAX_ENTRIES);
-      return {
-        entries,
-        truncated: mapped.truncated || entries.length < sortedEntries.length,
-      };
+      const entries = withDirectoryAncestors(mapped.entries);
+      entries.sort((left, right) => left.path.localeCompare(right.path));
+      const truncated = mapped.truncated || entries.length > WORKSPACE_INDEX_MAX_ENTRIES;
+      if (entries.length > WORKSPACE_INDEX_MAX_ENTRIES) {
+        entries.length = WORKSPACE_INDEX_MAX_ENTRIES;
+      }
+      return { entries, truncated };
     },
   );
 

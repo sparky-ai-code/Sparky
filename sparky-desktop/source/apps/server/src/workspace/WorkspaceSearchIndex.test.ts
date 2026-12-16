@@ -198,3 +198,33 @@ it.effect("fills missing ancestors even when native listing supplies a shared di
     }),
   ),
 );
+
+it.effect("caps the sorted result when inferred ancestors exceed the native row limit", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const items = Array.from({ length: 6_000 }, (_, index) => ({
+        type: "file",
+        item: {
+          relativePath: `p-${String(5_999 - index).padStart(5, "0")}/one/two/three/four/file.ts`,
+        },
+      }));
+      const finder = {
+        destroy: vi.fn(),
+        isScanning: vi.fn(() => false),
+        mixedSearch: vi.fn(() => ({
+          ok: true,
+          value: { totalMatched: items.length, items },
+        })),
+      } as unknown as FileFinder;
+      vi.spyOn(FileFinder, "create").mockReturnValueOnce({ ok: true, value: finder });
+
+      const searchIndex = yield* WorkspaceSearchIndex.make("/workspace/project");
+      const { entries, truncated } = yield* searchIndex.list();
+      expect(truncated).toBe(true);
+      expect(entries).toHaveLength(25_000);
+      expect(entries[0]).toEqual({ path: "p-00000", kind: "directory" });
+      expect(entries[5]).toEqual({ path: "p-00000/one/two/three/four/file.ts", kind: "file" });
+      expect(entries.at(-1)).toEqual({ path: "p-04166/one/two/three", kind: "directory" });
+    }),
+  ),
+);

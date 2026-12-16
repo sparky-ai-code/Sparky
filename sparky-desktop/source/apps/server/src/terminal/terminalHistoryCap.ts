@@ -1,18 +1,9 @@
 const HISTORY_SCAN_CHUNK = 128 * 1024;
 
-/** Keep the newest logical lines without splitting an oversized transcript. */
-export function capHistory(history: string, maxLines: number): string {
-  if (history.length === 0) return history;
+/** Trim a large restored transcript; defer ordinary and live history to the native cap. */
+export function capOversizedHistory(history: string, maxLines: number): string | undefined {
+  if (history.length <= 4 * HISTORY_SCAN_CHUNK || !Number.isSafeInteger(maxLines)) return undefined;
   const hasTrailingNewline = history.endsWith("\n");
-  if (history.length <= 4 * HISTORY_SCAN_CHUNK || !Number.isSafeInteger(maxLines)) {
-    // The native split is already cheap for ordinary histories. This also
-    // preserves the original slice semantics for unusual caller limits.
-    const lines = history.split("\n");
-    if (hasTrailingNewline) lines.pop();
-    if (lines.length <= maxLines) return history;
-    const capped = lines.slice(lines.length - maxLines).join("\n");
-    return hasTrailingNewline ? capped + "\n" : capped;
-  }
   if (maxLines <= 0) return hasTrailingNewline ? "\n" : "";
 
   let remaining = maxLines;

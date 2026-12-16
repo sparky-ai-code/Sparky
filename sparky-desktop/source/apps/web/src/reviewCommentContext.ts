@@ -85,8 +85,8 @@ function extractReviewCommentBody(rawBody: string): {
   language: string;
   contents: string;
 } {
-  const matches = Array.from(rawBody.matchAll(REVIEW_COMMENT_FENCE_PATTERN));
-  const match = matches.at(-1);
+  let match: RegExpMatchArray | undefined;
+  for (const fence of rawBody.matchAll(REVIEW_COMMENT_FENCE_PATTERN)) match = fence;
   const fenceIndex = match?.index;
   return {
     text: rawBody.slice(0, fenceIndex ?? rawBody.length).trim(),
@@ -127,6 +127,9 @@ function parseReviewCommentContext(
 export function parseReviewCommentMessageSegments(
   value: string,
 ): ReadonlyArray<ReviewCommentMessageSegment> {
+  if (!value.includes("<review_comment")) {
+    return value.length > 0 ? [{ kind: "text", id: "review-comment-text:0", text: value }] : [];
+  }
   const segments: ReviewCommentMessageSegment[] = [];
   let cursor = 0;
   let parsedCommentIndex = 0;
@@ -176,10 +179,13 @@ export function hasReviewCommentMessageSegments(value: string): boolean {
 }
 
 export function formatReviewCommentFence(language: string, contents: string): string {
-  const longestBacktickRun = Math.max(
-    0,
-    ...Array.from(contents.matchAll(/`+/g), (match) => match[0].length),
-  );
+  let longestBacktickRun = 0;
+  for (let start = contents.indexOf("`"); start !== -1; ) {
+    let end = start + 1;
+    while (contents[end] === "`") end += 1;
+    longestBacktickRun = Math.max(longestBacktickRun, end - start);
+    start = contents.indexOf("`", end);
+  }
   const fence = "`".repeat(Math.max(3, longestBacktickRun + 1));
   return [`${fence}${language}`, contents.trimEnd(), fence].join("\n");
 }

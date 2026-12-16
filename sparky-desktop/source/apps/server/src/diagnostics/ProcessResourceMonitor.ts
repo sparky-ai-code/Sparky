@@ -161,101 +161,56 @@ export function appendRetainedProcessSamples(
   return start === 0 ? retained : retained.slice(start);
 }
 
-function summarizeProcesses(
-  samples: ReadonlyArray<ProcessResourceSample>,
-): ReadonlyArray<ServerProcessResourceHistorySummary> {
-  // Keep just one accumulator per process rather than allocating and sorting
-  // a second full copy of its sample history on every diagnostics refresh.
-  const groups = new Map<
-    string,
-    {
-      first: ProcessResourceSample;
-      latest: ProcessResourceSample;
-      sampleCount: number;
-      cpuPercentTotal: number;
-      maxCpuPercent: number;
-      maxRssBytes: number;
-    }
-  >();
-  for (const sample of samples) {
-    const group = groups.get(sample.processKey);
-    if (group === undefined) {
-      groups.set(sample.processKey, {
-        first: sample,
-        latest: sample,
-        sampleCount: 1,
-        cpuPercentTotal: sample.cpuPercent,
-        maxCpuPercent: sample.cpuPercent,
-        maxRssBytes: sample.rssBytes,
-      });
-      continue;
-    }
-    if (sample.sampledAtMs < group.first.sampledAtMs) {
-      group.first = sample;
-    }
-    if (sample.sampledAtMs >= group.latest.sampledAtMs) {
-      group.latest = sample;
-    }
-    group.sampleCount += 1;
-    group.cpuPercentTotal += sample.cpuPercent;
-    group.maxCpuPercent = Math.max(group.maxCpuPercent, sample.cpuPercent);
-    group.maxRssBytes = Math.max(group.maxRssBytes, sample.rssBytes);
-  }
+interface ProcessSummaryAccumulator {
+  first: ProcessResourceSample;
+  latest: ProcessResourceSample;
+  sampleCount: number;
+  cpuPercentTotal: number;
+  maxCpuPercent: number;
+  maxRssBytes: number;
+}
 
-  return [...groups.entries()]
-    .map(
-      ([processKey, group]) =>
-        ({
-          processKey,
-          pid: group.latest.pid,
-          ppid: group.latest.ppid,
-          command: group.latest.command,
-          depth: group.latest.depth,
-          isServerRoot: group.latest.isServerRoot,
-          firstSeenAt: group.first.sampledAt,
-          lastSeenAt: group.latest.sampledAt,
-          currentCpuPercent: group.latest.cpuPercent,
-          avgCpuPercent: group.cpuPercentTotal / group.sampleCount,
-          maxCpuPercent: group.maxCpuPercent,
-          cpuSecondsApprox: (group.cpuPercentTotal / 100) * (SAMPLE_INTERVAL_MS / 1_000),
-          currentRssBytes: group.latest.rssBytes,
-          maxRssBytes: group.maxRssBytes,
-          sampleCount: group.sampleCount,
-        }) satisfies ServerProcessResourceHistorySummary,
-    )
-    .toSorted((left, right) => right.cpuSecondsApprox - left.cpuSecondsApprox);
+interface InstantTotals {
+  cpuPercent: number;
+  rssBytes: number;
+  processCount: number;
+}
+
+function summarizeProcesses(
+  groups: ReadonlyMap<string, ProcessSummaryAccumulator>,
+): ReadonlyArray<ServerProcessResourceHistorySummary> {
+  return Array.from(
+    groups,
+    ([processKey, group]) =>
+      ({
+        processKey,
+        pid: group.latest.pid,
+        ppid: group.latest.ppid,
+        command: group.latest.command,
+        depth: group.latest.depth,
+        isServerRoot: group.latest.isServerRoot,
+        firstSeenAt: group.first.sampledAt,
+        lastSeenAt: group.latest.sampledAt,
+        currentCpuPercent: group.latest.cpuPercent,
+        avgCpuPercent: group.cpuPercentTotal / group.sampleCount,
+        maxCpuPercent: group.maxCpuPercent,
+        cpuSecondsApprox: (group.cpuPercentTotal / 100) * (SAMPLE_INTERVAL_MS / 1_000),
+        currentRssBytes: group.latest.rssBytes,
+        maxRssBytes: group.maxRssBytes,
+        sampleCount: group.sampleCount,
+      }) satisfies ServerProcessResourceHistorySummary,
+  ).sort((left, right) => right.cpuSecondsApprox - left.cpuSecondsApprox);
 }
 
 function buildBuckets(input: {
-  readonly samples: ReadonlyArray<ProcessResourceSample>;
+  readonly totalsByRead: ReadonlyMap<number, InstantTotals>;
   readonly nowMs: number;
   readonly windowMs: number;
   readonly bucketMs: number;
 }): ReadonlyArray<ServerProcessResourceHistoryBucket> {
-  const bucketMs = Math.max(1_000, input.bucketMs);
+  const bucketMs = input.bucketMs;
   const windowStartMs = input.nowMs - input.windowMs;
   const bucketCount = Math.ceil(input.windowMs / bucketMs);
-
-  // Aggregate each sampling instant once, rather than filtering the entire
-  // history separately for every bucket (O(samples * buckets)).
-  const totalsByRead = new Map<
-    number,
-    { cpuPercent: number; rssBytes: number; processCount: number }
-  >();
-  for (const sample of input.samples) {
-    if (sample.sampledAtMs < windowStartMs || sample.sampledAtMs > input.nowMs) {
-      continue;
-    }
-    const totals = totalsByRead.get(sample.sampledAtMs) ?? {
-      cpuPercent: 0,
-      rssBytes: 0,
-      processCount: 0,
-    };
-    totals.cpuPercent += sample.cpuPercent;
-    totals.rssBytes += sample.rssBytes;
-    totals.processCount += 1;
-    totalsByRead.set(sample.sampledAtMs, totals);
-  }
 
   const totalsByBucket = Array.from({ length: bucketCount }, () => ({
     readCount: 0,
@@ -264,7 +219,7 @@ function buildBuckets(input: {
     maxRssBytes: 0,
     maxProcessCount: 0,
   }));
-  for (const [sampledAtMs, totals] of totalsByRead) {
+  for (const [sampledAtMs, totals] of input.totalsByRead) {
     // A sample exactly at nowMs belongs to the final bucket.
     const index = Math.min(bucketCount - 1, Math.floor((sampledAtMs - windowStartMs) / bucketMs));
     const bucket = totalsByBucket[index]!;
@@ -299,12 +254,54 @@ export function aggregateProcessResourceHistory(input: {
   const windowMs = Math.max(1_000, input.windowMs);
   const bucketMs = Math.max(1_000, input.bucketMs);
   const minSampledAtMs = input.readAtMs - windowMs;
-  const samples = input.samples.filter((sample) => sample.sampledAtMs >= minSampledAtMs);
-  const topProcesses = summarizeProcesses(samples);
-  const totalCpuSecondsApprox = samples.reduce(
-    (total, sample) => total + (sample.cpuPercent / 100) * (SAMPLE_INTERVAL_MS / 1_000),
-    0,
-  );
+  const groups = new Map<string, ProcessSummaryAccumulator>();
+  const totalsByRead = new Map<number, InstantTotals>();
+  let totalCpuSecondsApprox = 0;
+
+  // A single traversal feeds both report sections without duplicating the
+  // retained history. Keep original accumulation order and timestamp rules.
+  for (const sample of input.samples) {
+    if (!(sample.sampledAtMs >= minSampledAtMs)) continue;
+    totalCpuSecondsApprox += (sample.cpuPercent / 100) * (SAMPLE_INTERVAL_MS / 1_000);
+    const group = groups.get(sample.processKey);
+    if (group === undefined) {
+      groups.set(sample.processKey, {
+        first: sample,
+        latest: sample,
+        sampleCount: 1,
+        cpuPercentTotal: sample.cpuPercent,
+        maxCpuPercent: sample.cpuPercent,
+        maxRssBytes: sample.rssBytes,
+      });
+    } else {
+      if (sample.sampledAtMs < group.first.sampledAtMs) {
+        group.first = sample;
+      }
+      if (sample.sampledAtMs >= group.latest.sampledAtMs) {
+        group.latest = sample;
+      }
+      group.sampleCount += 1;
+      group.cpuPercentTotal += sample.cpuPercent;
+      group.maxCpuPercent = Math.max(group.maxCpuPercent, sample.cpuPercent);
+      group.maxRssBytes = Math.max(group.maxRssBytes, sample.rssBytes);
+    }
+
+    // Clock rollback can leave a retained sample ahead of now. The process
+    // summary still includes it; time buckets must stay within their range.
+    if (sample.sampledAtMs > input.readAtMs) continue;
+    const totals = totalsByRead.get(sample.sampledAtMs);
+    if (totals === undefined) {
+      totalsByRead.set(sample.sampledAtMs, {
+        cpuPercent: 0 + sample.cpuPercent,
+        rssBytes: 0 + sample.rssBytes,
+        processCount: 1,
+      });
+    } else {
+      totals.cpuPercent += sample.cpuPercent;
+      totals.rssBytes += sample.rssBytes;
+      totals.processCount += 1;
+    }
+  }
 
   return {
     readAt: input.readAt,
@@ -313,8 +310,8 @@ export function aggregateProcessResourceHistory(input: {
     sampleIntervalMs: SAMPLE_INTERVAL_MS,
     retainedSampleCount: input.samples.length,
     totalCpuSecondsApprox,
-    buckets: buildBuckets({ samples, nowMs: input.readAtMs, windowMs, bucketMs }),
-    topProcesses,
+    buckets: buildBuckets({ totalsByRead, nowMs: input.readAtMs, windowMs, bucketMs }),
+    topProcesses: summarizeProcesses(groups),
     error: input.lastFailure
       ? Option.some({
           failureTag: input.lastFailure.failureTag,

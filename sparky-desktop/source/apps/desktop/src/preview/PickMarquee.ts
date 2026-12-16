@@ -62,9 +62,37 @@ export function selectMarqueeTargets<T>(
       parent = parentOf(parent);
     }
   }
-  return matches
-    .filter(({ item }) => !ancestors.has(item))
-    .sort((left, right) => left.box.width * left.box.height - right.box.width * right.box.height)
-    .slice(0, limit)
-    .map(({ item }) => item);
+  const cap = Math.trunc(limit);
+  if (cap === 0) return [];
+
+  // The desktop preload normally asks for 20 elements. Keep an ordered
+  // shortlist instead of sorting every matching node on a crowded page.
+  // Retain Array.slice semantics for unusual callers and large limits.
+  if (!Number.isFinite(cap) || cap < 0 || cap > 64 || matches.length <= cap) {
+    return matches
+      .filter(({ item }) => !ancestors.has(item))
+      .sort((left, right) => left.box.width * left.box.height - right.box.width * right.box.height)
+      .slice(0, limit)
+      .map(({ item }) => item);
+  }
+
+  const smallest: Array<{ item: T; area: number }> = [];
+  for (const { item, box } of matches) {
+    if (ancestors.has(item)) continue;
+    const area = box.width * box.height;
+    const largest = smallest[cap - 1];
+    if (largest !== undefined && area >= largest.area) continue;
+
+    // Insert after ties, preserving the document order of equal-area boxes.
+    let lower = 0;
+    let upper = smallest.length;
+    while (lower < upper) {
+      const middle = (lower + upper) >>> 1;
+      if (smallest[middle]!.area <= area) lower = middle + 1;
+      else upper = middle;
+    }
+    smallest.splice(lower, 0, { item, area });
+    if (smallest.length > cap) smallest.pop();
+  }
+  return smallest.map(({ item }) => item);
 }

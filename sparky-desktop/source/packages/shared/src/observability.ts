@@ -143,10 +143,6 @@ interface SerializableSpan {
   >;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function markSeen(value: object, seen: WeakSet<object>): boolean {
   if (seen.has(value)) {
     return true;
@@ -155,7 +151,7 @@ function markSeen(value: object, seen: WeakSet<object>): boolean {
   return false;
 }
 
-function normalizeJsonValue(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown {
+function normalizeJsonValue(value: unknown, seen?: WeakSet<object>): unknown {
   if (
     value === null ||
     value === undefined ||
@@ -178,49 +174,51 @@ function normalizeJsonValue(value: unknown, seen: WeakSet<object> = new WeakSet(
       ...(value.stack ? { stack: value.stack } : {}),
     };
   }
+  if (typeof value !== "object") {
+    return String(value);
+  }
+
+  // Most span attributes are scalars; only graph walks need cycle tracking.
+  const visited = seen ?? new WeakSet<object>();
+  if (markSeen(value, visited)) {
+    return "[Circular]";
+  }
   if (Array.isArray(value)) {
-    if (markSeen(value, seen)) {
-      return "[Circular]";
-    }
-    return value.map((entry) => normalizeJsonValue(entry, seen));
+    return value.map((entry) => normalizeJsonValue(entry, visited));
   }
   if (value instanceof Map) {
-    if (markSeen(value, seen)) {
-      return "[Circular]";
-    }
     return Object.fromEntries(
       Array.from(value.entries(), ([key, entryValue]) => [
         String(key),
-        normalizeJsonValue(entryValue, seen),
+        normalizeJsonValue(entryValue, visited),
       ]),
     );
   }
   if (value instanceof Set) {
-    if (markSeen(value, seen)) {
-      return "[Circular]";
-    }
-    return Array.from(value.values(), (entry) => normalizeJsonValue(entry, seen));
+    return Array.from(value.values(), (entry) => normalizeJsonValue(entry, visited));
   }
-  if (!isPlainObject(value)) {
-    return String(value);
+
+  const entries = Object.entries(value);
+  for (const entry of entries) {
+    entry[1] = normalizeJsonValue(entry[1], visited);
   }
-  if (markSeen(value, seen)) {
-    return "[Circular]";
-  }
-  return Object.fromEntries(
-    Object.entries(value).map(([key, entryValue]) => [key, normalizeJsonValue(entryValue, seen)]),
-  );
+  return Object.fromEntries(entries);
 }
 
 export function compactTraceAttributes(
   attributes: Readonly<Record<string, unknown>>,
 ): TraceAttributes {
-  const entries: Array<[string, unknown]> = [];
-  for (const [key, value] of Object.entries(attributes)) {
-    if (value !== undefined) {
-      entries.push([key, normalizeJsonValue(value)]);
+  const entries = Object.entries(attributes);
+  if (entries.length === 0) return {};
+  let retained = 0;
+  for (const entry of entries) {
+    if (entry[1] !== undefined) {
+      entry[1] = normalizeJsonValue(entry[1]);
+      entries[retained] = entry;
+      retained += 1;
     }
   }
+  if (retained !== entries.length) entries.length = retained;
   return Object.fromEntries(entries);
 }
 

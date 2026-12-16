@@ -15,13 +15,7 @@ const base = {
 describe("buildThreadMarkdown", () => {
   it("writes the header and an empty transcript", () => {
     expect(buildThreadMarkdown(base)).toBe(
-      [
-        "# Fix login bug",
-        "",
-        "- **Model:** gpt-5",
-        "- **Branch:** feature/login",
-        "",
-      ].join("\n"),
+      ["# Fix login bug", "", "- **Model:** gpt-5", "- **Branch:** feature/login", ""].join("\n"),
     );
   });
 
@@ -118,6 +112,29 @@ describe("buildThreadMarkdown", () => {
     );
   });
 
+  it("preserves the interleaved order of orphan activity and plan blocks", () => {
+    const earlier = TurnId.make("first-orphan");
+    const later = TurnId.make("second-orphan");
+    const markdown = buildThreadMarkdown({
+      ...base,
+      activities: [
+        { tone: "info", summary: "not printable", turnId: earlier },
+        { tone: "tool", summary: "lateral task", turnId: later },
+      ],
+      proposedPlans: [
+        { planMarkdown: " later plan ", turnId: later },
+        { planMarkdown: " earlier plan ", turnId: earlier },
+      ],
+    });
+    expect(markdown.split("\n\n").slice(2)).toEqual([
+      "### Proposed plan",
+      "earlier plan",
+      "_Tools: lateral task_",
+      "### Proposed plan",
+      "later plan\n",
+    ]);
+  });
+
   it("keeps plans whose turn has no transcript message", () => {
     const markdown = buildThreadMarkdown({
       ...base,
@@ -150,7 +167,13 @@ describe("buildThreadMarkdown", () => {
           text: "What is wrong here?",
           turnId: TurnId.make("t1"),
           attachments: [
-            { type: "image", id: "a1", name: "screenshot.png", mimeType: "image/png", sizeBytes: 1 },
+            {
+              type: "image",
+              id: "a1",
+              name: "screenshot.png",
+              mimeType: "image/png",
+              sizeBytes: 1,
+            },
             { type: "image", id: "a2", name: "trace.png", mimeType: "image/png", sizeBytes: 1 },
           ],
         },

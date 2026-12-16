@@ -138,6 +138,42 @@ describe("ProcessResourceMonitor", () => {
     }),
   );
 
+  it.effect("keeps out-of-order boundary samples in the same summary and bucket", () =>
+    Effect.sync(() => {
+      const sample = (sampledAtMs: number, cpuPercent: number) => ({
+        sampledAt: DateTime.makeUnsafe(sampledAtMs),
+        sampledAtMs,
+        processKey: "1:node",
+        pid: 1,
+        ppid: 0,
+        command: "node",
+        cpuPercent,
+        rssBytes: cpuPercent * 1024,
+        depth: 0,
+        isServerRoot: true,
+      });
+      const summary = ProcessResourceMonitor.aggregateProcessResourceHistory({
+        samples: [
+          sample(9_500, 20),
+          sample(4_999, 5),
+          sample(10_000, 30),
+          sample(10_500, 40),
+          sample(5_000, 10),
+        ],
+        readAt: DateTime.makeUnsafe(10_000),
+        readAtMs: 10_000,
+        windowMs: 5_000,
+        bucketMs: 1_000,
+        lastFailure: null,
+      });
+      expect(summary.retainedSampleCount).toBe(5);
+      expect(summary.topProcesses[0]?.sampleCount).toBe(4);
+      expect(summary.topProcesses[0]?.currentCpuPercent).toBe(40);
+      expect(summary.totalCpuSecondsApprox).toBe(5);
+      expect(summary.buckets.map((bucket) => bucket.avgCpuPercent)).toEqual([10, 0, 0, 0, 25]);
+    }),
+  );
+
   it.effect("samples the server root process and descendants", () =>
     Effect.sync(() => {
       const sampledAt = DateTime.makeUnsafe("2026-05-05T10:00:00.000Z");

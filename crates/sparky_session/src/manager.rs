@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
 use tokio::fs::{self, OpenOptions};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
@@ -93,7 +93,10 @@ pub struct SessionManager {
     session_file: PathBuf,
     header: SessionHeader,
     entries: Vec<SessionEntry>,
-    by_id: HashMap<String, SessionEntry>,
+    // Indices are absolute across front trims so the remaining entries do not
+    // need reindexing and large message payloads are only stored once.
+    by_id: HashMap<String, usize>,
+    entry_offset: usize,
     leaf_id: Option<String>,
     first_kept_entry_id: Option<String>,
     file_lock: SessionFileLock,
@@ -140,6 +143,7 @@ impl SessionManager {
             header,
             entries: Vec::new(),
             by_id: HashMap::new(),
+            entry_offset: 0,
             leaf_id: None,
             first_kept_entry_id: None,
             file_lock,
@@ -204,7 +208,7 @@ impl SessionManager {
                     )
                 })?;
                 leaf_id = Some(entry.id().to_string());
-                by_id.insert(entry.id().to_string(), entry.clone());
+                by_id.insert(entry.id().to_string(), entries.len());
                 entries.push(entry);
             }
             (header, entries, by_id, leaf_id)
@@ -223,6 +227,7 @@ impl SessionManager {
             header,
             entries,
             by_id,
+            entry_offset: 0,
             leaf_id,
             first_kept_entry_id: first_kept_entry_id.clone(),
             file_lock,
@@ -255,7 +260,10 @@ impl SessionManager {
             self.first_kept_entry_id = Some(first_kept_entry_id.clone());
         }
         self.leaf_id = Some(entry.id().to_string());
-        self.by_id.insert(entry.id().to_string(), entry.clone());
+        self.by_id.insert(
+            entry.id().to_string(),
+            self.entry_offset + self.entries.len(),
+        );
         self.entries.push(entry);
         Ok(())
     }
@@ -284,7 +292,12 @@ impl SessionManager {
         let mut curr_id = self.leaf_id.as_deref();
 
         while let Some(id) = curr_id {
-            if let Some(entry) = self.by_id.get(id) {
+            if let Some(entry) = self
+                .by_id
+                .get(id)
+                .and_then(|&index| index.checked_sub(self.entry_offset))
+                .and_then(|index| self.entries.get(index))
+            {
                 path_entries.push(entry);
                 curr_id = entry.parent_id();
             } else {
@@ -489,13 +502,13 @@ impl SessionManager {
                 )
             })?;
 
-        let removed_entries: Vec<_> = self.entries.drain(..first_kept_index).collect();
-        for entry in &removed_entries {
+        for entry in self.entries.drain(..first_kept_index) {
             self.by_id.remove(entry.id());
         }
+        self.entry_offset += first_kept_index;
         self.first_kept_entry_id = Some(first_kept_entry_id.to_string());
 
-        Ok(removed_entries.len())
+        Ok(first_kept_index)
     }
 
     pub fn entry_count(&self) -> usize {
@@ -525,12 +538,14 @@ impl SessionManager {
     pub async fn rewrite_session_file(&self) -> anyhow::Result<()> {
         let file_lock = Arc::clone(&self.file_lock);
         let _guard = file_lock.lock().await;
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(true)
             .open(&self.session_file)
             .await?;
+        // Batch short JSONL records to avoid submitting an async file write per line.
+        let mut file = BufWriter::with_capacity(64 * 1024, file);
         file.write_all(format!("{}\n", serde_json::to_string(&self.header)?).as_bytes())
             .await?;
         for entry in &self.entries {
@@ -538,7 +553,7 @@ impl SessionManager {
                 .await?;
         }
         file.flush().await?;
-        file.sync_all().await?;
+        file.get_ref().sync_all().await?;
         Ok(())
     }
 

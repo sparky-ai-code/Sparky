@@ -63,11 +63,11 @@ function forEachPromptSegmentSlice(
 ): boolean {
   let textCursor = 0;
 
-  for (let index = 0; index < prompt.length; index += 1) {
-    if (prompt[index] !== INLINE_TERMINAL_CONTEXT_PLACEHOLDER) {
-      continue;
-    }
-
+  for (
+    let index = prompt.indexOf(INLINE_TERMINAL_CONTEXT_PLACEHOLDER);
+    index !== -1;
+    index = prompt.indexOf(INLINE_TERMINAL_CONTEXT_PLACEHOLDER, textCursor)
+  ) {
     if (
       index > textCursor &&
       visitor({
@@ -118,6 +118,7 @@ function forEachMentionMatch(
   ) => boolean | void,
 ): boolean {
   return forEachPromptTextSlice(prompt, (text, promptOffset) => {
+    if (!/[@[]/.test(text)) return false;
     for (const match of collectComposerInlineTokens(text)) {
       if (match.type !== "mention") {
         continue;
@@ -138,26 +139,33 @@ function splitPromptTextIntoComposerSegments(text: string): ComposerPromptSegmen
     return segments;
   }
 
-  const pluginMatches = [...text.matchAll(PLUGIN_TOKEN_REGEX)].flatMap((match) => {
-    const plugin = getPluginById(match[2] ?? "");
-    if (!plugin) return [];
-    const prefix = match[1] ?? "";
-    const start = (match.index ?? 0) + prefix.length;
-    return [
-      {
-        type: "plugin" as const,
+  // Plain pasted text cannot contain a file, plugin or skill token.
+  if (!/[@$[]/.test(text)) return [{ type: "text", text }];
+
+  const pluginMatches: { type: "plugin"; pluginId: PluginId; start: number; end: number }[] = [];
+  if (text.includes("@plugin:")) {
+    for (const match of text.matchAll(PLUGIN_TOKEN_REGEX)) {
+      const plugin = getPluginById(match[2] ?? "");
+      if (!plugin) continue;
+      const prefix = match[1] ?? "";
+      const start = (match.index ?? 0) + prefix.length;
+      pluginMatches.push({
+        type: "plugin",
         pluginId: plugin.id,
         start,
         end: start + match[0].length - prefix.length,
-      },
-    ];
-  });
-  const tokenMatches = collectComposerInlineTokens(text).filter(
-    (match) => !pluginMatches.some((plugin) => plugin.start === match.start),
-  );
-  const matches = [...tokenMatches, ...pluginMatches].sort(
-    (left, right) => left.start - right.start,
-  );
+      });
+    }
+  }
+  const tokenMatches = collectComposerInlineTokens(text);
+  // Recognized plugins win when both scanners matched the same start position.
+  const pluginStarts =
+    pluginMatches.length > 0 ? new Set(pluginMatches.map((plugin) => plugin.start)) : null;
+  const matches = !pluginStarts
+    ? tokenMatches
+    : [...tokenMatches.filter((match) => !pluginStarts.has(match.start)), ...pluginMatches].sort(
+        (left, right) => left.start - right.start,
+      );
   let cursor = 0;
   for (const match of matches) {
     if (match.start < cursor) {
@@ -171,8 +179,10 @@ function splitPromptTextIntoComposerSegments(text: string): ComposerPromptSegmen
     if (match.type === "plugin") {
       segments.push({ type: "plugin", pluginId: match.pluginId });
     } else if (match.type === "mention") {
-      const plugin = getPluginById(match.value.slice("plugin:".length));
-      if (match.value.startsWith("plugin:") && plugin) {
+      const plugin = match.value.startsWith("plugin:")
+        ? getPluginById(match.value.slice("plugin:".length))
+        : undefined;
+      if (plugin) {
         segments.push({ type: "plugin", pluginId: plugin.id });
       } else {
         segments.push({

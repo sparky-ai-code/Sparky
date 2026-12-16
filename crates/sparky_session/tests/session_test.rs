@@ -3,6 +3,40 @@ use sparky_session::{SessionEntry, SessionManager};
 use tempfile::tempdir;
 
 #[tokio::test]
+async fn buffered_rewrite_preserves_exact_jsonl_and_resumes_large_entries() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    session
+        .append_message(Message::user("before"))
+        .await
+        .unwrap();
+    let large = "海外✨\n\t\\quoted\"".repeat(8_000);
+    session
+        .append_message(Message::user(large.clone()))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::user("after"))
+        .await
+        .unwrap();
+
+    let original = tokio::fs::read(session.session_file()).await.unwrap();
+    session.rewrite_session_file().await.unwrap();
+    let rewritten = tokio::fs::read(session.session_file()).await.unwrap();
+    assert_eq!(rewritten, original);
+
+    let reloaded = SessionManager::load(cwd, session.session_id())
+        .await
+        .unwrap();
+    let messages = reloaded.build_context_messages();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0].text(), "before");
+    assert_eq!(messages[1].text(), large);
+    assert_eq!(messages[2].text(), "after");
+}
+
+#[tokio::test]
 async fn test_session_manager_flow() {
     let dir = tempdir().unwrap();
     let cwd = dir.path().to_str().unwrap();
@@ -323,4 +357,39 @@ async fn complete_tool_calls_are_not_modified_and_orphan_results_are_removed() {
     let context = session.build_context_messages();
     assert_eq!(context.len(), 2);
     assert_eq!(context[1].tool_result.as_ref().unwrap().output, "ready");
+}
+
+#[tokio::test]
+async fn restores_only_the_selected_branch_before_and_after_reload() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    let root = session
+        .append_message(Message::user("shared root"))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::user("abandoned branch"))
+        .await
+        .unwrap();
+
+    session
+        .append_entry(SessionEntry::Message {
+            id: uuid::Uuid::new_v4().to_string(),
+            parent_id: Some(root),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            message: Message::user("selected branch"),
+        })
+        .await
+        .unwrap();
+    let session_id = session.session_id().to_owned();
+    let reloaded = SessionManager::load(cwd, &session_id).await.unwrap();
+
+    for model in [&session, &reloaded] {
+        assert_eq!(model.entry_count(), 3);
+        let context = model.build_context_messages();
+        assert_eq!(context.len(), 2);
+        assert_eq!(context[0].text(), "shared root");
+        assert_eq!(context[1].text(), "selected branch");
+    }
 }

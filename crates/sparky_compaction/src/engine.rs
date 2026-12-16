@@ -122,30 +122,9 @@ impl CompactionEngine {
         if history_messages.is_empty() {
             return Ok(false);
         }
-        let history = history_messages
-            .iter()
-            .map(|message| {
-                let role = format!("{:?}", message.role);
-                let text = message.text();
-                let tool_calls = message
-                    .tool_calls
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|call| format!("{}({})", call.name, call.arguments))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if tool_calls.is_empty() {
-                    format!("[{role}]\n{text}")
-                } else {
-                    format!("[{role}]\n{text}\nTool calls: {tool_calls}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n");
         let prompt = vec![
             Message::system("You are a concise conversation summarizer. Preserve key facts, decisions, file modifications, tool results, unresolved errors, and ongoing goals. Return a structured summary that another coding agent can act on without the original transcript."),
-            Message::user(format!("Summarize this conversation context:\n\n{history}")),
+            Message::user(build_compaction_user_prompt(&history_messages)),
         ];
 
         let options = CompletionOptions {
@@ -212,5 +191,79 @@ mod tests {
         let usage = engine.calculate_usage(&[Message::user("hello")], 1_000);
         assert_eq!(usage.max_tokens, 1_000);
         assert!(usage.estimated_tokens > 0);
+    }
+}
+
+fn build_compaction_user_prompt(history: &[Message]) -> String {
+    use std::io::Write as _;
+
+    // Write JSON directly into the prompt's owned bytes rather than formatting
+    // each call and each message into separate intermediate strings.
+    let mut prompt = b"Summarize this conversation context:\n\n".to_vec();
+    for (index, message) in history.iter().enumerate() {
+        if index != 0 {
+            prompt.extend_from_slice(b"\n\n");
+        }
+        writeln!(&mut prompt, "[{:?}]", message.role).expect("writing into a Vec cannot fail");
+        prompt.extend_from_slice(message.text().as_bytes());
+
+        let calls = message.tool_calls.as_deref().unwrap_or_default();
+        if !calls.is_empty() {
+            prompt.extend_from_slice(b"\nTool calls: ");
+            for (call_index, call) in calls.iter().enumerate() {
+                if call_index != 0 {
+                    prompt.extend_from_slice(b", ");
+                }
+                prompt.extend_from_slice(call.name.as_bytes());
+                prompt.push(b'(');
+                serde_json::to_writer(&mut prompt, &call.arguments)
+                    .expect("writing JSON Value into a Vec cannot fail");
+                prompt.push(b')');
+            }
+        }
+    }
+    String::from_utf8(prompt).expect("the prompt consists of UTF-8 strings and compact JSON")
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+
+    #[test]
+    fn compaction_prompt_preserves_roles_and_tool_call_json_exactly() {
+        use sparky_ai::ToolCall;
+
+        let history = [
+            Message::system("Context"),
+            Message::user("مرحبا\nWorld"),
+            Message::assistant(
+                "",
+                Some(vec![
+                    ToolCall {
+                        id: "a".into(),
+                        name: "lookup".into(),
+                        arguments: serde_json::json!({"name": "é\n"}),
+                    },
+                    ToolCall {
+                        id: "b".into(),
+                        name: "check".into(),
+                        arguments: serde_json::json!([1, false]),
+                    },
+                ]),
+            ),
+            Message::tool_result("a", "found", false),
+            Message::assistant("Done", Some(vec![])),
+        ];
+        assert_eq!(
+            build_compaction_user_prompt(&history),
+            concat!(
+                "Summarize this conversation context:\n\n",
+                "[System]\nContext\n\n",
+                "[User]\nمرحبا\nWorld\n\n",
+                "[Assistant]\n\nTool calls: lookup({\"name\":\"é\\n\"}), check([1,false])\n\n",
+                "[Tool]\nfound\n\n",
+                "[Assistant]\nDone"
+            )
+        );
     }
 }

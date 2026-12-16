@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -53,6 +54,73 @@ it.layer(TestLayer)("ProjectFaviconResolverLive", (it) => {
 
         expect(resolved).not.toBeNull();
         expect(resolved).toContain("favicon.svg");
+      }),
+    );
+
+    it.effect("keeps ordered priority and ignores failures after an earlier valid icon", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "public/favicon.svg", "first");
+        yield* writeTextFile(cwd, "public/favicon.png", "later");
+        const laterChecked = yield* Deferred.make<void>();
+        const primary = path.join(cwd, "public/favicon.svg");
+        const later = path.join(cwd, "public/favicon.ico");
+        const cause = PlatformError.systemError({
+          _tag: "PermissionDenied",
+          module: "FileSystem",
+          method: "stat",
+          pathOrDescriptor: later,
+        });
+        const resolver = yield* makeResolverWithFileSystem(
+          FileSystem.FileSystem.of({
+            ...fileSystem,
+            stat: (filePath) => {
+              if (filePath === primary) {
+                return Deferred.await(laterChecked).pipe(Effect.andThen(fileSystem.stat(filePath)));
+              }
+              if (filePath === later) {
+                return Deferred.succeed(laterChecked, undefined).pipe(
+                  Effect.andThen(Effect.fail(cause)),
+                );
+              }
+              return fileSystem.stat(filePath);
+            },
+          }),
+        );
+
+        expect(yield* resolver.resolvePath(cwd)).toBe(primary);
+      }),
+    );
+
+    it.effect("propagates an earlier failure even when a lower-priority candidate exists", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "public/favicon.png", "later");
+        const failedPath = path.join(cwd, "public/favicon.svg");
+        const cause = PlatformError.systemError({
+          _tag: "PermissionDenied",
+          module: "FileSystem",
+          method: "stat",
+          pathOrDescriptor: failedPath,
+        });
+        const resolver = yield* makeResolverWithFileSystem(
+          FileSystem.FileSystem.of({
+            ...fileSystem,
+            stat: (filePath) =>
+              filePath === failedPath ? Effect.fail(cause) : fileSystem.stat(filePath),
+          }),
+        );
+
+        const error = yield* resolver.resolvePath(cwd).pipe(Effect.flip);
+        expect(error).toMatchObject({
+          operation: "stat-candidate",
+          relativePath: "public/favicon.svg",
+        });
+        expect(error.cause).toBe(cause);
       }),
     );
 

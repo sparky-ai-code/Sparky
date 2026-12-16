@@ -958,10 +958,24 @@ function findEscapeSequenceEndIndex(input: string, start: number): number | null
   return isEscapeFinalByte(input.charCodeAt(cursor)) ? cursor + 1 : start + 1;
 }
 
-function sanitizeTerminalHistoryChunk(
+export function sanitizeTerminalHistoryChunk(
   pendingControlSequence: string,
   data: string,
 ): { visibleText: string; pendingControlSequence: string } {
+  // Plain PTY output does not need to build a new string code unit by
+  // code unit. Preserve the parser for every control prefix it recognizes.
+  if (
+    pendingControlSequence === "" &&
+    !data.includes("\u001b") &&
+    !data.includes("\u0090") &&
+    !data.includes("\u009b") &&
+    !data.includes("\u009d") &&
+    !data.includes("\u009e") &&
+    !data.includes("\u009f")
+  ) {
+    return { visibleText: data, pendingControlSequence: "" };
+  }
+
   const input = `${pendingControlSequence}${data}`;
   let visibleText = "";
   let index = 0;

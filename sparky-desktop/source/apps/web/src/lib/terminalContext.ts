@@ -150,35 +150,35 @@ export function buildTerminalContextPreviewTitle(
   return previews.length > 0 ? previews : null;
 }
 
-function buildTerminalContextBodyLines(selection: TerminalContextSelection): string[] {
-  return normalizeTerminalContextText(selection.text)
-    .split("\n")
-    .map((line, index) => `  ${selection.lineStart + index} | ${line}`);
-}
-
 export function buildTerminalContextBlock(
   contexts: ReadonlyArray<TerminalContextSelection>,
 ): string {
-  const normalizedContexts: TerminalContextSelection[] = [];
-  for (const context of contexts) {
-    const normalized = normalizeTerminalContextSelection(context);
-    if (normalized !== null) {
-      normalizedContexts.push(normalized);
-    }
-  }
-  if (normalizedContexts.length === 0) {
-    return "";
-  }
-  const lines: string[] = [];
-  for (let index = 0; index < normalizedContexts.length; index += 1) {
-    const context = normalizedContexts[index]!;
+  const lines = ["<terminal_context>"];
+  for (const selection of contexts) {
+    const context = normalizeTerminalContextSelection(selection);
+    if (context === null) continue;
+    if (lines.length > 1) lines.push("");
     lines.push(`- ${formatTerminalContextLabel(context)}:`);
-    lines.push(...buildTerminalContextBodyLines(context));
-    if (index < normalizedContexts.length - 1) {
-      lines.push("");
+
+    // Keep the second normalization for nested carriage returns (e.g. \r\r\n)
+    // that yielded a CRLF in the first pass. Ordinary selections need no second pass.
+    const text = context.text.includes("\r\n")
+      ? normalizeTerminalContextText(context.text)
+      : context.text;
+    // Write numbered lines directly into the output without splitting and mapping
+    // the entire selection into two temporary arrays.
+    let start = 0;
+    let lineIndex = 0;
+    for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n", start)) {
+      lines.push(`  ${context.lineStart + lineIndex} | ${text.slice(start, end)}`);
+      start = end + 1;
+      lineIndex += 1;
     }
+    lines.push(`  ${context.lineStart + lineIndex} | ${text.slice(start)}`);
   }
-  return ["<terminal_context>", ...lines, "</terminal_context>"].join("\n");
+  if (lines.length === 1) return "";
+  lines.push("</terminal_context>");
+  return lines.join("\n");
 }
 
 export function materializeInlineTerminalContextPrompt(

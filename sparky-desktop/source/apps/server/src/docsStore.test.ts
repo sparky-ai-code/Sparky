@@ -150,14 +150,15 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("DocsStore", (it) =>
       const readSpy = vi
         .mocked(NodeFSP.readFile)
         .mockImplementation(async (...args: Parameters<typeof originalRead>) => {
-          if (typeof args[0] !== "string" || NodePath.dirname(args[0]) !== directory) {
+          const filePath = args[0];
+          if (typeof filePath !== "string" || NodePath.dirname(filePath) !== directory) {
             return originalRead(...args);
           }
           active++;
           peak = Math.max(peak, active);
           try {
             await new Promise((resolve) =>
-              setTimeout(resolve, args[0].endsWith("0.json") ? 20 : 1),
+              setTimeout(resolve, filePath.endsWith("0.json") ? 20 : 1),
             );
             return await originalRead(...args);
           } finally {

@@ -60,6 +60,7 @@ import {
 import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as PtyAdapter from "./PtyAdapter.ts";
+import { takePendingProcessEvent } from "./pendingProcessEvents.ts";
 import { appendTerminalHistory, countTerminalLineBreaks } from "./terminalHistory.ts";
 
 export {
@@ -249,7 +250,7 @@ export interface TerminalSessionState {
   history: string;
   historyLineBreaks: number;
   pendingHistoryControlSequence: string;
-  pendingProcessEvents: Array<PendingProcessEvent>;
+  pendingProcessEvents: Array<PendingProcessEvent | undefined>;
   pendingProcessEventIndex: number;
   processEventDrainRunning: boolean;
   exitCode: number | null;
@@ -1700,18 +1701,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           return { type: "idle" } as const;
         }
 
-        const nextEvent = session.pendingProcessEvents[session.pendingProcessEventIndex];
-        if (!nextEvent) {
-          session.pendingProcessEvents = [];
-          session.pendingProcessEventIndex = 0;
+        const nextEvent = takePendingProcessEvent(session);
+        if (nextEvent === undefined) {
           session.processEventDrainRunning = false;
           return { type: "idle" } as const;
-        }
-
-        session.pendingProcessEventIndex += 1;
-        if (session.pendingProcessEventIndex >= session.pendingProcessEvents.length) {
-          session.pendingProcessEvents = [];
-          session.pendingProcessEventIndex = 0;
         }
 
         if (nextEvent.type === "output") {

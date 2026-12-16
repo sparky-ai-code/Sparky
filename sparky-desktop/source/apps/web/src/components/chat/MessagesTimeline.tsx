@@ -170,6 +170,7 @@ import {
   type HiddenTurnStart,
   CONTINUED_WORKING_DIVIDER_TONE_CLASS,
 } from "./MessagesTimeline.logic";
+import { syncTimelineMinimapMarkers } from "./timelineMinimapMarkers";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -692,25 +693,13 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     const scrollTop = state.scroll ?? 0;
     const scrollBottom = scrollTop + (state.scrollLength ?? 0);
 
-    let firstInViewStrip: HTMLSpanElement | null = null;
-    for (const item of minimapItems) {
-      const strip = minimapStripMap.get(item.id);
-      if (!strip) {
-        continue;
-      }
-
-      const rowTop = resolveTimelineRowTop(state, item.rowIndex);
-      const rowHeight = resolveTimelineRowHeight(state, item.rowIndex);
-      const inView =
-        rowTop !== null &&
-        rowTop < scrollBottom &&
-        rowTop + Math.max(1, rowHeight ?? 1) > scrollTop;
-
-      strip.dataset.inView = inView ? "true" : "false";
-      if (inView && firstInViewStrip === null) {
-        firstInViewStrip = strip;
-      }
-    }
+    const firstInViewStrip = syncTimelineMinimapMarkers(minimapItems, minimapStripMap, (rowIndex) => {
+      const rowTop = resolveTimelineRowTop(state, rowIndex);
+      const rowHeight = resolveTimelineRowHeight(state, rowIndex);
+      return (
+        rowTop !== null && rowTop < scrollBottom && rowTop + Math.max(1, rowHeight ?? 1) > scrollTop
+      );
+    });
 
     // Follow the chat with the rail, but only nudge it when the highlighted tick
     // leaves the rail's visible area, and never while the pointer is on the rail.

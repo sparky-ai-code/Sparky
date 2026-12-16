@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildPatchCacheKey, getRenderablePatch } from "./diffRendering";
+import { buildPatchCacheKey, fnv1a32, getRenderablePatch } from "./diffRendering";
 
 describe("buildPatchCacheKey", () => {
   it("returns a stable cache key for identical content", () => {
@@ -27,6 +27,17 @@ describe("buildPatchCacheKey", () => {
     expect(buildPatchCacheKey(patch, "diff-panel:light")).not.toBe(
       buildPatchCacheKey(patch, "diff-panel:dark"),
     );
+  });
+
+  it("preserves both hash components for whitespace and full UTF-16 content", () => {
+    for (const patch of ["", " \r\n", " +- demo", " \n+ résumé / 𐐀 / 日本語 \n", "+ \ud801"]) {
+      const trimmed = patch.trim();
+      const primary = fnv1a32(trimmed).toString(36);
+      const secondary = fnv1a32(trimmed, 0x9e3779b9, 0x85ebca6b).toString(36);
+      expect(buildPatchCacheKey(patch, "match-test")).toBe(
+        `match-test:${trimmed.length}:${primary}:${secondary}`,
+      );
+    }
   });
 });
 

@@ -7,9 +7,15 @@ import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "./config.ts";
 import * as DocsStore from "./docsStore.ts";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, readFile: vi.fn(actual.readFile) };
+});
 
 const storeLayer = (baseDir: string) =>
   DocsStore.layer.pipe(
@@ -21,7 +27,9 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("DocsStore", (it) =>
   it.effect("creates, reads, and updates documents, persisting them across store instances", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "sparky-docs-roundtrip-" });
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "sparky-docs-roundtrip-",
+      });
 
       const first = yield* DocsStore.DocsStoreService.pipe(Effect.provide(storeLayer(baseDir)));
       const created = yield* first.create({ title: "  Plan  ", markdown: "# Plan\n" });
@@ -58,7 +66,9 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("DocsStore", (it) =>
   it.effect("uses a default title and empty body when a document is created without input", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const baseDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "sparky-docs-defaults-" });
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "sparky-docs-defaults-",
+      });
       const store = yield* DocsStore.DocsStoreService.pipe(Effect.provide(storeLayer(baseDir)));
 
       const created = yield* store.create({});
@@ -92,16 +102,76 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("DocsStore", (it) =>
       );
       const corruptId = "00000000-0000-4000-8000-000000000000";
       yield* Effect.promise(() =>
-        NodeFSP.writeFile(
-          NodePath.join(stateDir, "docs", `${corruptId}.json`),
-          '{"id":',
-          "utf8",
-        ),
+        NodeFSP.writeFile(NodePath.join(stateDir, "docs", `${corruptId}.json`), '{"id":', "utf8"),
       );
 
       expect((yield* store.list()).docs.map((doc) => doc.id)).toEqual([valid.id]);
       const error = yield* store.read({ id: corruptId }).pipe(Effect.flip);
       expect(error.message).toContain("not valid JSON");
+    }),
+  );
+
+  it.effect("bounds concurrent listing reads and keeps equal-time rows in directory order", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "sparky-docs-list-pool-",
+      });
+      const store = yield* DocsStore.DocsStoreService.pipe(Effect.provide(storeLayer(baseDir)));
+      const stateDir = yield* ServerConfig.ServerConfig.pipe(
+        Effect.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), baseDir)),
+        Effect.map((config) => config.stateDir),
+      );
+      const directory = NodePath.join(stateDir, "docs");
+      const timestamp = "2026-01-01T00:00:00.000Z";
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(directory, { recursive: true });
+        for (let index = 0; index < 12; index++) {
+          const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+          await NodeFSP.writeFile(
+            NodePath.join(directory, `${id}.json`),
+            JSON.stringify({
+              id,
+              title: `Document ${index}`,
+              markdown: "test",
+              createdAt: timestamp,
+              updatedAt: timestamp,
+            }),
+            "utf8",
+          );
+        }
+      });
+      const expected = yield* Effect.promise(() => NodeFSP.readdir(directory));
+      const { readFile: originalRead } = yield* Effect.promise(() =>
+        vi.importActual<typeof import("node:fs/promises")>("node:fs/promises"),
+      );
+      let active = 0;
+      let peak = 0;
+      const readSpy = vi
+        .mocked(NodeFSP.readFile)
+        .mockImplementation(async (...args: Parameters<typeof originalRead>) => {
+          if (typeof args[0] !== "string" || NodePath.dirname(args[0]) !== directory) {
+            return originalRead(...args);
+          }
+          active++;
+          peak = Math.max(peak, active);
+          try {
+            await new Promise((resolve) =>
+              setTimeout(resolve, args[0].endsWith("0.json") ? 20 : 1),
+            );
+            return await originalRead(...args);
+          } finally {
+            active--;
+          }
+        });
+      try {
+        const result = yield* store.list();
+        expect(result.docs.map((doc) => `${doc.id}.json`)).toEqual(expected);
+        expect(peak).toBe(4);
+        expect(active).toBe(0);
+      } finally {
+        readSpy.mockRestore();
+      }
     }),
   );
 

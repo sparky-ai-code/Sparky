@@ -28,7 +28,9 @@ export function shouldSampleProcessResources(lastReadAtMs: number, nowMs: number
 
 /** Coalesce rapid reads and background ticks into at most one process scan per interval. */
 export function shouldStartProcessResourceSample(lastStartedAtMs: number, nowMs: number): boolean {
-  return lastStartedAtMs <= 0 || nowMs < lastStartedAtMs || nowMs - lastStartedAtMs >= SAMPLE_INTERVAL_MS;
+  return (
+    lastStartedAtMs <= 0 || nowMs < lastStartedAtMs || nowMs - lastStartedAtMs >= SAMPLE_INTERVAL_MS
+  );
 }
 const RETENTION_MS = 60 * 60_000;
 const MAX_RETAINED_SAMPLES = 20_000;
@@ -133,15 +135,30 @@ export function collectMonitoredSamples(input: {
   return samples;
 }
 
-function trimSamples(
-  samples: ReadonlyArray<ProcessResourceSample>,
+export function appendRetainedProcessSamples(
+  previous: ReadonlyArray<ProcessResourceSample>,
+  incoming: ReadonlyArray<ProcessResourceSample>,
   nowMs: number,
 ): ReadonlyArray<ProcessResourceSample> {
   const minSampledAtMs = nowMs - RETENTION_MS;
-  const retained = samples.filter((sample) => sample.sampledAtMs >= minSampledAtMs);
-  return retained.length <= MAX_RETAINED_SAMPLES
-    ? retained
-    : retained.slice(retained.length - MAX_RETAINED_SAMPLES);
+  const capacity = Math.min(MAX_RETAINED_SAMPLES, previous.length + incoming.length);
+  const retained: ProcessResourceSample[] = [];
+  retained.length = capacity;
+  let start = capacity;
+  // Keep the newest arrivals that still meet the time threshold, without
+  // allocating a concatenated array and then filtering and taking its tail.
+  // Timestamps can run backward after a system clock adjustment.
+  for (const batch of [incoming, previous]) {
+    for (let index = batch.length - 1; index >= 0 && start > 0; index -= 1) {
+      const sample = batch[index]!;
+      if (sample.sampledAtMs >= minSampledAtMs) {
+        start -= 1;
+        retained[start] = sample;
+      }
+    }
+    if (start === 0) break;
+  }
+  return start === 0 ? retained : retained.slice(start);
 }
 
 function summarizeProcesses(
@@ -149,14 +166,17 @@ function summarizeProcesses(
 ): ReadonlyArray<ServerProcessResourceHistorySummary> {
   // Keep just one accumulator per process rather than allocating and sorting
   // a second full copy of its sample history on every diagnostics refresh.
-  const groups = new Map<string, {
-    first: ProcessResourceSample;
-    latest: ProcessResourceSample;
-    sampleCount: number;
-    cpuPercentTotal: number;
-    maxCpuPercent: number;
-    maxRssBytes: number;
-  }>();
+  const groups = new Map<
+    string,
+    {
+      first: ProcessResourceSample;
+      latest: ProcessResourceSample;
+      sampleCount: number;
+      cpuPercentTotal: number;
+      maxCpuPercent: number;
+      maxRssBytes: number;
+    }
+  >();
   for (const sample of samples) {
     const group = groups.get(sample.processKey);
     if (group === undefined) {
@@ -183,23 +203,26 @@ function summarizeProcesses(
   }
 
   return [...groups.entries()]
-    .map(([processKey, group]) => ({
-      processKey,
-      pid: group.latest.pid,
-      ppid: group.latest.ppid,
-      command: group.latest.command,
-      depth: group.latest.depth,
-      isServerRoot: group.latest.isServerRoot,
-      firstSeenAt: group.first.sampledAt,
-      lastSeenAt: group.latest.sampledAt,
-      currentCpuPercent: group.latest.cpuPercent,
-      avgCpuPercent: group.cpuPercentTotal / group.sampleCount,
-      maxCpuPercent: group.maxCpuPercent,
-      cpuSecondsApprox: (group.cpuPercentTotal / 100) * (SAMPLE_INTERVAL_MS / 1_000),
-      currentRssBytes: group.latest.rssBytes,
-      maxRssBytes: group.maxRssBytes,
-      sampleCount: group.sampleCount,
-    }) satisfies ServerProcessResourceHistorySummary)
+    .map(
+      ([processKey, group]) =>
+        ({
+          processKey,
+          pid: group.latest.pid,
+          ppid: group.latest.ppid,
+          command: group.latest.command,
+          depth: group.latest.depth,
+          isServerRoot: group.latest.isServerRoot,
+          firstSeenAt: group.first.sampledAt,
+          lastSeenAt: group.latest.sampledAt,
+          currentCpuPercent: group.latest.cpuPercent,
+          avgCpuPercent: group.cpuPercentTotal / group.sampleCount,
+          maxCpuPercent: group.maxCpuPercent,
+          cpuSecondsApprox: (group.cpuPercentTotal / 100) * (SAMPLE_INTERVAL_MS / 1_000),
+          currentRssBytes: group.latest.rssBytes,
+          maxRssBytes: group.maxRssBytes,
+          sampleCount: group.sampleCount,
+        }) satisfies ServerProcessResourceHistorySummary,
+    )
     .toSorted((left, right) => right.cpuSecondsApprox - left.cpuSecondsApprox);
 }
 
@@ -319,37 +342,39 @@ export const make = Effect.gen(function* () {
       }),
     }));
 
-  const sampleOnce = samplePermit.withPermit(Effect.gen(function* () {
-    const sampledAt = yield* DateTime.now;
-    const sampledAtMs = DateTime.toEpochMillis(sampledAt);
-    if (!shouldStartProcessResourceSample(yield* Ref.get(lastSampleStartedAtMs), sampledAtMs)) {
-      return;
-    }
-    // Record the start before the potentially slow OS query. Concurrent readers
-    // wait for this sample and reuse it rather than spawning duplicate probes.
-    yield* Ref.set(lastSampleStartedAtMs, sampledAtMs);
-    const rows = yield* ProcessDiagnostics.readProcessRows.pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
-    const samples = collectMonitoredSamples({
-      rows,
-      serverPid: process.pid,
-      sampledAt,
-      sampledAtMs,
-    });
-    yield* Ref.update(state, (current) => ({
-      samples: trimSamples([...current.samples, ...samples], sampledAtMs),
-      lastFailure: null,
-    }));
-  }).pipe(
-    Effect.catchTags({
-      ProcessDiagnosticsQueryTimeoutError: recordSamplingFailure,
-      ProcessDiagnosticsQueryFailedError: recordSamplingFailure,
-      ProcessDiagnosticsServerProcessSignalError: recordSamplingFailure,
-      ProcessDiagnosticsNotDescendantError: recordSamplingFailure,
-      ProcessDiagnosticsSignalFailedError: recordSamplingFailure,
-    }),
-  ));
+  const sampleOnce = samplePermit.withPermit(
+    Effect.gen(function* () {
+      const sampledAt = yield* DateTime.now;
+      const sampledAtMs = DateTime.toEpochMillis(sampledAt);
+      if (!shouldStartProcessResourceSample(yield* Ref.get(lastSampleStartedAtMs), sampledAtMs)) {
+        return;
+      }
+      // Record the start before the potentially slow OS query. Concurrent readers
+      // wait for this sample and reuse it rather than spawning duplicate probes.
+      yield* Ref.set(lastSampleStartedAtMs, sampledAtMs);
+      const rows = yield* ProcessDiagnostics.readProcessRows.pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      const samples = collectMonitoredSamples({
+        rows,
+        serverPid: process.pid,
+        sampledAt,
+        sampledAtMs,
+      });
+      yield* Ref.update(state, (current) => ({
+        samples: appendRetainedProcessSamples(current.samples, samples, sampledAtMs),
+        lastFailure: null,
+      }));
+    }).pipe(
+      Effect.catchTags({
+        ProcessDiagnosticsQueryTimeoutError: recordSamplingFailure,
+        ProcessDiagnosticsQueryFailedError: recordSamplingFailure,
+        ProcessDiagnosticsServerProcessSignalError: recordSamplingFailure,
+        ProcessDiagnosticsNotDescendantError: recordSamplingFailure,
+        ProcessDiagnosticsSignalFailedError: recordSamplingFailure,
+      }),
+    ),
+  );
 
   // The monitor service exists for the lifetime of the backend, but process
   // enumeration is needed only while a client is viewing resource history.

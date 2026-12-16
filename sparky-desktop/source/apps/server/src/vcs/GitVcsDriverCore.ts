@@ -30,6 +30,7 @@ import { compactTraceAttributes } from "@sparky/shared/observability";
 import { decodeJsonResult } from "@sparky/shared/schemaJson";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { readGitRefWorktrees } from "./gitRefWorktrees.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -2112,7 +2113,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }),
       );
 
-      const [defaultRef, worktreeList, remoteBranchResult, remoteNamesResult, branchLastCommit] =
+      const [defaultRef, worktreeMap, remoteBranchResult, remoteNamesResult, branchLastCommit] =
         yield* Effect.all(
           [
             executeGit(
@@ -2132,6 +2133,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 timeoutMs: 5_000,
                 allowNonZeroExit: true,
               },
+            ).pipe(
+              Effect.flatMap((result) =>
+                result.exitCode === 0
+                  ? readGitRefWorktrees(result.stdout, fileSystem)
+                  : Effect.succeed(new Map<string, string>()),
+              ),
             ),
             remoteBranchResultEffect,
             remoteNamesResultEffect,
@@ -2157,25 +2164,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         defaultRef.exitCode === 0
           ? defaultRef.stdout.trim().replace(/^refs\/remotes\/origin\//, "")
           : null;
-
-      const worktreeMap = new Map<string, string>();
-      if (worktreeList.exitCode === 0) {
-        let currentPath: string | null = null;
-        for (const line of worktreeList.stdout.split("\n")) {
-          if (line.startsWith("worktree ")) {
-            const candidatePath = line.slice("worktree ".length);
-            const exists = yield* fileSystem.stat(candidatePath).pipe(
-              Effect.map(() => true),
-              Effect.orElseSucceed(() => false),
-            );
-            currentPath = exists ? candidatePath : null;
-          } else if (line.startsWith("branch refs/heads/") && currentPath) {
-            worktreeMap.set(line.slice("branch refs/heads/".length), currentPath);
-          } else if (line === "") {
-            currentPath = null;
-          }
-        }
-      }
 
       const localBranches = Arr.filterMap(localBranchResult.stdout.split("\n"), (line) => {
         const refName = parseBranchLine(line);

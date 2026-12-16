@@ -720,6 +720,39 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
   });
 
   describe("worktree operations", () => {
+    it.effect("lists only live worktree paths for refs, including paths with spaces", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parent = yield* makeTmpDir("git-listed-worktrees-");
+        const live = path.join(parent, "live worktree");
+        const prunable = path.join(parent, "missing-worktree");
+        const detached = path.join(parent, "detached-worktree");
+        yield* git(cwd, ["worktree", "add", "-b", "feature/live", live]);
+        yield* git(cwd, ["worktree", "add", "-b", "feature/missing", prunable]);
+        yield* git(cwd, ["worktree", "add", "--detach", detached]);
+        yield* fileSystem.remove(prunable, { recursive: true });
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        const list = yield* driver.listRefs({ cwd });
+        const worktreeFor = (name: string) => {
+          const listed = list.refs.find((ref) => ref.name === name)?.worktreePath;
+          return listed == null ? listed : path.normalize(listed);
+        };
+        assert.equal(worktreeFor(initialBranch), path.normalize(yield* fileSystem.realPath(cwd)));
+        assert.equal(worktreeFor("feature/live"), path.normalize(yield* fileSystem.realPath(live)));
+        assert.equal(worktreeFor("feature/missing"), null);
+        const detachedPath = path.normalize(yield* fileSystem.realPath(detached));
+        assert.isFalse(
+          list.refs.some(
+            (ref) => ref.worktreePath && path.normalize(ref.worktreePath) === detachedPath,
+          ),
+        );
+      }),
+    );
+
     it.effect("creates and removes a worktree for a new refName", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();

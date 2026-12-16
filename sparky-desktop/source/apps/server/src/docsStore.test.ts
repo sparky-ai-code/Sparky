@@ -157,8 +157,8 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("DocsStore", (it) =>
           active++;
           peak = Math.max(peak, active);
           try {
-            await new Promise((resolve) =>
-              setTimeout(resolve, filePath.endsWith("0.json") ? 20 : 1),
+            await Effect.runPromise(
+              Effect.sleep(filePath.endsWith("0.json") ? "20 millis" : "1 millis"),
             );
             return await originalRead(...args);
           } finally {

@@ -135,15 +135,30 @@ export function collectMonitoredSamples(input: {
   return samples;
 }
 
-function trimSamples(
-  samples: ReadonlyArray<ProcessResourceSample>,
+export function appendRetainedProcessSamples(
+  previous: ReadonlyArray<ProcessResourceSample>,
+  incoming: ReadonlyArray<ProcessResourceSample>,
   nowMs: number,
 ): ReadonlyArray<ProcessResourceSample> {
   const minSampledAtMs = nowMs - RETENTION_MS;
-  const retained = samples.filter((sample) => sample.sampledAtMs >= minSampledAtMs);
-  return retained.length <= MAX_RETAINED_SAMPLES
-    ? retained
-    : retained.slice(retained.length - MAX_RETAINED_SAMPLES);
+  const capacity = Math.min(MAX_RETAINED_SAMPLES, previous.length + incoming.length);
+  const retained: ProcessResourceSample[] = [];
+  retained.length = capacity;
+  let start = capacity;
+  // Keep the newest arrivals that still meet the time threshold, without
+  // allocating a concatenated array and then filtering and taking its tail.
+  // Timestamps can run backward after a system clock adjustment.
+  for (const batch of [incoming, previous]) {
+    for (let index = batch.length - 1; index >= 0 && start > 0; index -= 1) {
+      const sample = batch[index]!;
+      if (sample.sampledAtMs >= minSampledAtMs) {
+        start -= 1;
+        retained[start] = sample;
+      }
+    }
+    if (start === 0) break;
+  }
+  return start === 0 ? retained : retained.slice(start);
 }
 
 interface ProcessSummaryAccumulator {
@@ -344,7 +359,7 @@ export const make = Effect.gen(function* () {
         sampledAtMs,
       });
       yield* Ref.update(state, (current) => ({
-        samples: trimSamples([...current.samples, ...samples], sampledAtMs),
+        samples: appendRetainedProcessSamples(current.samples, samples, sampledAtMs),
         lastFailure: null,
       }));
     }).pipe(

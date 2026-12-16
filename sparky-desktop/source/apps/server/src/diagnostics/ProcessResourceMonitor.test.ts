@@ -21,6 +21,46 @@ describe("ProcessResourceMonitor", () => {
     expect(ProcessResourceMonitor.shouldSampleProcessResources(100_000, 160_001)).toBe(false);
   });
 
+  it("retains newest eligible arrivals across batches and clock adjustments", () => {
+    const now = 10_000_000;
+    const limit = 20_000;
+    const threshold = now - 3_600_000;
+    const sample = (pid: number, sampledAtMs: number) => ({
+      sampledAt: DateTime.makeUnsafe(sampledAtMs),
+      sampledAtMs,
+      processKey: String(pid),
+      pid,
+      ppid: 0,
+      command: "node",
+      cpuPercent: 0,
+      rssBytes: 0,
+      depth: 0,
+      isServerRoot: true,
+    });
+    const previous = Array.from({ length: limit }, (_, index) =>
+      sample(index, index % 13 === 0 ? threshold - 1 : threshold),
+    );
+    const incoming = Array.from({ length: 5000 }, (_, index) =>
+      sample(limit + index, index % 5 === 0 ? threshold - 1 : now - (index % 7)),
+    );
+    const before = previous.slice();
+    const newBefore = incoming.slice();
+    const expected = [...previous, ...incoming]
+      .filter((entry) => entry.sampledAtMs >= threshold)
+      .slice(-limit);
+    const result = ProcessResourceMonitor.appendRetainedProcessSamples(previous, incoming, now);
+    expect(result).toEqual(expected);
+    expect(result.length).toBe(limit);
+    expect(previous).toEqual(before);
+    expect(incoming).toEqual(newBefore);
+    expect(
+      ProcessResourceMonitor.appendRetainedProcessSamples([], [sample(1, threshold)], now),
+    ).toHaveLength(1);
+    expect(
+      ProcessResourceMonitor.appendRetainedProcessSamples([sample(1, threshold - 1)], [], now),
+    ).toHaveLength(0);
+  });
+
   it.effect("places a sample at the window end in the final resource bucket", () =>
     Effect.sync(() => {
       const readAt = DateTime.makeUnsafe("2026-05-05T10:00:20.000Z");

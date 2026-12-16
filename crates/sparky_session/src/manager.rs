@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
 use tokio::fs::{self, OpenOptions};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
@@ -525,12 +525,14 @@ impl SessionManager {
     pub async fn rewrite_session_file(&self) -> anyhow::Result<()> {
         let file_lock = Arc::clone(&self.file_lock);
         let _guard = file_lock.lock().await;
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(true)
             .open(&self.session_file)
             .await?;
+        // Batch short JSONL records to avoid submitting an async file write per line.
+        let mut file = BufWriter::with_capacity(64 * 1024, file);
         file.write_all(format!("{}\n", serde_json::to_string(&self.header)?).as_bytes())
             .await?;
         for entry in &self.entries {
@@ -538,7 +540,7 @@ impl SessionManager {
                 .await?;
         }
         file.flush().await?;
-        file.sync_all().await?;
+        file.get_ref().sync_all().await?;
         Ok(())
     }
 

@@ -3,6 +3,40 @@ use sparky_session::{SessionEntry, SessionManager};
 use tempfile::tempdir;
 
 #[tokio::test]
+async fn buffered_rewrite_preserves_exact_jsonl_and_resumes_large_entries() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    session
+        .append_message(Message::user("before"))
+        .await
+        .unwrap();
+    let large = "海外✨\n\t\\quoted\"".repeat(8_000);
+    session
+        .append_message(Message::user(large.clone()))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::user("after"))
+        .await
+        .unwrap();
+
+    let original = tokio::fs::read(session.session_file()).await.unwrap();
+    session.rewrite_session_file().await.unwrap();
+    let rewritten = tokio::fs::read(session.session_file()).await.unwrap();
+    assert_eq!(rewritten, original);
+
+    let reloaded = SessionManager::load(cwd, session.session_id())
+        .await
+        .unwrap();
+    let messages = reloaded.build_context_messages();
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0].text(), "before");
+    assert_eq!(messages[1].text(), large);
+    assert_eq!(messages[2].text(), "after");
+}
+
+#[tokio::test]
 async fn test_session_manager_flow() {
     let dir = tempdir().unwrap();
     let cwd = dir.path().to_str().unwrap();

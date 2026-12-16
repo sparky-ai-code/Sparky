@@ -308,6 +308,69 @@ describe("composerDraftStore syncPersistedAttachments", () => {
     removeLocalStorageItem(COMPOSER_DRAFT_STORAGE_KEY);
   });
 
+  it("restores base64 image bytes and percent-encoded text, omitting unreadable attachments", async () => {
+    const persistApi = useComposerDraftStore.persist as unknown as {
+      getOptions: () => {
+        merge: (
+          persistedState: unknown,
+          currentState: ReturnType<typeof useComposerDraftStore.getState>,
+        ) => ReturnType<typeof useComposerDraftStore.getState>;
+      };
+    };
+    const mergedState = persistApi.getOptions().merge(
+      {
+        draftsByThreadId: {
+          [threadId]: {
+            prompt: "Look at these files",
+            attachments: [
+              {
+                id: "png",
+                name: "bytes.png",
+                mimeType: "image/png",
+                sizeBytes: 4,
+                dataUrl: "data:image/png;base64,AP8Q IA==",
+              },
+              {
+                id: "gif",
+                name: "bytes.gif",
+                mimeType: "image/gif",
+                sizeBytes: 2,
+                dataUrl: "data:image/gif;base64,/wA",
+              },
+              {
+                id: "bad",
+                name: "bad.png",
+                mimeType: "image/png",
+                sizeBytes: 1,
+                dataUrl: "data:image/png;base64,%%%",
+              },
+              {
+                id: "svg",
+                name: "note.svg",
+                mimeType: "image/svg+xml",
+                sizeBytes: 6,
+                dataUrl: "data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E",
+              },
+            ],
+          },
+        },
+        draftThreadsByThreadId: {},
+        projectDraftThreadIdByProjectKey: {},
+      },
+      useComposerDraftStore.getInitialState(),
+    );
+    const images = mergedState.draftsByThreadKey[threadKeyFor(threadId)]?.images ?? [];
+    expect(images.map(({ id }) => id)).toEqual(["png", "gif", "svg"]);
+    const [png, gif, svg] = images.filter((attachment) => attachment.type === "image");
+    expect(png?.file.name).toBe("bytes.png");
+    expect(png?.file.type).toBe("image/png");
+    expect(new Uint8Array(await png!.file.arrayBuffer())).toEqual(Uint8Array.of(0, 255, 16, 32));
+    expect(gif?.file.type).toBe("image/gif");
+    expect(new Uint8Array(await gif!.file.arrayBuffer())).toEqual(Uint8Array.of(255, 0));
+    expect(svg?.file.type).toBe("image/svg+xml");
+    expect(await svg?.file.text()).toBe("<svg/>");
+  });
+
   it("treats malformed persisted draft storage as empty", async () => {
     const image = makeImage({
       id: "img-persisted",
@@ -1275,9 +1338,9 @@ describe("composerDraftStore modelSelection", () => {
       { instanceId: CODEX_INSTANCE, model: "gpt-6-luna", persistSticky: true },
     );
 
-    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE]).toEqual(
-      modelSelection(CODEX_DRIVER, "gpt-6-luna", { reasoningEffort: "high" }),
-    );
+    expect(
+      draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider[CODEX_INSTANCE],
+    ).toEqual(modelSelection(CODEX_DRIVER, "gpt-6-luna", { reasoningEffort: "high" }));
     expect(useComposerDraftStore.getState().stickyModelSelectionByProvider[CODEX_INSTANCE]).toEqual(
       modelSelection(CODEX_DRIVER, "gpt-6-luna", { reasoningEffort: "high" }),
     );

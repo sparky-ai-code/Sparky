@@ -2096,6 +2096,7 @@ describe("visual replies in the timeline", () => {
         text: id,
         turnId: turnId as never,
         createdAt,
+        updatedAt: createdAt,
         streaming: false,
       },
     });

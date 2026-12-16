@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef, scopeThreadRef } from "@sparky/client-runtime/environment";
 import { EnvironmentId, UNSCOPED_CHAT_PROJECT_ID, type CommanderIcon } from "@sparky/contracts";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -12,16 +13,19 @@ import {
   type ReactNode,
 } from "react";
 
+import { environmentCatalog } from "../../connection/catalog";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useCommanderActions } from "../../hooks/useCommanderActions";
 import { useHandleNewThread } from "../../hooks/useHandleNewThread";
 import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
 import { startNewThreadFromContext } from "../../lib/chatThreadActions";
-import { useProjects, useThreadShells } from "../../state/entities";
+import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { environmentThreadShells } from "../../state/threads";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { chatRouteTargetFromMatch, findChatRouteMatch } from "./retainedChatStage.logic";
+import { createThreadTabShellsAtom } from "./threadTabShells";
 import {
   nextThreadTabOnClose,
   normalizeOpenThreadTabs,
@@ -84,7 +88,6 @@ export function ThreadTabsProvider({ children }: { readonly children: ReactNode 
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { handleNewThread, ...newChatContext } = useHandleNewThread();
   const drafts = useComposerDraftStore((state) => state.draftThreadsByThreadKey);
-  const shellRows = useThreadShells();
   const { environmentId: commanderEnvironmentId, commanderIcons } = useCommanderActions();
   const projects = useProjects();
   const [savedTabs, setSavedTabs] = useState(restoreOpenTabs);
@@ -100,31 +103,22 @@ export function ThreadTabsProvider({ children }: { readonly children: ReactNode 
   }, [drafts, route]);
   const activeKey = active ? threadTabKey(active) : null;
 
+  const expected = useMemo(
+    () => (active ? rememberThreadTab(savedTabs, active) : savedTabs),
+    [active, savedTabs],
+  );
+  const shellsAtom = useMemo(
+    () =>
+      createThreadTabShellsAtom(
+        [...expected, ...closedTabs].map((tab) => tab.threadRef),
+        environmentCatalog.catalogValueAtom,
+        environmentThreadShells.threadShellAtom,
+      ),
+    [expected, closedTabs],
+  );
+  const shells = useAtomValue(shellsAtom);
   const { tabs, recentlyClosed } = useMemo(() => {
-    const expected = active ? rememberThreadTab(savedTabs, active) : savedTabs;
     // Resolve metadata only from live workspace state, never persisted labels or content.
-    const knownKeys = new Set([...expected, ...closedTabs].map(threadTabKey));
-    const shells = new Map(
-      shellRows
-        .filter((shell) =>
-          knownKeys.has(
-            threadTabKey({
-              kind: "server",
-              threadRef: scopeThreadRef(shell.environmentId, shell.id),
-            }),
-          ),
-        )
-        .map(
-          (shell) =>
-            [
-              threadTabKey({
-                kind: "server",
-                threadRef: scopeThreadRef(shell.environmentId, shell.id),
-              }),
-              shell,
-            ] as const,
-        ),
-    );
     const findProjectName = (environmentId: EnvironmentId, projectId: string) =>
       projects.find(
         (project) => project.environmentId === environmentId && project.id === projectId,
@@ -168,14 +162,13 @@ export function ThreadTabsProvider({ children }: { readonly children: ReactNode 
       }),
     };
   }, [
-    active,
     closedTabs,
     commanderEnvironmentId,
     commanderIcons,
     drafts,
+    expected,
     projects,
-    savedTabs,
-    shellRows,
+    shells,
   ]);
 
   const currentTab = tabs.find((tab) => tab.key === activeKey);

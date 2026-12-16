@@ -117,12 +117,22 @@ fn parse_skill_metadata(content: &str, path: &Path) -> (String, String) {
     (name, description)
 }
 
-fn escape_xml_attribute(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+fn push_escaped_xml_attribute(output: &mut String, value: &str) {
+    let mut start = 0;
+    for (index, byte) in value.bytes().enumerate() {
+        let replacement = match byte {
+            b'&' => "&amp;",
+            b'"' => "&quot;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            _ => continue,
+        };
+        // An ASCII match is always a valid UTF-8 boundary.
+        output.push_str(&value[start..index]);
+        output.push_str(replacement);
+        start = index + 1;
+    }
+    output.push_str(&value[start..]);
 }
 
 const PLAN_SYSTEM_PROMPT: &str = r#"You are Sparky in Plan mode: a careful planning assistant for a local software project.
@@ -848,11 +858,11 @@ Do not provide a long play-by-play of tool calls.\n\
         if !ctx_files.is_empty() {
             prompt.push_str("\n\n<project_context>\n");
             for cf in ctx_files {
-                prompt.push_str(&format!(
-                    "<project_instructions path=\"{}\">\n{}\n</project_instructions>\n",
-                    escape_xml_attribute(&cf.path),
-                    cf.content
-                ));
+                prompt.push_str("<project_instructions path=\"");
+                push_escaped_xml_attribute(&mut prompt, &cf.path);
+                prompt.push_str("\">\n");
+                prompt.push_str(&cf.content);
+                prompt.push_str("\n</project_instructions>\n");
             }
             prompt.push_str("</project_context>\n");
         }
@@ -861,12 +871,13 @@ Do not provide a long play-by-play of tool calls.\n\
         if !skills.is_empty() {
             prompt.push_str("\n\n<available_skills>\n");
             for skill in skills {
-                prompt.push_str(&format!(
-                    "<skill name=\"{}\" description=\"{}\" path=\"{}\" />\n",
-                    escape_xml_attribute(&skill.name),
-                    escape_xml_attribute(&skill.description),
-                    escape_xml_attribute(&skill.path)
-                ));
+                prompt.push_str("<skill name=\"");
+                push_escaped_xml_attribute(&mut prompt, &skill.name);
+                prompt.push_str("\" description=\"");
+                push_escaped_xml_attribute(&mut prompt, &skill.description);
+                prompt.push_str("\" path=\"");
+                push_escaped_xml_attribute(&mut prompt, &skill.path);
+                prompt.push_str("\" />\n");
             }
             prompt.push_str("</available_skills>\n");
         }
@@ -889,6 +900,56 @@ Do not provide a long play-by-play of tool calls.\n\
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xml_attribute_appending_preserves_the_exact_escaping() {
+        for value in [
+            "",
+            "spaces and plain words",
+            "🪐café عربية",
+            "&\"<>",
+            "' &amp; \r\n",
+            "a&é\u{0}",
+        ] {
+            let expected = value
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            let mut combined = String::from("prefix:");
+            push_escaped_xml_attribute(&mut combined, value);
+            assert_eq!(combined, format!("prefix:{expected}"));
+        }
+    }
+
+    #[tokio::test]
+    async fn generated_prompt_keeps_raw_context_and_escaped_catalog_attributes() {
+        let directory = tempfile::tempdir().unwrap();
+        let skill_path = directory.path().join(".agents/skills/sample");
+        std::fs::create_dir_all(&skill_path).unwrap();
+        std::fs::write(
+            directory.path().join("AGENTS.md"),
+            "Sample project text: café & <demo>.",
+        )
+        .unwrap();
+        std::fs::write(
+            skill_path.join("SKILL.md"),
+            "---\nname: sample & test\ndescription: Compare \"quoted\" & café <test>.\n---\nDo not inject the body.",
+        )
+        .unwrap();
+
+        let rendered = PromptBuilder::new(directory.path().to_string_lossy())
+            .with_plan_mode(true)
+            .build()
+            .await;
+        assert!(rendered.contains(
+            "<project_instructions path=\"AGENTS.md\">\nSample project text: café & <demo>.\n</project_instructions>\n"
+        ));
+        assert!(rendered.contains(
+            "<skill name=\"sample &amp; test\" description=\"Compare &quot;quoted&quot; &amp; café &lt;test&gt;.\" path=\".agents/skills/sample/SKILL.md\" />\n"
+        ));
+        assert!(!rendered.contains("Do not inject the body."));
+    }
 
     #[tokio::test]
     async fn build_uses_one_workspace_inventory_for_context_and_skills() {

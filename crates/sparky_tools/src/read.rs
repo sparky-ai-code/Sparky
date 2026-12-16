@@ -2,6 +2,7 @@ use crate::path_guard::canonicalize_existing;
 use crate::tool::{truncate_output, Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
+use std::fmt::Write as _;
 use tokio::fs::File;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -106,10 +107,15 @@ impl Tool for ReadTool {
                 .unwrap_or_default()
         ));
 
-        let mut lines = BufReader::new(file).lines();
+        let mut reader = BufReader::new(file);
+        let mut line = String::new();
         let mut line_number = 0usize;
         let mut found = false;
-        while let Some(line) = lines.next_line().await? {
+        loop {
+            line.clear();
+            if reader.read_line(&mut line).await? == 0 {
+                break;
+            }
             line_number += 1;
             if line_number < start {
                 continue;
@@ -118,15 +124,21 @@ impl Tool for ReadTool {
                 break;
             }
             found = true;
-            let formatted = format!("{:4}: {}\n", line_number, line);
-            if output.len() + formatted.len() > self.output_limit {
+            // Match Lines::next_line: strip CR only when it precedes a newline.
+            let text = line
+                .strip_suffix('\n')
+                .map(|line| line.strip_suffix('\r').unwrap_or(line))
+                .unwrap_or(&line);
+            let line_number_width = 4.max(line_number.ilog10() as usize + 1);
+            let row_bytes = line_number_width + 3 + text.len(); // ": " and newline
+            if output.len() + row_bytes > self.output_limit {
                 output.push_str(&format!(
                     "\n[Output truncated at {} bytes]\n",
                     self.output_limit
                 ));
                 break;
             }
-            output.push_str(&formatted);
+            writeln!(output, "{line_number:4}: {text}").expect("formatting into String");
         }
 
         if !found {

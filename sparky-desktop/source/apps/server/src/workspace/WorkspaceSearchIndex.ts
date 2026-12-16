@@ -156,10 +156,17 @@ function mapMixedSearchResult(
 }
 
 function withDirectoryAncestors(entries: ReadonlyArray<ProjectEntry>): ProjectEntry[] {
-  const entryByPath = new Map(entries.map((entry) => [entry.path, entry]));
+  const entryByPath = new Map<string, ProjectEntry>();
+  for (const entry of entries) {
+    entryByPath.set(entry.path, entry);
+  }
+  const visitedParents = new Set<string>();
   for (const entry of entries) {
     let parentPath = parentPathOf(entry.path);
-    while (parentPath) {
+    while (parentPath && !visitedParents.has(parentPath)) {
+      // An explicit directory in the native result may still lack ancestors.
+      // Only stop at paths whose ancestor chain was already walked here.
+      visitedParents.add(parentPath);
       if (!entryByPath.has(parentPath)) {
         entryByPath.set(parentPath, { path: parentPath, kind: "directory" });
       }

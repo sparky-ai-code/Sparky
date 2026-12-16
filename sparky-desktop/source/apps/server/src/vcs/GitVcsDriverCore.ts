@@ -2113,7 +2113,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }),
       );
 
-      const [defaultRef, worktreeMap, remoteBranchResult, remoteNamesResult, branchLastCommit] =
+      const [defaultRef, worktreeList, remoteBranchResult, remoteNamesResult, branchLastCommit] =
         yield* Effect.all(
           [
             executeGit(
@@ -2133,12 +2133,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 timeoutMs: 5_000,
                 allowNonZeroExit: true,
               },
-            ).pipe(
-              Effect.flatMap((result) =>
-                result.exitCode === 0
-                  ? readGitRefWorktrees(result.stdout, fileSystem)
-                  : Effect.succeed(new Map<string, string>()),
-              ),
             ),
             remoteBranchResultEffect,
             remoteNamesResultEffect,
@@ -2164,6 +2158,11 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         defaultRef.exitCode === 0
           ? defaultRef.stdout.trim().replace(/^refs\/remotes\/origin\//, "")
           : null;
+
+      const worktreeMap =
+        worktreeList.exitCode === 0
+          ? yield* readGitRefWorktrees(worktreeList.stdout, fileSystem)
+          : new Map<string, string>();
 
       const localBranches = Arr.filterMap(localBranchResult.stdout.split("\n"), (line) => {
         const refName = parseBranchLine(line);

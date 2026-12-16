@@ -4,6 +4,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
+import * as Exit from "effect/Exit";
 import * as PlatformError from "effect/PlatformError";
 
 import { readGitRefWorktrees } from "./gitRefWorktrees.ts";
@@ -101,4 +102,39 @@ it.effect("limits simultaneous stats and keeps the last existing path in Git ord
       ],
     );
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("cancels the four in-flight stats without starting pending paths", () =>
+  Effect.gen(function* () {
+    const concurrent = yield* Deferred.make<void>();
+    const started: string[] = [];
+    const pending = new Set<string>();
+    const worktrees = Array.from(
+      { length: 8 },
+      (_, i) => `worktree /worktree-${i}\nbranch refs/heads/branch-${i}\n`,
+    ).join("\n");
+
+    const lookup = yield* readGitRefWorktrees(worktrees, {
+      stat: (path) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => {
+            started.push(path);
+            pending.add(path);
+          }),
+          () =>
+            Effect.gen(function* () {
+              if (pending.size === 4) yield* Deferred.succeed(concurrent, undefined);
+              return yield* Effect.never;
+            }),
+          () => Effect.sync(() => pending.delete(path)),
+        ),
+    }).pipe(Effect.forkScoped);
+
+    yield* Deferred.await(concurrent);
+    assert.equal(started.length, 4);
+    yield* Fiber.interrupt(lookup);
+    assert.isTrue(Exit.isFailure(yield* Fiber.await(lookup)));
+    assert.deepEqual([...pending], []);
+    assert.equal(started.length, 4);
+  }),
 );

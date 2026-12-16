@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, describe } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -12,7 +14,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 import { GitCommandError } from "@sparky/contracts";
 import { ServerConfig } from "../config.ts";
-import { splitNullSeparatedGitStdoutPaths } from "./GitVcsDriverCore.ts";
+import { makeGitVcsDriverCore, splitNullSeparatedGitStdoutPaths } from "./GitVcsDriverCore.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 
 const ServerConfigLayer = ServerConfig.layerTest(process.cwd(), {
@@ -750,6 +752,72 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
             (ref) => ref.worktreePath && path.normalize(ref.worktreePath) === detachedPath,
           ),
         );
+      }),
+    );
+
+    it.effect("interrupts branch listing and releases all active worktree path stats", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* makeTmpDir("git-interrupted-worktrees-");
+        for (let i = 0; i < 7; i++) {
+          yield* git(cwd, ["worktree", "add", "-b", `worktree/${i}`, path.join(root, String(i))]);
+        }
+        const entered = yield* Deferred.make<void>();
+        const reopen = yield* Deferred.make<void>();
+        const workersFinalizing = yield* Deferred.make<void>();
+        const releaseFinalizers = yield* Deferred.make<void>();
+        let finalizers = 0;
+        let interruptFinished = false;
+        const active = new Set<string>();
+        const seen: string[] = [];
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fileSystem,
+            stat: (target) =>
+              Effect.acquireUseRelease(
+                Effect.sync(() => {
+                  seen.push(target);
+                  active.add(target);
+                }),
+                () =>
+                  Effect.gen(function* () {
+                    if (active.size === 4) yield* Deferred.succeed(entered, undefined);
+                    yield* Deferred.await(reopen);
+                    return yield* fileSystem.stat(target);
+                  }),
+                () =>
+                  Effect.gen(function* () {
+                    if (++finalizers === 4) yield* Deferred.succeed(workersFinalizing, undefined);
+                    yield* Deferred.await(releaseFinalizers);
+                    active.delete(target);
+                  }),
+              ),
+          }),
+          Effect.provide(ServerConfigLayer),
+        );
+        const listing = yield* driver.listRefs({ cwd }).pipe(Effect.forkScoped);
+        yield* Deferred.await(entered);
+        assert.equal(seen.length, 4);
+        const interrupt = yield* Fiber.interrupt(listing).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              interruptFinished = true;
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(workersFinalizing);
+        const returnedBeforeCleanup = interruptFinished;
+        yield* Deferred.succeed(releaseFinalizers, undefined);
+        yield* Fiber.join(interrupt);
+        assert.isFalse(returnedBeforeCleanup);
+        assert.deepEqual([...active], []);
+        yield* Deferred.succeed(reopen, undefined);
+        yield* Effect.yieldNow;
+        assert.equal(seen.length, 4);
       }),
     );
 

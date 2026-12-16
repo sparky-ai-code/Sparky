@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 
 const WORKTREE_PATH_PREFIX = "worktree ";
 const BRANCH_PREFIX = "branch refs/heads/";
@@ -46,9 +47,23 @@ export const readGitRefWorktrees = Effect.fn("readGitRefWorktrees")(function* (
 
   // Collect results in Git's order, not in the order the filesystem answered.
   // The last existing path for a repeated branch must still win.
-  const found = yield* Effect.forEach(worktrees, ({ path }) => exists(path), {
-    concurrency: STAT_CONCURRENCY,
+  const found: boolean[] = [];
+  let next = 0;
+  const worker = Effect.gen(function* () {
+    while (next < worktrees.length) {
+      const index = next++;
+      found[index] = yield* exists(worktrees[index]!.path);
+    }
   });
+  // Own the whole worker pool for this listing. On cancellation, signal all
+  // workers before waiting for cleanup so none pick up pending paths.
+  yield* Effect.acquireUseRelease(
+    Effect.forEach(Array.from({ length: Math.min(worktrees.length, STAT_CONCURRENCY) }), () =>
+      Effect.forkDetach(worker),
+    ),
+    (workers) => Effect.forEach(workers, Fiber.join, { concurrency: "unbounded", discard: true }),
+    Fiber.interruptAll,
+  );
   for (const [index, { path, branches }] of worktrees.entries()) {
     if (!found[index]) continue;
     for (const branch of branches) refs.set(branch, path);

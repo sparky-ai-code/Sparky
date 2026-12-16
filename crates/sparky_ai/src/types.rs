@@ -144,13 +144,27 @@ impl Message {
                 return result.output.clone();
             }
         }
-        let mut parts = Vec::new();
-        for part in &self.content {
-            if let ContentPart::Text { text } = part {
-                parts.push(text.as_str());
-            }
+        let mut parts = self.content.iter().filter_map(|part| match part {
+            ContentPart::Text { text } => Some(text),
+            _ => None,
+        });
+        let Some(first) = parts.next() else {
+            return String::new();
+        };
+        let Some(second) = parts.next() else {
+            return first.clone();
+        };
+
+        let extra_bytes = parts.clone().map(|text| 1 + text.len()).sum::<usize>();
+        let mut text = String::with_capacity(first.len() + 1 + second.len() + extra_bytes);
+        text.push_str(first);
+        text.push('\n');
+        text.push_str(second);
+        for part in parts {
+            text.push('\n');
+            text.push_str(part);
         }
-        parts.join("\n")
+        text
     }
 
     /// Conservative local estimate used before sending a request. This is

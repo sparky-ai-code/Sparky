@@ -336,6 +336,28 @@ async fn edit_rejects_an_empty_target_without_modifying_the_file() {
 }
 
 #[tokio::test]
+async fn read_preserves_mixed_line_endings_and_wide_number_format() {
+    let workspace = tempdir().unwrap();
+    let cwd = workspace.path().to_str().unwrap();
+    let path = workspace.path().join("examples.txt");
+    let mut content = "skip me\r\n".repeat(9_998);
+    content.push_str("café\r\n\nlast line\r");
+    std::fs::write(&path, content).unwrap();
+    let result = ReadTool::new(512)
+        .execute(
+            serde_json::json!({ "path": "examples.txt", "start_line": 9_999, "end_line": 10_001 }),
+            cwd,
+        )
+        .await
+        .unwrap();
+    assert!(!result.is_error);
+    assert_eq!(
+        result.output,
+        "File: examples.txt (starting at line 9999, through line 10001)\n\n9999: café\n10000: \n10001: last line\r\n"
+    );
+}
+
+#[tokio::test]
 async fn read_reports_line_ranges_beyond_end_of_file() {
     let dir = tempdir().unwrap();
     let cwd = dir.path().to_str().unwrap();

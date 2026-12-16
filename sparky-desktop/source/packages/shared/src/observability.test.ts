@@ -134,6 +134,34 @@ describe("observability", () => {
     );
   });
 
+  it("preserves scalar values and isolates cycle tracking between top-level attributes", () => {
+    const shared = { message: "started", count: 3 };
+    const nested = { first: shared, second: shared, omitted: undefined };
+    const attributes = {
+      missing: undefined,
+      present: null,
+      duration: 123n,
+      first: shared,
+      second: shared,
+      nested,
+      tuple: [false, undefined, 1n],
+    };
+    assert.deepStrictEqual(compactTraceAttributes(attributes), {
+      present: null,
+      duration: "123",
+      first: { message: "started", count: 3 },
+      second: { message: "started", count: 3 },
+      nested: {
+        first: { message: "started", count: 3 },
+        second: "[Circular]",
+        omitted: null,
+      },
+      tuple: [false, null, "1"],
+    });
+    assert.strictEqual(attributes.nested.first, shared);
+    assert.strictEqual(attributes.nested.second, shared);
+  });
+
   it("normalizes invalid dates without throwing", () => {
     // @effect-diagnostics-next-line globalDate:off
     const invalidDate = new Date("not-a-real-date");

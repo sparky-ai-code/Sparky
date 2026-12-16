@@ -47,22 +47,32 @@ function isTableDelimiter(line: string): boolean {
 export function markdownToSpeechText(markdown: string): string {
   let text = markdown.replace(/\r\n?/g, "\n");
 
-  text = stripFencedBlocks(text);
-  text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
-  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  // Most prose replies have no fences, links or tables. Do not split or walk
+  // every line for an absent construct, especially for long read-aloud replies.
+  if (text.includes("```") || text.includes("~~~")) {
+    text = stripFencedBlocks(text);
+  }
+  if (text.includes("](")) {
+    text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+    text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  }
   // Match code spans before tags so a compact comparison isn't mistaken for markup.
   // Quoted attribute values can themselves contain angle brackets.
-  text = text.replace(
-    /`([^`]*)`|<[!?][^<>]*>|<\/?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>/g,
-    (_, code: string | undefined) => code ?? " ",
-  );
+  if (/[`<]/.test(text)) {
+    text = text.replace(
+      /`([^`]*)`|<[!?][^<>]*>|<\/?[A-Za-z](?:[^<>"']|"[^"]*"|'[^']*')*>/g,
+      (_, code: string | undefined) => code ?? " ",
+    );
+  }
 
   text = text.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, "");
-  text = text
-    .split("\n")
-    .map((line) => (isTableDelimiter(line) ? " " : line))
-    .join("\n");
-  text = text.replace(/\|/g, " ");
+  if (text.includes("|")) {
+    text = text
+      .split("\n")
+      .map((line) => (isTableDelimiter(line) ? " " : line))
+      .join("\n")
+      .replace(/\|/g, " ");
+  }
   text = text.replace(/\*+|~~|__/g, "");
 
   return text.replace(/\s+/g, " ").trim();

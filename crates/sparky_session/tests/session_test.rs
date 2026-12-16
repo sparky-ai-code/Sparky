@@ -324,3 +324,38 @@ async fn complete_tool_calls_are_not_modified_and_orphan_results_are_removed() {
     assert_eq!(context.len(), 2);
     assert_eq!(context[1].tool_result.as_ref().unwrap().output, "ready");
 }
+
+#[tokio::test]
+async fn restores_only_the_selected_branch_before_and_after_reload() {
+    let dir = tempdir().unwrap();
+    let cwd = dir.path().to_str().unwrap();
+    let mut session = SessionManager::create_new(cwd, None).await.unwrap();
+    let root = session
+        .append_message(Message::user("shared root"))
+        .await
+        .unwrap();
+    session
+        .append_message(Message::user("abandoned branch"))
+        .await
+        .unwrap();
+
+    session
+        .append_entry(SessionEntry::Message {
+            id: uuid::Uuid::new_v4().to_string(),
+            parent_id: Some(root),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            message: Message::user("selected branch"),
+        })
+        .await
+        .unwrap();
+    let session_id = session.session_id().to_owned();
+    let reloaded = SessionManager::load(cwd, &session_id).await.unwrap();
+
+    for model in [&session, &reloaded] {
+        assert_eq!(model.entry_count(), 3);
+        let context = model.build_context_messages();
+        assert_eq!(context.len(), 2);
+        assert_eq!(context[0].text(), "shared root");
+        assert_eq!(context[1].text(), "selected branch");
+    }
+}

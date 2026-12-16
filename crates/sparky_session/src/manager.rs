@@ -364,18 +364,29 @@ impl SessionManager {
         const INTERRUPTED_TOOL_RESULT: &str =
             "Tool execution was interrupted before a result was recorded. Do not assume the tool completed; retry it if it is still needed.";
 
-        fn flush_missing(output: &mut Vec<Message>, pending: &mut Vec<String>) {
-            for tool_call_id in pending.drain(..) {
+        fn flush_missing(
+            output: &mut Vec<Message>,
+            assistant_index: usize,
+            pending: &mut Vec<usize>,
+        ) {
+            for call_index in pending.drain(..) {
+                let calls = output[assistant_index]
+                    .tool_calls
+                    .as_deref()
+                    .unwrap_or_default();
                 output.push(Message::tool_result(
-                    tool_call_id,
+                    calls[call_index].id.clone(),
                     INTERRUPTED_TOOL_RESULT,
                     true,
                 ));
             }
         }
 
-        let mut repaired = Vec::with_capacity(messages.len());
-        let mut pending_tool_calls = Vec::<String>::new();
+        let mut repaired = Vec::<Message>::with_capacity(messages.len());
+        // Keep indices into the already-owned assistant message; allocating a
+        // new ID is necessary only when we synthesize a missing result.
+        let mut assistant_index = 0;
+        let mut pending_tool_calls = Vec::<usize>::new();
 
         for message in messages {
             match &message.role {
@@ -385,35 +396,37 @@ impl SessionManager {
                         // valid provider history and cannot satisfy any call.
                         continue;
                     };
-                    if let Some(index) = pending_tool_calls
-                        .iter()
-                        .position(|id| id == &result.tool_call_id)
-                    {
-                        pending_tool_calls.remove(index);
-                        repaired.push(message);
+                    if !pending_tool_calls.is_empty() {
+                        let calls = repaired[assistant_index]
+                            .tool_calls
+                            .as_deref()
+                            .unwrap_or_default();
+                        if let Some(index) = pending_tool_calls
+                            .iter()
+                            .position(|&call_index| calls[call_index].id == result.tool_call_id)
+                        {
+                            pending_tool_calls.remove(index);
+                            repaired.push(message);
+                        }
                     }
                     // Drop orphan/duplicate tool results: upstream providers
                     // reject them just as they reject missing results.
                 }
                 Role::Assistant => {
-                    flush_missing(&mut repaired, &mut pending_tool_calls);
-                    pending_tool_calls = message
-                        .tool_calls
-                        .as_deref()
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|call| call.id.clone())
-                        .collect();
+                    flush_missing(&mut repaired, assistant_index, &mut pending_tool_calls);
+                    assistant_index = repaired.len();
+                    pending_tool_calls
+                        .extend(0..message.tool_calls.as_deref().unwrap_or_default().len());
                     repaired.push(message);
                 }
                 _ => {
-                    flush_missing(&mut repaired, &mut pending_tool_calls);
+                    flush_missing(&mut repaired, assistant_index, &mut pending_tool_calls);
                     repaired.push(message);
                 }
             }
         }
 
-        flush_missing(&mut repaired, &mut pending_tool_calls);
+        flush_missing(&mut repaired, assistant_index, &mut pending_tool_calls);
         repaired
     }
 

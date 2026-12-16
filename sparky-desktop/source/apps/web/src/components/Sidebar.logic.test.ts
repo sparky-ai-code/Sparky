@@ -16,6 +16,7 @@ import {
   isProjectFreeChatThread,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
+  getFirstItemByPreferredIds,
   partitionSidebarThreadsByScope,
   resolveProjectStatusIndicator,
   resolveSidebarNewThreadSeedContext,
@@ -573,6 +574,28 @@ describe("orderItemsByPreferredIds", () => {
       "physical-a",
       "physical-b",
     ]);
+  });
+});
+
+describe("getFirstItemByPreferredIds", () => {
+  const a = { key: "physical-a", aliases: ["physical-a", "legacy-shared"] };
+  const b = { key: "physical-b", aliases: ["physical-b", "legacy-shared"] };
+  const c = { key: "physical-c", aliases: [] };
+  const choose = (items: readonly (typeof a)[], preferredIds: readonly string[]) =>
+    getFirstItemByPreferredIds({
+      items,
+      preferredIds,
+      getId: (item) => item.key,
+      getPreferenceIds: (item) => item.aliases,
+    });
+  it("uses the earliest matching preference and preserves item order for shared aliases", () => {
+    expect(choose([a, b, c], ["missing", "physical-b", "legacy-shared"])).toBe(b);
+    expect(choose([a, b, c], ["legacy-shared", "legacy-shared", "physical-b"])).toBe(a);
+  });
+  it("falls back to the first existing row without treating empty aliases as canonical keys", () => {
+    expect(choose([b, a, c], ["stale", "physical-c"])).toBe(b);
+    expect(choose([b, a, c], [])).toBe(b);
+    expect(choose([], ["physical-a"])).toBeUndefined();
   });
 });
 

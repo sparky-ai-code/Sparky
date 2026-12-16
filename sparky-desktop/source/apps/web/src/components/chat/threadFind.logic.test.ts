@@ -32,6 +32,13 @@ describe("findThreadFindOccurrences", () => {
       { start: 3, end: 4 },
     ]);
   });
+
+  it("preserves per-code-point fold semantics and supplementary UTF-16 offsets", () => {
+    expect(findThreadFindOccurrences("ΟΣ 𐐀A", "σ")).toEqual([{ start: 1, end: 2 }]);
+    expect(findThreadFindOccurrences("ΟΣ 𐐀A", "ς")).toEqual([]);
+    expect(findThreadFindOccurrences("ΟΣ 𐐀A", "𐐨a")).toEqual([{ start: 3, end: 6 }]);
+    expect(findThreadFindOccurrences("𐐀A", "\ud801")).toEqual([{ start: 0, end: 2 }]);
+  });
 });
 
 describe("toThreadFindSearchText", () => {
@@ -72,6 +79,28 @@ describe("findThreadFindMatches", () => {
       { messageId: "u1", occurrence: 0 },
       { messageId: "u1", occurrence: 1 },
     ]);
+  });
+
+  it("keeps count and display order aligned with offset matching on mixed Unicode", () => {
+    const mixed = [
+      { kind: "message", message: { id: "t", text: "İx i i İx" } },
+      { kind: "message", message: { id: "g", text: "ΟΣ Σ ς σ" } },
+      { kind: "message", message: { id: "d", text: "𐐀A 𐐨a 🔧 العربية" } },
+      { kind: "message", message: { id: "a", role: "assistant", text: "![i](some-İx) [ΟΣ](Σ)" } },
+      { kind: "activity", message: { id: "w", text: "workspace: İx" } },
+    ];
+    for (const query of ["i", "İ", "x ", "ΟΣ", "σ", "ς", "𐐨a", "🔧", "العربية", "absent"]) {
+      const expected = mixed.flatMap(({ kind, message }) => {
+        if (kind !== "message") return [];
+        const text =
+          message.role === "assistant" ? toThreadFindSearchText(message.text) : message.text;
+        return findThreadFindOccurrences(text, query).map((_, occurrence) => ({
+          messageId: message.id,
+          occurrence,
+        }));
+      });
+      expect(findThreadFindMatches(mixed, query)).toEqual(expected);
+    }
   });
 });
 

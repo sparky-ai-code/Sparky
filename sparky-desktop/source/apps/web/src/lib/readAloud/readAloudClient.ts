@@ -203,11 +203,14 @@ let current: Playback | null = null;
  * Plays WAV bytes. Starting a new playback stops the previous one.
  * Returns a function that stops this playback; `onEnd` runs once however it stops.
  * `onError` runs instead of a normal end when the audio cannot be decoded or started.
+ * Use `consumeWav` only when the caller owns an uncached buffer: Web Audio
+ * detaches the supplied bytes while decoding.
  */
 export function playSpeech(
   wav: ArrayBuffer,
   onEnd: () => void,
   onError: (message: string) => void = () => undefined,
+  options?: { readonly consumeWav?: boolean },
 ): () => void {
   current?.stop();
   primeSpeechPlayback();
@@ -242,7 +245,7 @@ export function playSpeech(
       if (!context) {
         throw new Error("Audio playback is not available.");
       }
-      const buffer = await context.decodeAudioData(wav.slice(0));
+      const buffer = await context.decodeAudioData(options?.consumeWav ? wav : wav.slice(0));
       if (finished) {
         return;
       }

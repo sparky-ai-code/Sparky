@@ -205,14 +205,41 @@ impl HttpMcpClient {
     }
 }
 
+#[derive(Default)]
+struct ToolTextPrefix {
+    text: String,
+    has_part: bool,
+}
+
+impl ToolTextPrefix {
+    fn begin_part(&mut self) {
+        if self.has_part {
+            self.push("\n");
+        }
+        self.has_part = true;
+    }
+
+    fn push(&mut self, text: &str) {
+        // Retain one complete character beyond the limit so truncate_output
+        // can distinguish an exact fit from truncation at a UTF-8 boundary.
+        let available = (MAX_TOOL_OUTPUT_BYTES + 1).saturating_sub(self.text.len());
+        let mut end = available.min(text.len());
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        self.text.push_str(&text[..end]);
+    }
+}
+
 fn tool_result_output(result: &Value) -> String {
-    let mut output = Vec::new();
+    let mut output = ToolTextPrefix::default();
     if let Some(content) = result.get("content").and_then(Value::as_array) {
         for part in content {
             match part.get("type").and_then(Value::as_str) {
                 Some("text") => {
                     if let Some(text) = part.get("text").and_then(Value::as_str) {
-                        output.push(text.to_string());
+                        output.begin_part();
+                        output.push(text);
                     }
                 }
                 Some("image") => {
@@ -220,26 +247,32 @@ fn tool_result_output(result: &Value) -> String {
                         .get("mimeType")
                         .and_then(Value::as_str)
                         .unwrap_or("image");
-                    output.push(format!(
-                        "[{} image returned by the browser tool]",
-                        mime_type
-                    ));
+                    output.begin_part();
+                    output.push("[");
+                    output.push(mime_type);
+                    output.push(" image returned by the browser tool]");
                 }
-                Some(kind) => output.push(format!("[{} content returned by the MCP tool]", kind)),
+                Some(kind) => {
+                    output.begin_part();
+                    output.push("[");
+                    output.push(kind);
+                    output.push(" content returned by the MCP tool]");
+                }
                 None => {}
+            }
+            if output.text.len() > MAX_TOOL_OUTPUT_BYTES {
+                break;
             }
         }
     }
-    if output.is_empty() {
-        if let Some(structured) = result.get("structuredContent") {
-            output.push(structured.to_string());
-        }
-    }
-    if output.is_empty() {
-        "MCP tool completed without text output.".to_string()
+    let text = if output.has_part {
+        output.text
+    } else if let Some(structured) = result.get("structuredContent") {
+        structured.to_string()
     } else {
-        crate::tool::truncate_output(output.join("\n"), MAX_TOOL_OUTPUT_BYTES)
-    }
+        return "MCP tool completed without text output.".to_string();
+    };
+    crate::tool::truncate_output(text, MAX_TOOL_OUTPUT_BYTES)
 }
 
 #[async_trait]
@@ -313,6 +346,47 @@ pub async fn register_http_mcp_tools_with_header(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caps_large_tool_text_without_changing_utf8_boundary_or_marker() {
+        for keep in [0, 1, 2, 3, 4] {
+            let text = format!(
+                "{}🪐{}",
+                "a".repeat(MAX_TOOL_OUTPUT_BYTES - keep),
+                "z".repeat(100_000)
+            );
+            let expected = crate::tool::truncate_output(
+                format!("{text}\nignored tail"),
+                MAX_TOOL_OUTPUT_BYTES,
+            );
+            let actual = tool_result_output(&json!({"content":[{
+                "type": "text", "text": text,
+            },{"type":"text","text":"ignored tail"}]}));
+            assert_eq!(actual, expected);
+        }
+        let full = "x".repeat(MAX_TOOL_OUTPUT_BYTES);
+        assert_eq!(
+            tool_result_output(&json!({"content":[{"type":"text","text":full}]})),
+            full
+        );
+    }
+
+    #[test]
+    fn preserves_empty_and_skipped_parts_and_structured_fallback() {
+        assert_eq!(
+            tool_result_output(&json!({
+                "content": [{}, {"type":"text","text":""}, {"type":"image"}, {"type":"tag"}],
+                "structuredContent": {"discarded":true}
+            })),
+            "\n[image image returned by the browser tool]\n[tag content returned by the MCP tool]"
+        );
+        assert_eq!(
+            tool_result_output(
+                &json!({"content":[{"type":"text","text":42}],"structuredContent":{"used":true}})
+            ),
+            r#"{"used":true}"#
+        );
+    }
 
     #[test]
     fn parses_json_and_sse_json_rpc_responses() {

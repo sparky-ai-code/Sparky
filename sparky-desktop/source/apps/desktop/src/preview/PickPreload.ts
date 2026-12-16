@@ -15,6 +15,7 @@ import type {
 
 import { previewAnnotationStyles } from "./AnnotationStyles.generated.ts";
 import { selectMarqueeTargets } from "./PickMarquee.ts";
+import { startPickStroke } from "./PickStroke.ts";
 import {
   ANNOTATION_CAPTURED_CHANNEL,
   ANNOTATION_THEME_CHANNEL,
@@ -325,34 +326,6 @@ function createUnitInput(unit: string, placeholder = "0"): HTMLInputElement {
   return input;
 }
 
-function pathFromPoints(points: ReadonlyArray<PreviewAnnotationPoint>): string {
-  if (points.length === 0) return "";
-  if (points.length === 1) return `M ${points[0]!.x} ${points[0]!.y} l 0.01 0.01`;
-  let path = `M ${points[0]!.x} ${points[0]!.y}`;
-  for (let index = 1; index < points.length - 1; index += 1) {
-    const current = points[index]!;
-    const next = points[index + 1]!;
-    path += ` Q ${current.x} ${current.y} ${(current.x + next.x) / 2} ${(current.y + next.y) / 2}`;
-  }
-  const last = points[points.length - 1]!;
-  path += ` L ${last.x} ${last.y}`;
-  return path;
-}
-
-function strokeBounds(
-  points: ReadonlyArray<PreviewAnnotationPoint>,
-  width: number,
-): PreviewAnnotationRect {
-  const xs = points.map((point) => point.x);
-  const ys = points.map((point) => point.y);
-  const padding = width + 3;
-  const left = Math.min(...xs) - padding;
-  const top = Math.min(...ys) - padding;
-  const right = Math.max(...xs) + padding;
-  const bottom = Math.max(...ys) + padding;
-  return { x: left, y: top, width: right - left, height: bottom - top };
-}
-
 function startAnnotation(): void {
   activeSession?.teardown(false);
   let finished = false;
@@ -447,7 +420,11 @@ function startAnnotation(): void {
   const toolButtons = new Map<AnnotationTool, HTMLButtonElement>();
   let tool: AnnotationTool = "select";
   let dragStart: PreviewAnnotationPoint | null = null;
-  let activeStroke: { target: PreviewAnnotationStrokeTarget; path: SVGPathElement } | null = null;
+  let activeStroke: {
+    target: PreviewAnnotationStrokeTarget;
+    path: SVGPathElement;
+    geometry: ReturnType<typeof startPickStroke>;
+  } | null = null;
   let pendingCapture = false;
   let editorExpanded = false;
   let editorWasShown = false;
@@ -1023,15 +1000,9 @@ function startAnnotation(): void {
       return;
     }
     if (tool === "draw" && activeStroke) {
-      activeStroke.target.points = [
-        ...activeStroke.target.points,
-        { x: event.clientX, y: event.clientY },
-      ];
-      activeStroke.target.bounds = strokeBounds(
-        activeStroke.target.points,
-        activeStroke.target.width,
-      );
-      activeStroke.path.setAttribute("d", pathFromPoints(activeStroke.target.points));
+      const { path, bounds } = activeStroke.geometry.append({ x: event.clientX, y: event.clientY });
+      activeStroke.target.bounds = bounds;
+      activeStroke.path.setAttribute("d", path);
     }
   };
 
@@ -1050,11 +1021,13 @@ function startAnnotation(): void {
     }
     dragStart = { x: event.clientX, y: event.clientY };
     if (tool === "draw") {
+      const width = 4;
+      const geometry = startPickStroke(dragStart, width);
       const stroke: PreviewAnnotationStrokeTarget = {
         id: nextId("stroke"),
         color: annotationTheme?.primary ?? "#2563eb",
-        width: 4,
-        points: [dragStart],
+        width,
+        points: geometry.points,
         bounds: { x: dragStart.x, y: dragStart.y, width: 1, height: 1 },
       };
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -1066,7 +1039,7 @@ function startAnnotation(): void {
       path.setAttribute("stroke-linecap", "round");
       path.setAttribute("stroke-linejoin", "round");
       svg.appendChild(path);
-      activeStroke = { target: stroke, path };
+      activeStroke = { target: stroke, path, geometry };
     }
   };
 

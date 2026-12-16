@@ -11,6 +11,7 @@ import { ClaudeUsageLimitsSection } from "./ClaudeUsageLimitsSection";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { getDisplayModelName, getModelProviderPresentation } from "../chat/providerIconUtils";
 import { SettingsPageContainer } from "./settingsLayout";
+import { summarizeUsageEvents, type DailyUsage } from "./usageSummary";
 import { smoothAreaPath, smoothLinePath } from "./usageChartPath";
 import { nearestPointIndex, tooltipPlacement } from "./usageChartHover";
 import { fetchPrimaryEnvironment } from "../../environments/primary/httpLayer";
@@ -18,23 +19,6 @@ import { resolvePrimaryEnvironmentHttpUrl } from "../../environments/primary/tar
 
 const WINDOWS = [7, 30, 90] as const;
 type WindowDays = (typeof WINDOWS)[number];
-type DailyUsage = {
-  readonly date: string;
-  readonly turns: number;
-  readonly tokens: number;
-  readonly costUsd: number;
-  readonly costEvents: number;
-};
-
-type ModelUsage = {
-  readonly provider: string;
-  readonly model: string;
-  readonly turns: number;
-  readonly tokens: number;
-  readonly costUsd: number;
-  readonly costEvents: number;
-};
-
 type CodexRateWindow = {
   readonly usedPercent: number;
   readonly resetAt?: number;
@@ -92,10 +76,6 @@ function formatResetAt(timestamp: number | undefined): string | undefined {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
-}
-
-function numberOrZero(value: number | undefined): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 function formatCount(value: number): string {
@@ -417,77 +397,11 @@ export function UserAnalyticsSettingsPanel() {
     return () => window.clearInterval(interval);
   }, []);
 
-  const periodEvents = useMemo(() => {
+  const { usageRows, totals, modelRows } = useMemo(() => {
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - (days - 1));
-    const cutoffDate = cutoff.toISOString().slice(0, 10);
-    return events.filter(
-      (event) =>
-        Number.isFinite(Date.parse(event.occurredAt)) &&
-        event.occurredAt.slice(0, 10) >= cutoffDate,
-    );
+    return summarizeUsageEvents(events, cutoff.toISOString().slice(0, 10));
   }, [days, events]);
-
-  const usageRows = useMemo(() => {
-    const totalsByDate = new Map<string, DailyUsage>();
-    for (const event of periodEvents) {
-      const date = event.occurredAt.slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(event.occurredAt)))
-        continue;
-      const current = totalsByDate.get(date) ?? {
-        date,
-        turns: 0,
-        tokens: 0,
-        costUsd: 0,
-        costEvents: 0,
-      };
-      totalsByDate.set(date, {
-        date,
-        turns: current.turns + 1,
-        tokens: current.tokens + numberOrZero(event.totalTokens),
-        costUsd: current.costUsd + numberOrZero(event.costUsd),
-        costEvents: current.costEvents + (event.costUsd === undefined ? 0 : 1),
-      });
-    }
-    return [...totalsByDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-  }, [periodEvents]);
-
-  const totals = useMemo(
-    () =>
-      periodEvents.reduce(
-        (acc, event) => ({
-          turns: acc.turns + 1,
-          tokens: acc.tokens + numberOrZero(event.totalTokens),
-          cost: acc.cost + numberOrZero(event.costUsd),
-          costEvents: acc.costEvents + (event.costUsd === undefined ? 0 : 1),
-        }),
-        { turns: 0, tokens: 0, cost: 0, costEvents: 0 },
-      ),
-    [periodEvents],
-  );
-
-  const modelRows = useMemo(() => {
-    const byModel = new Map<string, ModelUsage>();
-    for (const event of periodEvents) {
-      const key = `${event.provider}:${event.model}`;
-      const current = byModel.get(key) ?? {
-        provider: event.provider,
-        model: event.model,
-        turns: 0,
-        tokens: 0,
-        costUsd: 0,
-        costEvents: 0,
-      };
-      byModel.set(key, {
-        ...current,
-        turns: current.turns + 1,
-        tokens: current.tokens + numberOrZero(event.totalTokens),
-        costUsd: current.costUsd + numberOrZero(event.costUsd),
-        costEvents: current.costEvents + (event.costUsd === undefined ? 0 : 1),
-      });
-    }
-    return [...byModel.values()].sort((a, b) => b.turns - a.turns || b.tokens - a.tokens);
-  }, [periodEvents]);
 
   const [metric, setMetric] = useState<"tokens" | "cost">("tokens");
   const [breakdown, setBreakdown] = useState<"model" | "time">("model");

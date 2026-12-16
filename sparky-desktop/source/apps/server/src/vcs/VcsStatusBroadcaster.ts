@@ -23,6 +23,11 @@ import type {
 import { mergeGitStatusParts } from "@sparky/shared/git";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import {
+  cacheLocalVcsStatus,
+  localVcsStatusChanged,
+  type CachedLocalVcsStatus,
+} from "./vcsLocalStatusComparison.ts";
 
 const DEFAULT_VCS_STATUS_REFRESH_INTERVAL = Duration.seconds(30);
 // Upstream fetches are opt-in. The desktop can still refresh explicitly, but
@@ -127,7 +132,7 @@ interface CachedValue<T> {
 }
 
 interface CachedVcsStatus {
-  readonly local: CachedValue<VcsStatusLocalResult> | null;
+  readonly local: CachedLocalVcsStatus | null;
   readonly remote: CachedValue<VcsStatusRemoteResult | null> | null;
 }
 
@@ -202,10 +207,7 @@ export const make = Effect.gen(function* () {
 
   const updateCachedLocalStatus = Effect.fn("VcsStatusBroadcaster.updateCachedLocalStatus")(
     function* (cwd: string, local: VcsStatusLocalResult, options?: { publish?: boolean }) {
-      const nextLocal = {
-        fingerprint: fingerprintStatusPart(local),
-        value: local,
-      } satisfies CachedValue<VcsStatusLocalResult>;
+      const nextLocal = cacheLocalVcsStatus(local);
       const shouldPublish = yield* Ref.modify(cacheRef, (cache) => {
         const previous = cache.get(cwd) ?? { local: null, remote: null };
         const nextCache = new Map(cache);
@@ -213,7 +215,7 @@ export const make = Effect.gen(function* () {
           ...previous,
           local: nextLocal,
         });
-        return [previous.local?.fingerprint !== nextLocal.fingerprint, nextCache] as const;
+        return [localVcsStatusChanged(previous.local, nextLocal), nextCache] as const;
       });
 
       if (options?.publish && shouldPublish) {
@@ -266,10 +268,7 @@ export const make = Effect.gen(function* () {
     remote: VcsStatusRemoteResult | null,
     options?: { publish?: boolean },
   ) {
-    const nextLocal = {
-      fingerprint: fingerprintStatusPart(local),
-      value: local,
-    } satisfies CachedValue<VcsStatusLocalResult>;
+    const nextLocal = cacheLocalVcsStatus(local);
     const nextRemote = {
       fingerprint: fingerprintStatusPart(remote),
       value: remote,
@@ -282,7 +281,7 @@ export const make = Effect.gen(function* () {
         remote: nextRemote,
       });
       return [
-        previous.local?.fingerprint !== nextLocal.fingerprint ||
+        localVcsStatusChanged(previous.local, nextLocal) ||
           previous.remote?.fingerprint !== nextRemote.fingerprint,
         nextCache,
       ] as const;

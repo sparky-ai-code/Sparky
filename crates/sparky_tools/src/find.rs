@@ -3,6 +3,7 @@ use crate::tool::{truncate_output, Tool, ToolExecutionMode, ToolExecutionResult}
 use async_trait::async_trait;
 use glob::Pattern;
 use serde_json::json;
+use std::fmt::Write as _;
 use walkdir::WalkDir;
 
 pub struct FindTool;
@@ -84,7 +85,7 @@ impl Tool for FindTool {
                 let file_name = entry.file_name().to_string_lossy();
 
                 if pattern.matches(&file_name) || pattern.matches_path(rel) {
-                    output.push_str(&format!("{}\n", rel.display()));
+                    writeln!(output, "{}", rel.display()).expect("formatting into String");
                     count += 1;
                     if count >= 1000
                         || output.len() >= sparky_config::DEFAULT_TOOL_OUTPUT_LIMIT_BYTES

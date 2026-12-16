@@ -78,7 +78,10 @@ function validateCells(
   columnCount: number,
 ) {
   const next: Record<string, string> = {};
-  for (const [reference, raw] of Object.entries(cells)) {
+  // RPC cell maps contain decoded strings; enumerate own keys in their
+  // original order without allocating an entry tuple per populated cell.
+  for (const reference of Object.keys(cells)) {
+    const raw = cells[reference]!;
     const position = parseCellReference(reference);
     if (position === null) {
       return Effect.fail(invalid(operation, `'${reference}' is not a valid cell reference.`));
@@ -100,7 +103,9 @@ function validateCells(
       );
     }
     if (raw.length === 0) continue;
-    next[formatCellReference(position)] = raw;
+    // A parsed reference already has canonical digits and a single column
+    // letter after trimming and case folding, so reuse that spelling.
+    next[reference.trim().toUpperCase()] = raw;
   }
   return Effect.succeed(next);
 }

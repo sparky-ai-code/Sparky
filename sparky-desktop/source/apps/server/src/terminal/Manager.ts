@@ -51,6 +51,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
+import { capHistory } from "./terminalHistoryCap.ts";
 import * as ServerConfig from "../config.ts";
 import {
   increment,
@@ -878,18 +879,6 @@ function defaultSubprocessInspectorForPlatform(platform: NodeJS.Platform) {
     }
     return yield* posixInspectSubprocess(terminalPid, platform);
   });
-}
-
-function capHistory(history: string, maxLines: number): string {
-  if (history.length === 0) return history;
-  const hasTrailingNewline = history.endsWith("\n");
-  const lines = history.split("\n");
-  if (hasTrailingNewline) {
-    lines.pop();
-  }
-  if (lines.length <= maxLines) return history;
-  const capped = lines.slice(lines.length - maxLines).join("\n");
-  return hasTrailingNewline ? `${capped}\n` : capped;
 }
 
 function isCsiFinalByte(codePoint: number): boolean {

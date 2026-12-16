@@ -1244,6 +1244,20 @@ it.layer(
     }),
   );
 
+  it.effect("trims an oversized transcript during cold terminal open", () =>
+    Effect.gen(function* () {
+      const { manager, logsDir } = yield* createManager(3);
+      const nextPath = yield* historyLogPath(logsDir);
+      const retained = "α\r\n\nfinal 📁";
+      yield* writeFileString(nextPath, "old contents\n".repeat(100_000) + retained);
+
+      const snapshot = yield* manager.open(openInput());
+
+      expect(snapshot.history).toBe(retained);
+      expect(yield* readFileString(nextPath)).toBe(retained);
+    }),
+  );
+
   it.effect("migrates legacy transcript filenames to terminal-scoped history path on open", () =>
     Effect.gen(function* () {
       const { manager, logsDir } = yield* createManager();

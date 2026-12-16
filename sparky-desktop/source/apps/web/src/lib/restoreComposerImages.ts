@@ -32,7 +32,10 @@ export async function restoreComposerImagesFromAttachments(
       if (!attachment.previewUrl) continue;
       try {
         const response = await fetch(attachment.previewUrl);
-        if (!response.ok) continue;
+        if (!response.ok) {
+          await response.body?.cancel();
+          continue;
+        }
         const blob = await response.blob();
         const file = new File([blob], attachment.name, {
           type: attachment.mimeType,

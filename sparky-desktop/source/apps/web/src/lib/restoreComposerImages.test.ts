@@ -85,6 +85,47 @@ describe("restoreComposerImagesFromAttachments", () => {
     }
   });
 
+  it("waits for a failed response body's cancellation before starting another download", async () => {
+    let finishCancel!: () => void;
+    const cancelled = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishCancel = resolve;
+        }),
+    );
+    const failedBody = new ReadableStream({ cancel: cancelled });
+    let finishSecond!: (response: Response) => void;
+    const second = new Promise<Response>((resolve) => {
+      finishSecond = resolve;
+    });
+    const fetchPreview = vi.fn(async (url: string) => {
+      if (url === "failed") return new Response(failedBody, { status: 410 });
+      if (url === "second") return second;
+      return new Response(Uint8Array.of(3, 4));
+    });
+    vi.stubGlobal("fetch", fetchPreview);
+
+    const pending = restoreComposerImagesFromAttachments([
+      image("failed", "failed"),
+      image("second", "second"),
+      image("third", "third"),
+    ]);
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce());
+    expect(fetchPreview.mock.calls.map(([url]) => url)).toEqual(["failed", "second"]);
+    finishCancel();
+    await vi.waitFor(() =>
+      expect(fetchPreview.mock.calls.map(([url]) => url)).toEqual(["failed", "second", "third"]),
+    );
+    finishSecond(new Response(Uint8Array.of(1, 2)));
+
+    const restored = await pending;
+    try {
+      expect(restored.map(({ id }) => id)).toEqual(["second", "third"]);
+    } finally {
+      for (const entry of restored) URL.revokeObjectURL(entry.previewUrl);
+    }
+  });
+
   it("does not fetch when the message has no images", async () => {
     const fetchPreview = vi.fn();
     vi.stubGlobal("fetch", fetchPreview);

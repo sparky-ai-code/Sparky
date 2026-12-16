@@ -18,7 +18,6 @@ import {
   type GridSelection,
   cellKey,
   formatSummaryNumber,
-  selectionKeys,
   summarizeSelection,
 } from "./spreadsheetModel";
 
@@ -196,8 +195,7 @@ export function SpreadsheetPage() {
   };
 
   const activeKey = cellKey(selection.active);
-  const summary =
-    sheet === null ? null : summarizeSelection(selectionKeys(selection), sheet.values);
+  const summary = sheet === null ? null : summarizeSelection(selection, sheet.values);
 
   return (
     <main className="flex min-h-0 flex-1 bg-background text-foreground">
@@ -300,7 +298,7 @@ export function SpreadsheetPage() {
             </div>
 
             <footer className="flex items-center gap-4 border-t border-border px-3 py-1.5 text-xs tabular-nums text-muted-foreground">
-              <span>{selectionKeys(selection).length} selected</span>
+              <span>{summary?.cellCount ?? 0} selected</span>
               {summary !== null && summary.numericCount > 0 ? (
                 <>
                   <span>Sum {formatSummaryNumber(summary.sum)}</span>

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   applyDocsFormat,
-  formatDocsUpdatedAt,
+  createDocsUpdatedAtFormatter,
   insertDocsImage,
 } from "./docsMarkdown";
 
@@ -55,8 +55,24 @@ describe("insertDocsImage", () => {
   });
 });
 
-describe("formatDocsUpdatedAt", () => {
-  it("returns an empty string for an invalid timestamp", () => {
-    expect(formatDocsUpdatedAt("not-a-date")).toBe("");
+describe("createDocsUpdatedAtFormatter", () => {
+  it("hides invalid update dates", () => {
+    const label = createDocsUpdatedAtFormatter(new Date());
+    expect(label("not-a-date")).toBe("");
+  });
+
+  it("preserves the local time/date presentation when alternating between the two", () => {
+    const now = new Date(2026, 4, 15, 12, 30);
+    const morning = new Date(2026, 4, 15, 9, 15);
+    const yesterday = new Date(2026, 4, 14, 23, 59);
+    const tonight = new Date(2026, 4, 15, 23, 59);
+    const midnight = new Date(2026, 4, 16);
+    const timeOptions = { hour: "numeric", minute: "2-digit" } as const;
+    const dateOptions = { month: "short", day: "numeric", year: "numeric" } as const;
+    const label = createDocsUpdatedAtFormatter(now);
+    expect(label(morning.toISOString())).toBe(morning.toLocaleTimeString(undefined, timeOptions));
+    expect(label(yesterday.toISOString())).toBe(yesterday.toLocaleDateString(undefined, dateOptions));
+    expect(label(tonight.toISOString())).toBe(tonight.toLocaleTimeString(undefined, timeOptions));
+    expect(label(midnight.toISOString())).toBe(midnight.toLocaleDateString(undefined, dateOptions));
   });
 });

@@ -1428,22 +1428,24 @@ impl AgentLoop {
             total_tokens: 0,
         };
 
+        // Model settings and the tool catalog stay fixed throughout this run.
+        // Reuse them across rounds rather than cloning every schema for each request.
+        let completion_options = CompletionOptions {
+            model: self.options.model_name.clone(),
+            temperature: self.options.temperature,
+            max_tokens: Some(max_output_tokens_for_model(&self.options.model_name)),
+            reasoning_effort: self.options.reasoning_effort.clone(),
+            tools: tools_schemas,
+            prompt_cache: self.options.prompt_cache,
+            ..Default::default()
+        };
+
         loop {
             turn_count += 1;
 
             self.event_bus.emit(&SparkyEvent::TurnStart {
                 turn_index: turn_count,
             });
-
-            let completion_options = CompletionOptions {
-                model: self.options.model_name.clone(),
-                temperature: self.options.temperature,
-                max_tokens: Some(max_output_tokens_for_model(&self.options.model_name)),
-                reasoning_effort: self.options.reasoning_effort.clone(),
-                tools: tools_schemas.clone(),
-                prompt_cache: self.options.prompt_cache,
-                ..Default::default()
-            };
 
             let mut context_recovery_attempted = false;
             let (text_output, tool_call_parts, provider_state, attempt_usage) = 'completion: loop {

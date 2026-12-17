@@ -4,7 +4,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { MessageSquareIcon, PlusIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { ThreadTabsBar } from "../components/chat/ThreadTabs";
 import { useThreadTabs } from "../components/chat/ThreadTabsProvider";
 import { isElectron } from "../env";
 import { cn } from "../lib/utils";
@@ -36,9 +35,7 @@ function EmptyThreadWorkspace() {
           isElectron && "drag-region wco:pr-[var(--workspace-native-controls-inset)]",
           COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         )}
-      >
-        <ThreadTabsBar />
-      </header>
+      ></header>
       <Empty className="flex-1">
         <EmptyHeader className="max-w-sm">
           <MessageSquareIcon aria-hidden="true" className="mb-2 size-5 text-muted-foreground" />

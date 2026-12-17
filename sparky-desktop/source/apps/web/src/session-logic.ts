@@ -290,6 +290,22 @@ export function isLatestTurnSettled(
   return true;
 }
 
+/**
+ * The session's active-turn pointer can outlive its turn when the turn.completed
+ * for that turn is not applied to the session. The latest turn's `completedAt` is the
+ * completion record for that same turn, so the session must not keep reporting it as running.
+ * A different (newer) active turn is left untouched.
+ */
+export function settleSessionForCompletedLatestTurn<T extends SessionActivityState>(
+  latestTurn: LatestTurnTiming | null,
+  session: T | null,
+): T | null {
+  if (!session || session.status !== "running" || session.activeTurnId == null) return session;
+  if (!latestTurn || latestTurn.completedAt == null) return session;
+  if (latestTurn.turnId !== session.activeTurnId) return session;
+  return { ...session, activeTurnId: null } as T;
+}
+
 export function deriveActiveWorkStartedAt(
   latestTurn: LatestTurnTiming | null,
   session: SessionActivityState | null,

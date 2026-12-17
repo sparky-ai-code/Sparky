@@ -312,6 +312,63 @@ it.layer(NodeServices.layer)("PullRequestReview", (it) => {
     }),
   );
 
+  it("preserves packed output while normalizing only CRLF and keeping hunk suffixes", () => {
+    const firstFile = "diff --git a/src/input.ts b/src/input.ts";
+    const secondFile = "diff --git a/src/output.ts b/src/output.ts";
+    const diff = [
+      "A preface is not a file",
+      "diff --git a/icon.png b/icon.png",
+      "Binary files differ",
+      firstFile,
+      "--- a/src/input.ts",
+      "+++ b/src/input.ts",
+      "@@ -8,1 +8,2 @@ section one",
+      " old context",
+      "+added with trailing spaces  ",
+      "",
+      "@@ -28,0 +30,1 @@ section two",
+      "+another line",
+      "\\ No newline at end of file",
+      secondFile,
+      "@@ -1 +1 @@",
+      "-old",
+      "+new with trailing spaces   ",
+      "",
+    ].join("\r\n");
+
+    expect(splitPullRequestDiffForReview(diff)).toEqual([
+      [
+        firstFile,
+        "--- a/src/input.ts",
+        "+++ b/src/input.ts",
+        "@@ -8,1 +8,2 @@ section one",
+        " old context",
+        "+added with trailing spaces",
+        firstFile,
+        "--- a/src/input.ts",
+        "+++ b/src/input.ts",
+        "@@ -28,0 +30,1 @@ section two",
+        "+another line",
+        "\\ No newline at end of file",
+        secondFile,
+        "@@ -1,1 +1,1 @@",
+        "-old",
+        "+new with trailing spaces",
+      ].join("\n"),
+    ]);
+  });
+
+  it("does not start the first hunk after bare CR or Unicode line separators", () => {
+    for (const separator of ["\r", "\u2028", "\u2029"]) {
+      const diff = [
+        "diff --git a/src/input.ts b/src/input.ts",
+        "@@ -0,0 +1 @@",
+        "+do not review",
+      ].join(separator);
+      expect(splitPullRequestDiffForReview(diff)).toEqual([]);
+    }
+  });
+
   it.effect("rejects unsplittable lines rather than silently skipping their contents", () =>
     Effect.gen(function* () {
       const error = yield* runPullRequestReview(

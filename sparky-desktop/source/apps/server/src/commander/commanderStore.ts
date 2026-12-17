@@ -556,8 +556,16 @@ export function createCommanderStore(input: {
       if (isNotFound(cause)) return [];
       throw storageError("activity.list", cause);
     }
+    // Match slice's integer conversion, including the historical NaN behavior
+    // (slice(-NaN) returned all entries).
+    const capped = Math.trunc(Math.min(Math.max(1, limit), MAX_ACTIVITY_READ_LIMIT));
+    const maxEntries = Number.isNaN(capped) ? Number.POSITIVE_INFINITY : capped;
     const entries: CommanderActivityEntry[] = [];
-    for (const line of text.split("\n")) {
+    let end = text.length;
+    while (end > 0 && entries.length < maxEntries) {
+      const separator = text.lastIndexOf("\n", end - 1);
+      const line = text.slice(separator + 1, end);
+      end = separator;
       if (!line.trim()) continue;
       try {
         entries.push(JSON.parse(line) as CommanderActivityEntry);
@@ -565,8 +573,7 @@ export function createCommanderStore(input: {
         // One damaged line must not hide the rest of the log.
       }
     }
-    const capped = Math.min(Math.max(1, limit), MAX_ACTIVITY_READ_LIMIT);
-    return entries.slice(-capped).reverse();
+    return entries;
   };
 
   return {

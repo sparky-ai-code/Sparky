@@ -389,3 +389,20 @@ describe("buildAgentAttentionBody", () => {
     expect(body.endsWith("…")).toBe(true);
   });
 });
+
+describe("bounded native notification Markdown", () => {
+  it("detects additional text at the exact limit after ignored Markdown", () => {
+    const body = "A " + "x".repeat(278);
+    expect(buildAgentNotificationBody(body + "\n---")).toBe(body);
+    expect(buildAgentNotificationBody(body + "\n\n---\n\nLater")).toBe(body.slice(0, 279) + "…");
+  });
+
+  it("keeps wrapped links in list continuations before clipping across paragraphs", () => {
+    const introduction = "- See [the reference\nmanual](https://example.com/docs) for the changes.";
+    const remainder = "Additional details continue in the transcript. ".repeat(35);
+    const body = buildAgentNotificationBody(introduction + "\n\n" + remainder);
+    expect(body).toMatch(/^• See the reference manual for the changes[.]\n/);
+    expect(body.endsWith("…")).toBe(true);
+    expect(body.length).toBeLessThanOrEqual(280);
+  });
+});

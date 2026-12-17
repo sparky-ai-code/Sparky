@@ -22,6 +22,7 @@ import * as ServerConfig from "./config.ts";
 
 const FILE_VERSION = 1;
 const FILE_EXTENSION = ".json";
+const LIST_READ_CONCURRENCY = 4;
 const DEFAULT_TITLE = "Untitled whiteboard";
 const DEFAULT_CAMERA = { x: 0, y: 0, zoom: 1 } as const;
 const MAX_TITLE_CHARS = 200;
@@ -145,20 +146,37 @@ async function listWhiteboards(
   }
   const summaries: WhiteboardSummary[] = [];
   const skipped: string[] = [];
+  const ids: string[] = [];
   for (const name of names) {
     if (!name.endsWith(FILE_EXTENSION)) continue;
     const id = name.slice(0, -FILE_EXTENSION.length);
-    if (!WHITEBOARD_ID_PATTERN.test(id)) continue;
-    try {
-      const whiteboard = await readWhiteboard(directory, id);
-      summaries.push({
-        id: whiteboard.id,
-        title: whiteboard.title,
-        elementCount: whiteboard.elements.length,
-        updatedAt: whiteboard.updatedAt,
-      });
-    } catch {
-      skipped.push(id);
+    if (WHITEBOARD_ID_PATTERN.test(id)) ids.push(id);
+  }
+
+  for (let start = 0; start < ids.length; start += LIST_READ_CONCURRENCY) {
+    const batch = ids.slice(start, start + LIST_READ_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map(async (id): Promise<{ id: string; summary: WhiteboardSummary | null }> => {
+        try {
+          const whiteboard = await readWhiteboard(directory, id);
+          return {
+            id,
+            summary: {
+              id: whiteboard.id,
+              title: whiteboard.title,
+              elementCount: whiteboard.elements.length,
+              updatedAt: whiteboard.updatedAt,
+            },
+          };
+        } catch {
+          return { id, summary: null };
+        }
+      }),
+    );
+    // Promise.all keeps the directory's order for tied timestamps and warnings.
+    for (const { id, summary } of results) {
+      if (summary === null) skipped.push(id);
+      else summaries.push(summary);
     }
   }
   summaries.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));

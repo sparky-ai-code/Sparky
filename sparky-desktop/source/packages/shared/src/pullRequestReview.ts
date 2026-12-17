@@ -676,38 +676,49 @@ export function getPullRequestAddedLineMap(diff: string): ReadonlyMap<string, Re
   const addedLines = new Map<string, Set<number>>();
   const lines = diff.split(/\r?\n/);
   let currentPath: string | null = null;
+  let currentFileLines: Set<number> | undefined;
   let newLine: number | null = null;
 
   for (const line of lines) {
     if (line.startsWith("diff --git ")) {
       currentPath = null;
+      currentFileLines = undefined;
       newLine = null;
       continue;
     }
     if (newLine === null && line.startsWith("+++ ")) {
       currentPath = parseDiffPathLine(line);
+      currentFileLines = undefined;
       newLine = null;
       continue;
     }
-    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) {
-      newLine = Number(hunk[1]);
-      continue;
+    // Only a hunk header can match this anchored pattern. Body lines do not
+    // need to run the regular expression.
+    if (line.startsWith("@@ ")) {
+      const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      if (hunk) {
+        newLine = Number(hunk[1]);
+        continue;
+      }
     }
     if (newLine === null || currentPath === null || line.startsWith("\\")) continue;
 
     if (line.startsWith("+")) {
-      const fileLines = addedLines.get(currentPath) ?? new Set<number>();
-      fileLines.add(newLine);
-      addedLines.set(currentPath, fileLines);
+      if (currentFileLines === undefined) {
+        // Repeated sections for the same path share a set; keep it for the
+        // rest of this section instead of hashing the path for each addition.
+        currentFileLines = addedLines.get(currentPath);
+        if (currentFileLines === undefined) {
+          currentFileLines = new Set<number>();
+          addedLines.set(currentPath, currentFileLines);
+        }
+      }
+      currentFileLines.add(newLine);
       newLine += 1;
     } else if (line.startsWith(" ")) {
       newLine += 1;
     } else if (line.startsWith("-")) {
       // Removed lines only advance the old-file cursor, not the new-file cursor.
-    } else if (line.startsWith("diff --git ")) {
-      currentPath = null;
-      newLine = null;
     }
   }
 

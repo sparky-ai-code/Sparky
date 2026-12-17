@@ -369,6 +369,63 @@ describe("VcsStatusBroadcaster", () => {
     }).pipe(Effect.provide(makeTestLayer(state)));
   });
 
+  it.effect(
+    "suppresses unchanged large worktrees but publishes file changes without changed totals",
+    () => {
+      const files = Array.from({ length: 64 }, (_, index) => ({
+        path: `src/file-${index}.ts`,
+        insertions: 1,
+        deletions: 1,
+      }));
+      const localStatus: VcsStatusLocalResult = {
+        ...baseLocalStatus,
+        hasWorkingTreeChanges: true,
+        workingTree: { files, insertions: files.length, deletions: files.length },
+      };
+      const state = {
+        currentLocalStatus: localStatus,
+        currentRemoteStatus: baseRemoteStatus,
+        localStatusCalls: 0,
+        remoteStatusCalls: 0,
+        localInvalidationCalls: 0,
+        remoteInvalidationCalls: 0,
+      };
+
+      return Effect.gen(function* () {
+        const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
+        const initial = yield* Deferred.make<void>();
+        const localUpdate = yield* Deferred.make<VcsStatusLocalResult>();
+        yield* Stream.runForEach(broadcaster.streamStatus({ cwd: "/repo" }), (event) => {
+          if (event._tag === "snapshot")
+            return Deferred.succeed(initial, undefined).pipe(Effect.ignore);
+          if (event._tag === "localUpdated")
+            return Deferred.succeed(localUpdate, event.local).pipe(Effect.ignore);
+          return Effect.void;
+        }).pipe(Effect.forkScoped);
+        yield* Deferred.await(initial);
+        state.currentLocalStatus = {
+          ...localStatus,
+          workingTree: { ...localStatus.workingTree, files: files.map((file) => ({ ...file })) },
+        };
+        yield* broadcaster.refreshLocalStatus("/repo");
+
+        const changed = {
+          ...localStatus,
+          workingTree: {
+            ...localStatus.workingTree,
+            files: [...files.slice(0, -1), { ...files.at(-1)!, path: "src/renamed.ts" }],
+          },
+        };
+        state.currentLocalStatus = changed;
+        yield* broadcaster.refreshLocalStatus("/repo");
+
+        // The first local event must be the changed one; an unchanged emission
+        // above would have filled the deferred with the earlier snapshot.
+        assert.deepStrictEqual(yield* Deferred.await(localUpdate), changed);
+      }).pipe(Effect.provide(makeTestLayer(state)));
+    },
+  );
+
   it.effect("loads remote status once when periodic refreshes are disabled", () => {
     const state = {
       currentLocalStatus: baseLocalStatus,

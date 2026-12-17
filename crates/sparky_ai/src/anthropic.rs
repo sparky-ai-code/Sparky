@@ -34,6 +34,38 @@ impl AnthropicProvider {
         self.base_url.trim_end_matches('/') == "https://api.anthropic.com/v1"
     }
 
+    fn request_body(
+        &self,
+        messages: &[Message],
+        options: &CompletionOptions,
+        stream: bool,
+    ) -> Value {
+        let (system_prompt, formatted_msgs) = anthropic_messages(messages);
+
+        let mut body = json!({
+            "model": options.model,
+            "max_tokens": options.max_tokens.unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
+            "messages": null,
+        });
+        body["messages"] = Value::Array(formatted_msgs);
+        if stream {
+            body["stream"] = json!(true);
+        }
+
+        if !system_prompt.is_empty() {
+            body["system"] = Value::String(system_prompt);
+        }
+
+        if !options.tools.is_empty() {
+            body["tools"] = Value::Array(anthropic_tools(&options.tools));
+        }
+        if let Some(effort) = options.reasoning_effort.as_deref() {
+            body["output_config"] = json!({ "effort": effort });
+        }
+        self.apply_prompt_cache(&mut body, options.prompt_cache);
+        body
+    }
+
     fn apply_prompt_cache(&self, body: &mut Value, enabled: bool) {
         if !enabled || !self.supports_request_gzip() {
             return;
@@ -65,25 +97,7 @@ impl LlmProvider for AnthropicProvider {
         options: &CompletionOptions,
     ) -> anyhow::Result<Message> {
         self.validate_api_key()?;
-        let (system_prompt, formatted_msgs) = anthropic_messages(messages);
-
-        let mut body = json!({
-            "model": options.model,
-            "max_tokens": options.max_tokens.unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
-            "messages": formatted_msgs
-        });
-
-        if !system_prompt.is_empty() {
-            body["system"] = json!(system_prompt);
-        }
-
-        if !options.tools.is_empty() {
-            body["tools"] = json!(anthropic_tools(&options.tools));
-        }
-        if let Some(effort) = options.reasoning_effort.as_deref() {
-            body["output_config"] = json!({ "effort": effort });
-        }
-        self.apply_prompt_cache(&mut body, options.prompt_cache);
+        let body = self.request_body(messages, options, false);
 
         let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
         let resp = send_with_retry("anthropic", || async {
@@ -156,24 +170,7 @@ impl LlmProvider for AnthropicProvider {
         options: &CompletionOptions,
     ) -> anyhow::Result<EventStream> {
         self.validate_api_key()?;
-        let (system_prompt, formatted_msgs) = anthropic_messages(messages);
-
-        let mut body = json!({
-            "model": options.model,
-            "max_tokens": options.max_tokens.unwrap_or(sparky_config::DEFAULT_MAX_OUTPUT_TOKENS),
-            "messages": formatted_msgs,
-            "stream": true,
-        });
-        if !system_prompt.is_empty() {
-            body["system"] = json!(system_prompt);
-        }
-        if !options.tools.is_empty() {
-            body["tools"] = json!(anthropic_tools(&options.tools));
-        }
-        if let Some(effort) = options.reasoning_effort.as_deref() {
-            body["output_config"] = json!({ "effort": effort });
-        }
-        self.apply_prompt_cache(&mut body, options.prompt_cache);
+        let body = self.request_body(messages, options, true);
 
         let encoded = crate::request_body::encode_json(&body, self.supports_request_gzip())?;
         let resp = send_with_retry("anthropic", || async {
@@ -225,6 +222,66 @@ mod tests {
         let mut custom_body = json!({ "system": "stable system prefix" });
         custom.apply_prompt_cache(&mut custom_body, true);
         assert!(custom_body["system"].is_string());
+    }
+
+    #[test]
+    fn formatted_request_keeps_optional_fields_and_cache_policy() {
+        let messages = [
+            Message::system("System instructions"),
+            Message::user_with_content(vec![
+                crate::ContentPart::Text {
+                    text: "Inspect this.".into(),
+                },
+                crate::ContentPart::Image {
+                    data: "YWJj".into(),
+                    mime_type: "image/png".into(),
+                },
+            ]),
+        ];
+        let options = CompletionOptions {
+            max_tokens: Some(64),
+            reasoning_effort: Some("medium".into()),
+            tools: vec![crate::ToolParamSchema {
+                name: "inspect".into(),
+                description: "Inspect the fixture".into(),
+                parameters: json!({"type": "object"}),
+            }],
+            prompt_cache: true,
+            ..Default::default()
+        };
+        let (system, formatted) = anthropic_messages(&messages);
+        for official in [false, true] {
+            let provider = AnthropicProvider::new(
+                "unit-test",
+                (!official).then(|| "https://local.example/v1".into()),
+            );
+            for stream in [false, true] {
+                let mut expected = json!({
+                    "model": options.model,
+                    "messages": formatted,
+                    "max_tokens": 64,
+                    "system": system,
+                    "tools": anthropic_tools(&options.tools),
+                    "output_config": { "effort": "medium" },
+                });
+                if stream {
+                    expected["stream"] = json!(true);
+                }
+                if official {
+                    expected["system"] = json!([{
+                        "type": "text",
+                        "text": system,
+                        "cache_control": { "type": "ephemeral" },
+                    }]);
+                    expected["tools"][0]["cache_control"] = json!({ "type": "ephemeral" });
+                }
+                let actual = provider.request_body(&messages, &options, stream);
+                assert_eq!(
+                    serde_json::to_vec(&actual).unwrap(),
+                    serde_json::to_vec(&expected).unwrap()
+                );
+            }
+        }
     }
 
     #[test]

@@ -196,8 +196,8 @@ describe("buildThreadMarkdownActionItems", () => {
     await items[1]!.run();
     expect(copy).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledTimes(1);
-    });
   });
+});
 
 describe("message search palette helpers", () => {
   it("only searches for 3+ character root queries", () => {
@@ -249,5 +249,54 @@ describe("message search palette helpers", () => {
     });
     expect(groups.map((group) => group.value)).toEqual([MESSAGE_SEARCH_GROUP_VALUE]);
     expect(groups[0]?.label).toBe("Messages");
+  });
+});
+
+describe("repeated command palette filtering", () => {
+  function search(terms: string[][], queries: string[]) {
+    const items = terms.map((searchTerms, i) => ({
+      kind: "action" as const,
+      value: String(i),
+      searchTerms,
+      title: String(i),
+      icon: null,
+      run: async () => undefined,
+    }));
+    return queries.map((query) =>
+      filterCommandPaletteGroups({
+        activeGroups: [{ value: "actions", label: "Actions", items }],
+        query,
+        isInSubmenu: true,
+        projectSearchItems: [],
+        threadSearchItems: [],
+      }).flatMap((group) => group.items.map((item) => item.value)),
+    );
+  }
+
+  it("keeps joined matches, field priority, and input order across query edits", () => {
+    expect(
+      search(
+        [
+          ["Build", "Review"],
+          ["BUILD REVIEW"],
+          ["Build reviewer notes"],
+          ["Build review details"],
+          ["", "   ", "Build review"],
+        ],
+        ["Build", "  build   REVIEW ", ">review", "build review", "missing"],
+      ),
+    ).toEqual([
+      ["0", "1", "2", "3", "4"],
+      ["1", "2", "3", "4", "0"],
+      ["1", "2", "3", "0", "4"],
+      ["1", "2", "3", "4", "0"],
+      [],
+    ]);
+  });
+
+  it("uses the newest term arrays when the UI recreates an item", () => {
+    const terms = [["İstanbul"], ["Σ Notes"]];
+    expect(search(terms, ["i", "σ", "route"])).toEqual([["0"], ["1"], []]);
+    expect(search([["Route"], terms[1]!], ["i", "σ", "route"])).toEqual([[], ["1"], ["0"]]);
   });
 });

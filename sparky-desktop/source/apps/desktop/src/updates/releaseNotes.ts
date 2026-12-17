@@ -108,18 +108,20 @@ export function normalizeDesktopUpdateReleaseNotes(
   releaseNotes: unknown,
   fallbackVersion: string,
 ): ReadonlyArray<DesktopUpdateReleaseNote> {
-  const rawNotes =
-    typeof releaseNotes === "string"
-      ? [{ version: fallbackVersion, note: releaseNotes }]
-      : Array.isArray(releaseNotes)
-        ? releaseNotes.filter(isElectronReleaseNoteInfo)
-        : [];
+  if (typeof releaseNotes === "string") {
+    const items = extractReleaseNoteItems(releaseNotes);
+    return items.length > 0 ? [{ version: fallbackVersion, items }] : [];
+  }
+  if (!Array.isArray(releaseNotes)) return [];
 
-  return rawNotes
-    .map((entry) => ({
-      version: entry.version,
-      items: extractReleaseNoteItems(entry.note),
-    }))
-    .filter((entry) => entry.items.length > 0)
-    .slice(0, MAX_RELEASE_NOTE_GROUPS);
+  const groups: DesktopUpdateReleaseNote[] = [];
+  for (const entry of releaseNotes) {
+    if (!isElectronReleaseNoteInfo(entry)) continue;
+    const items = extractReleaseNoteItems(entry.note);
+    if (items.length === 0) continue;
+    groups.push({ version: entry.version, items });
+    // Older release notes cannot affect the capped desktop summary.
+    if (groups.length === MAX_RELEASE_NOTE_GROUPS) break;
+  }
+  return groups;
 }

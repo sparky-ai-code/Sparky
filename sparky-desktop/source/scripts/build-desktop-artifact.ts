@@ -13,6 +13,7 @@ import {
   resolveWebAssetBrandForChannel,
   type WebAssetBrand,
 } from "./lib/brand-assets.ts";
+import { collectCommandOutputTail } from "./lib/build-command-output.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
 import {
   CUA_DRIVER_EXECUTABLE_NAME,
@@ -473,35 +474,11 @@ const collectStreamAsString = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.
     ),
   );
 
-const COMMAND_OUTPUT_TAIL_LENGTH = 20_000;
-
-function appendOutputTail(acc: string, chunk: string): string {
-  const next = acc + chunk;
-  return next.length > COMMAND_OUTPUT_TAIL_LENGTH ? next.slice(-COMMAND_OUTPUT_TAIL_LENGTH) : next;
-}
-
 function formatOutputSection(label: string, output: string): string | undefined {
   const trimmed = output.trim();
   if (!trimmed) return undefined;
   return `${label} tail:\n${trimmed}`;
 }
-
-const collectCommandStream = <E>(
-  stream: Stream.Stream<Uint8Array, E>,
-  output: NodeJS.WriteStream,
-  verbose: boolean,
-): Effect.Effect<string, E> =>
-  stream.pipe(
-    Stream.decodeText(),
-    Stream.runFoldEffect(
-      () => "",
-      (acc, chunk) =>
-        Effect.as(
-          verbose ? Effect.sync(() => output.write(chunk)) : Effect.void,
-          appendOutputTail(acc, chunk),
-        ),
-    ),
-  );
 
 const spawnAndCollectOutput = Effect.fn("spawnAndCollectOutput")(function* (
   command: ChildProcess.Command,
@@ -1088,8 +1065,14 @@ const runCommand = Effect.fn("runCommand")(function* (
   const child = yield* commandSpawner.spawn(command);
   const [stdout, stderr, exitCode] = yield* Effect.all(
     [
-      collectCommandStream(child.stdout, process.stdout, options.verbose),
-      collectCommandStream(child.stderr, process.stderr, options.verbose),
+      collectCommandOutputTail(
+        child.stdout,
+        options.verbose ? (chunk) => process.stdout.write(chunk) : undefined,
+      ),
+      collectCommandOutputTail(
+        child.stderr,
+        options.verbose ? (chunk) => process.stderr.write(chunk) : undefined,
+      ),
       child.exitCode.pipe(Effect.map(Number)),
     ],
     { concurrency: "unbounded" },

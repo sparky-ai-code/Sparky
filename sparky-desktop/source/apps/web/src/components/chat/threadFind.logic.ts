@@ -21,6 +21,18 @@ interface ThreadFindEntryLike {
     | undefined;
 }
 
+const NON_ASCII = /[\u0080-\uffff]/;
+
+function foldThreadFindTextOnly(source: string): string {
+  if (!NON_ASCII.test(source)) return source.toLowerCase();
+
+  // Lowercase by code point to keep matching identical to the offset-mapped
+  // path, including context-sensitive lowercase characters like Greek sigma.
+  let text = "";
+  for (const char of source) text += char.toLowerCase();
+  return text;
+}
+
 interface FoldedThreadFindText {
   /** Lowercased text, one code unit per entry in the offset maps below. */
   readonly text: string;
@@ -62,20 +74,20 @@ export function findThreadFindOccurrences(
   query: string,
 ): ReadonlyArray<ThreadFindOccurrence> {
   if (query.length === 0 || text.length === 0) return [];
-  const haystack = foldThreadFindText(text);
-  const needle = foldThreadFindText(query).text;
-  if (needle.length === 0) return [];
+  const needle = foldThreadFindTextOnly(query);
+  const mapped = NON_ASCII.test(text) ? foldThreadFindText(text) : undefined;
+  const haystack = mapped?.text ?? text.toLowerCase();
   const occurrences: ThreadFindOccurrence[] = [];
   let from = 0;
-  while (from <= haystack.text.length) {
-    const hit = haystack.text.indexOf(needle, from);
+  while (true) {
+    const hit = haystack.indexOf(needle, from);
     if (hit === -1) break;
-    const last = hit + needle.length - 1;
+    const end = hit + needle.length;
     occurrences.push({
-      start: haystack.sourceStart[hit] ?? 0,
-      end: haystack.sourceEnd[last] ?? text.length,
+      start: mapped?.sourceStart[hit] ?? hit,
+      end: mapped?.sourceEnd[end - 1] ?? end,
     });
-    from = hit + needle.length;
+    from = end;
   }
   return occurrences;
 }
@@ -101,6 +113,7 @@ export function findThreadFindMatches(
   query: string,
 ): ReadonlyArray<ThreadFindMatch> {
   if (query.trim().length === 0) return [];
+  const needle = foldThreadFindTextOnly(query);
   const matches: ThreadFindMatch[] = [];
   for (const entry of entries) {
     if (entry.kind !== "message" || !entry.message) continue;
@@ -108,9 +121,13 @@ export function findThreadFindMatches(
       entry.message.role === "assistant"
         ? toThreadFindSearchText(entry.message.text)
         : entry.message.text;
-    const count = findThreadFindOccurrences(searchable, query).length;
-    for (let occurrence = 0; occurrence < count; occurrence += 1) {
+    const haystack = foldThreadFindTextOnly(searchable);
+    let from = 0;
+    for (let occurrence = 0; ; occurrence += 1) {
+      const hit = haystack.indexOf(needle, from);
+      if (hit === -1) break;
       matches.push({ messageId: entry.message.id, occurrence });
+      from = hit + needle.length;
     }
   }
   return matches;

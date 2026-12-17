@@ -3,6 +3,7 @@ import type { ResolvedKeybindingsConfig } from "@sparky/contracts";
 
 import {
   buildKeybindingRows,
+  filterKeybindingRows,
   buildKeybindingCommandOptions,
   buildWhenVariableOptions,
   commandLabel,
@@ -244,5 +245,36 @@ describe("KeybindingsSettings.logic", () => {
         when: "",
       }),
     ).toEqual(["Chat: New Local"]);
+  });
+
+  it("filters decorated rows without dropping conflicts hidden by the search", () => {
+    const shortcut = {
+      key: "g",
+      modKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+    };
+    const whenAst = { type: "identifier", name: "editorFocus" } as const;
+    const config: ResolvedKeybindingsConfig = [
+      { command: "script.map.run", shortcut, whenAst },
+      { command: "script.generate.run", shortcut },
+      {
+        command: "script.term.run",
+        shortcut,
+        whenAst: { type: "identifier", name: "terminalFocus" },
+      },
+      { command: "script.generate.run", shortcut },
+    ];
+    const rows = buildKeybindingRows(config, "");
+    const matched = filterKeybindingRows(rows, "  MAP  ");
+    expect(matched).toHaveLength(1);
+    expect(matched[0]).toBe(rows.find((row) => row.command === "script.map.run"));
+    expect(matched[0]?.conflicts).toEqual(["Run Script: Generate"]);
+    expect(filterKeybindingRows(rows, "   ")).toBe(rows);
+    expect(filterKeybindingRows(rows, "not-found")).toEqual([]);
+    expect(filterKeybindingRows(rows, "editorFocus")).toEqual(matched);
+    expect(buildKeybindingRows(config, " MAP ")).toEqual(matched);
   });
 });

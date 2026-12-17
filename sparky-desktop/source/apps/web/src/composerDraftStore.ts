@@ -2158,6 +2158,16 @@ function hydratePersistedComposerImageAttachment(
         type: inferredMimeType || attachment.mimeType,
       });
     }
+    // Decode directly to bytes where supported. The legacy path preserves
+    // draft restoration in browsers without the typed-array decoder.
+    const byteArray = Uint8Array as typeof Uint8Array & {
+      fromBase64?: (value: string) => Uint8Array<ArrayBuffer>;
+    };
+    if (typeof byteArray.fromBase64 === "function") {
+      return new File([byteArray.fromBase64(payload)], attachment.name, {
+        type: attachment.mimeType,
+      });
+    }
     const binary = atob(payload);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) {

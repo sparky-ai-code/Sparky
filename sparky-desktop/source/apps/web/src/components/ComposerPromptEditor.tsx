@@ -56,6 +56,7 @@ import {
 
 import {
   clampCollapsedComposerCursor,
+  prepareCollapsedComposerCursor,
   collapseExpandedComposerCursor,
   expandCollapsedComposerCursor,
   isCollapsedCursorAdjacentToInlineToken,
@@ -1754,11 +1755,9 @@ function ComposerPromptEditorInner({
     let snapshot = snapshotRef.current;
     editor.getEditorState().read(() => {
       const nextValue = $getRoot().getTextContent();
-      const fallbackCursor = clampCollapsedComposerCursor(nextValue, snapshotRef.current.cursor);
-      const nextCursor = clampCollapsedComposerCursor(
-        nextValue,
-        $readSelectionOffsetFromEditorState(fallbackCursor),
-      );
+      const sourceCursor = prepareCollapsedComposerCursor(nextValue);
+      const fallbackCursor = sourceCursor.clamp(snapshotRef.current.cursor);
+      const nextCursor = sourceCursor.clamp($readSelectionOffsetFromEditorState(fallbackCursor));
       const fallbackExpandedCursor = clampExpandedCursor(
         nextValue,
         snapshotRef.current.expandedCursor,
@@ -1802,11 +1801,9 @@ function ComposerPromptEditorInner({
   const handleEditorChange = useCallback((editorState: EditorState) => {
     editorState.read(() => {
       const nextValue = $getRoot().getTextContent();
-      const fallbackCursor = clampCollapsedComposerCursor(nextValue, snapshotRef.current.cursor);
-      const nextCursor = clampCollapsedComposerCursor(
-        nextValue,
-        $readSelectionOffsetFromEditorState(fallbackCursor),
-      );
+      const sourceCursor = prepareCollapsedComposerCursor(nextValue);
+      const fallbackCursor = sourceCursor.clamp(snapshotRef.current.cursor);
+      const nextCursor = sourceCursor.clamp($readSelectionOffsetFromEditorState(fallbackCursor));
       const fallbackExpandedCursor = clampExpandedCursor(
         nextValue,
         snapshotRef.current.expandedCursor,
@@ -1835,9 +1832,7 @@ function ComposerPromptEditorInner({
         expandedCursor: nextExpandedCursor,
         terminalContextIds,
       };
-      const cursorAdjacentToMention =
-        isCollapsedCursorAdjacentToInlineToken(nextValue, nextCursor, "left") ||
-        isCollapsedCursorAdjacentToInlineToken(nextValue, nextCursor, "right");
+      const cursorAdjacentToMention = sourceCursor.isAdjacentToInlineToken(nextCursor);
       onChangeRef.current(
         nextValue,
         nextCursor,

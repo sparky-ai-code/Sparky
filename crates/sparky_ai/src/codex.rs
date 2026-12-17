@@ -50,7 +50,7 @@ impl CodexProvider {
                 }
             }
             if parts.len() == 1 && parts[0]["type"] == "input_text" {
-                parts.pop().unwrap()["text"].clone()
+                parts.pop().unwrap()["text"].take()
             } else {
                 Value::Array(parts)
             }
@@ -74,7 +74,9 @@ impl CodexProvider {
                     first_system_message_seen = true;
                 }
                 Role::User | Role::Custom(_) => {
-                    input.push(json!({ "role": "user", "content": input_content(message) }))
+                    let mut item = json!({ "role": "user" });
+                    item["content"] = input_content(message);
+                    input.push(item);
                 }
                 Role::Assistant => {
                     for part in &message.content {
@@ -84,10 +86,13 @@ impl CodexProvider {
                             }
                         }
                     }
-                    if !message.text().is_empty() {
-                        input.push(json!({ "role": "assistant", "content": message.text() }));
+                    let text = message.text();
+                    if !text.is_empty() {
+                        let mut item = json!({ "role": "assistant" });
+                        item["content"] = Value::String(text);
+                        input.push(item);
                     }
-                    for call in message.tool_calls.clone().unwrap_or_default() {
+                    for call in message.tool_calls.as_deref().unwrap_or_default() {
                         input.push(json!({
                             "type": "function_call",
                             "call_id": call.id,
@@ -122,9 +127,6 @@ impl CodexProvider {
             .collect::<Vec<_>>();
         let mut body = json!({
             "model": options.model,
-            "instructions": instructions,
-            "input": input,
-            "tools": tools,
             "text": { "verbosity": "low" },
             "include": ["reasoning.encrypted_content"],
             "tool_choice": "auto",
@@ -134,6 +136,11 @@ impl CodexProvider {
             // internal summary/compaction requests.
             "stream": true,
         });
+        // Interpolating these into json! would serialize them into a second
+        // JSON tree. They already have the final wire representation.
+        body["instructions"] = Value::String(instructions);
+        body["input"] = Value::Array(input);
+        body["tools"] = Value::Array(tools);
         if let Some(effort) = options
             .reasoning_effort
             .as_deref()
@@ -614,6 +621,71 @@ mod tests {
         assert_eq!(body["input"][0]["role"], "user");
         assert_eq!(body["input"][1]["role"], "developer");
         assert_eq!(body["input"][1]["content"], "Updated constraint");
+    }
+
+    #[test]
+    fn preserves_wire_shape_for_mixed_history_and_collapsed_input() {
+        let ignored_state = ContentPart::ProviderState {
+            provider: "another-provider".into(),
+            data: json!({ "secret": "not replayed" }),
+        };
+        let mut assistant = Message::assistant(
+            "Inspecting.",
+            Some(vec![ToolCall {
+                id: "read-1".into(),
+                name: "read".into(),
+                arguments: json!({ "path": "notes.md" }),
+            }]),
+        );
+        assistant.content.insert(
+            0,
+            ContentPart::ProviderState {
+                provider: "openai-codex".into(),
+                data: json!({"type": "reasoning", "encrypted_content": "opaque"}),
+            },
+        );
+        assistant.content.push(ignored_state.clone());
+
+        let messages = [
+            Message::system("Useful instructions."),
+            Message::user_with_content(vec![
+                ignored_state,
+                ContentPart::Text {
+                    text: "See this.".into(),
+                },
+            ]),
+            Message::user_with_content(vec![
+                ContentPart::Thinking {
+                    thinking: "Image context.".into(),
+                    signature: None,
+                },
+                ContentPart::Image {
+                    data: "YWJj".into(),
+                    mime_type: "image/png".into(),
+                },
+            ]),
+            assistant,
+            Message::tool_result("read-1", "file", false),
+        ];
+        let body = CodexProvider::request_body(&messages, &CompletionOptions::default(), true);
+        assert_eq!(
+            body["input"],
+            json!([
+                { "role": "user", "content": "See this." },
+                {
+                    "role": "user",
+                    "content": [
+                        { "type": "input_text", "text": "Image context." },
+                        { "type": "input_image", "image_url": "data:image/png;base64,YWJj" }
+                    ]
+                },
+                { "type": "reasoning", "encrypted_content": "opaque" },
+                { "role": "assistant", "content": "Inspecting." },
+                { "type": "function_call", "call_id": "read-1", "name": "read",
+                  "arguments": r#"{"path":"notes.md"}"# },
+                { "type": "function_call_output", "call_id": "read-1", "output": "file" }
+            ])
+        );
     }
 
     #[test]

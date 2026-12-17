@@ -3,6 +3,36 @@ import { describe, expect, it } from "vite-plus/test";
 import { markdownToSpeechText } from "./speechText";
 
 describe("markdownToSpeechText", () => {
+  it("normalizes multiline prose without losing ordinary punctuation or Unicode whitespace", () => {
+    expect(
+      markdownToSpeechText("  First paragraph.\r\n\r\n Wait ~ what? [Okay.]\nSecond step.  "),
+    ).toBe("First paragraph. Wait ~ what? [Okay.] Second step.");
+  });
+
+  it("removes fenced code, Markdown links and images, HTML, and table delimiters together", () => {
+    const message = [
+      "# Build report",
+      "~~~~txt",
+      "Do not read this code.",
+      "~~~",
+      "Or this code.",
+      "~~~~",
+      "See [the docs](https://example.com/guide) and ![diagram](diagram.png).",
+      "| Check | State |",
+      "| :--- | ---: |",
+      "| <b>Build</b> | Ready |",
+    ].join("\r\n");
+    expect(markdownToSpeechText(message)).toBe(
+      "Build report See the docs and . Check State Build Ready",
+    );
+  });
+
+  it("still handles standalone list markers, inline code, and pipe characters", () => {
+    expect(markdownToSpeechText("1. First\n> Second\n- Third `x|y` | Tail")).toBe(
+      "First Second Third x y Tail",
+    );
+  });
+
   it("keeps both comparisons when reading a range check", () => {
     const message = "Retry if latency < 10 ms or latency > 200 ms.";
     expect(markdownToSpeechText(message)).toBe(message);

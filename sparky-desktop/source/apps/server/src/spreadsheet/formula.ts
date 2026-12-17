@@ -153,9 +153,19 @@ export function formatNumber(value: number): string {
   return String(Number(value.toPrecision(12)));
 }
 
-function createEvaluator(cells: SpreadsheetCells) {
+function createEvaluator(cells: SpreadsheetCells, populatedKeys: ReadonlyArray<string>) {
   const memo = new Map<string, CellResult>();
   const active = new Set<string>();
+
+  let sparseCells: ReadonlyArray<CellPosition & { readonly key: string }> | undefined;
+  const getSparseCells = () =>
+    (sparseCells ??= populatedKeys
+      .flatMap((key) => {
+        const position = parseCellReference(key);
+        // Range lookups only use canonical uppercase addresses.
+        return position && formatCellReference(position) === key ? [{ ...position, key }] : [];
+      })
+      .sort((left, right) => left.row - right.row || left.column - right.column));
 
   const evaluateFormula = (source: string): CellResult => {
     const tokens = tokenize(source);
@@ -229,10 +239,24 @@ function createEvaluator(cells: SpreadsheetCells) {
         const rowEnd = Math.max(arg.from.row, arg.to.row);
         const columnStart = Math.min(arg.from.column, arg.to.column);
         const columnEnd = Math.max(arg.from.column, arg.to.column);
-        for (let row = rowStart; row <= rowEnd; row += 1) {
-          for (let column = columnStart; column <= columnEnd; column += 1) {
-            const failed = add(cellResult(formatCellReference({ row, column })));
+        const area = (rowEnd - rowStart + 1) * (columnEnd - columnStart + 1);
+        if (area > Math.max(256, populatedKeys.length * 4)) {
+          // Skip known-empty addresses on large, sparse ranges. Keep row-major
+          // order for the first propagated error and floating-point addition.
+          for (const cell of getSparseCells()) {
+            if (cell.row > rowEnd) break;
+            if (cell.row < rowStart || cell.column < columnStart || cell.column > columnEnd) {
+              continue;
+            }
+            const failed = add(cellResult(cell.key));
             if (failed !== null) return failed;
+          }
+        } else {
+          for (let row = rowStart; row <= rowEnd; row += 1) {
+            for (let column = columnStart; column <= columnEnd; column += 1) {
+              const failed = add(cellResult(formatCellReference({ row, column })));
+              if (failed !== null) return failed;
+            }
           }
         }
         continue;
@@ -269,9 +293,7 @@ function createEvaluator(cells: SpreadsheetCells) {
         }
         if (totals.count === 0) return errorResult("#DIV/0!");
         const average = totals.sum / totals.count;
-        return Number.isFinite(average)
-          ? { kind: "number", value: average }
-          : errorResult("#NUM!");
+        return Number.isFinite(average) ? { kind: "number", value: average } : errorResult("#NUM!");
       }
     }
   };
@@ -285,9 +307,10 @@ function createEvaluator(cells: SpreadsheetCells) {
  * from the same map.
  */
 export function evaluateSpreadsheet(cells: SpreadsheetCells): Record<string, string> {
-  const { cellResult } = createEvaluator(cells);
+  const populatedKeys = Object.keys(cells);
+  const { cellResult } = createEvaluator(cells, populatedKeys);
   const values: Record<string, string> = {};
-  for (const key of Object.keys(cells)) {
+  for (const key of populatedKeys) {
     const text = displayText(cellResult(key));
     if (text !== null) values[key] = text;
   }

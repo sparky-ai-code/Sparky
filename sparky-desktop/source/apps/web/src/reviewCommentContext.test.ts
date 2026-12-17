@@ -7,6 +7,7 @@ import {
   buildFileReviewComment,
   buildReviewCommentRenderablePatch,
   formatReviewCommentContext,
+  formatReviewCommentFence,
   inferReviewCommentFenceLanguage,
   parseReviewCommentMessageSegments,
   restoreDiffReviewCommentRange,
@@ -50,6 +51,36 @@ describe("review comment context parsing", () => {
         kind: "text",
         text: " after",
       }),
+    );
+  });
+
+  it("uses the final fence and keeps earlier fenced user text intact", () => {
+    const ticks = String.fromCharCode(96).repeat(3);
+    const text = ["Please compare.", ticks + "txt", "prior example", ticks, "against this:"].join(
+      "\n",
+    );
+    const input = [
+      '<review_comment sectionId="s" filePath="notes.md" startIndex="0" endIndex="0">',
+      text,
+      ticks + "md",
+      "current content",
+      ticks,
+      "</review_comment>",
+    ].join("\n");
+    expect(parseReviewCommentMessageSegments(input)[0]).toEqual(
+      expect.objectContaining({
+        kind: "review-comment",
+        comment: expect.objectContaining({ text, diff: "current content", fenceLanguage: "md" }),
+      }),
+    );
+  });
+
+  it("wraps large snippets with many backtick runs without losing a run", () => {
+    const tick = String.fromCharCode(96);
+    const body = (tick + " ").repeat(150000) + tick.repeat(11) + " syntax   ";
+    const fence = tick.repeat(12);
+    expect(formatReviewCommentFence("md", body)).toBe(
+      [fence + "md", body.trimEnd(), fence].join("\n"),
     );
   });
 

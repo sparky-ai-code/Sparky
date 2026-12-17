@@ -322,3 +322,39 @@ describe("pull request review output", () => {
     ).toThrow(/head commit SHA/);
   });
 });
+
+it("accumulates added lines across repeated sections without reusing the prior path", () => {
+  const diff = [
+    "diff --git a/src/alpha.ts b/src/alpha.ts",
+    "--- a/src/alpha.ts",
+    "+++ b/src/alpha.ts",
+    "@@ -2,3 +2,4 @@",
+    " existing",
+    "-removed",
+    "+first",
+    "+second",
+    " context",
+    "diff --git a/src/beta.ts b/src/beta.ts",
+    "--- a/src/beta.ts",
+    "+++ b/src/beta.ts",
+    "@@ -40,1 +40,2 @@",
+    "+beta",
+    " retained",
+    "diff --git a/src/alpha.ts b/src/alpha.ts",
+    "--- a/src/alpha.ts",
+    "+++ b/src/alpha.ts",
+    "@@ -70,1 +70,2 @@",
+    " context",
+    "+@@ marker-like body text",
+    "\\ No newline at end of file",
+    "diff --git a/src/gone.ts b/src/gone.ts",
+    "--- a/src/gone.ts",
+    "+++ /dev/null",
+    "@@ -1 +0,0 @@",
+    "-removed",
+  ].join("\r\n");
+  expect([...getPullRequestAddedLineMap(diff)].map(([path, lines]) => [path, [...lines]])).toEqual([
+    ["src/alpha.ts", [3, 4, 71]],
+    ["src/beta.ts", [40]],
+  ]);
+});

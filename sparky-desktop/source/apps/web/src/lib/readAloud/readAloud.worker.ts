@@ -8,7 +8,8 @@
  *   speed, and extra pause between words.
  */
 import { fromGGUF } from "./tinyVoca/dizione/engine.js";
-import { utterancesOf, limited, wav } from "./tinyVoca/text.js";
+import { utterancesOf } from "./tinyVoca/text.js";
+import { encodeReadAloudWave } from "./encodeReadAloudWave";
 import { readGGUF, TinyVoca } from "./tinyVoca/tiny-voca.js";
 import { insertSilenceAt, wordBoundarySamples } from "./voiceOptions";
 
@@ -41,11 +42,17 @@ export type ReadAloudResponse =
   | ReadAloudSuccess
   | { readonly id: number; readonly ok: false; readonly error: string };
 
-type Engine = { readonly voca: TinyVoca; readonly phonemizer: Awaited<ReturnType<typeof fromGGUF>> };
+type Engine = {
+  readonly voca: TinyVoca;
+  readonly phonemizer: Awaited<ReturnType<typeof fromGGUF>>;
+};
 
 const scope = self as unknown as {
-  postMessage(message: ReadAloudResponse): void;
-  addEventListener(type: "message", listener: (event: MessageEvent<ReadAloudRequest>) => void): void;
+  postMessage(message: ReadAloudResponse, transfer?: Transferable[]): void;
+  addEventListener(
+    type: "message",
+    listener: (event: MessageEvent<ReadAloudRequest>) => void,
+  ): void;
 };
 
 let engine: Promise<Engine> | null = null;
@@ -86,14 +93,7 @@ async function speak(text: string, options: ReadAloudVoiceOptions): Promise<Arra
     const offsets = wordBoundarySamples(ids, durations, spaceId, voca.config.hop, audio.length);
     return insertSilenceAt(audio, offsets, gapSamples);
   });
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const whole = new Float32Array(total);
-  let at = 0;
-  for (const chunk of chunks) {
-    whole.set(chunk, at);
-    at += chunk.length;
-  }
-  return wav(limited(whole), voca.config.sample_rate) as ArrayBuffer;
+  return encodeReadAloudWave(chunks, voca.config.sample_rate);
 }
 
 scope.addEventListener("message", (event) => {
@@ -116,8 +116,9 @@ scope.addEventListener("message", (event) => {
   }
 
   speak(request.text, request.options).then(
-    (bytes) => scope.postMessage({ id: request.id, ok: true, wav: bytes }),
-    (error: unknown) => scope.postMessage({ id: request.id, ok: false, error: errorMessage(error) }),
+    (bytes) => scope.postMessage({ id: request.id, ok: true, wav: bytes }, [bytes]),
+    (error: unknown) =>
+      scope.postMessage({ id: request.id, ok: false, error: errorMessage(error) }),
   );
 });
 

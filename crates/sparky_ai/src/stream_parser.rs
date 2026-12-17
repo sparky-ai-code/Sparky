@@ -8,6 +8,8 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 #[derive(Default)]
 struct SseDecoder {
     buffer: Vec<u8>,
+    // The retained prefix has already been scanned and contains no newline.
+    scanned_prefix_len: usize,
 }
 
 fn token_count(value: &Value, field: &str) -> u32 {
@@ -58,21 +60,28 @@ impl SseDecoder {
         let mut payloads = Vec::new();
         let mut consumed = 0;
 
-        while let Some(relative_end) = self.buffer[consumed..].iter().position(|byte| *byte == b'\n') {
-            let line_end = consumed + relative_end;
-            let line = self.buffer[consumed..line_end].strip_suffix(b"\r").unwrap_or(
-                &self.buffer[consumed..line_end],
-            );
+        let mut scan_from = self.scanned_prefix_len;
+
+        while let Some(relative_end) = self.buffer[scan_from..]
+            .iter()
+            .position(|byte| *byte == b'\n')
+        {
+            let line_end = scan_from + relative_end;
+            let line = self.buffer[consumed..line_end]
+                .strip_suffix(b"\r")
+                .unwrap_or(&self.buffer[consumed..line_end]);
             let line = String::from_utf8_lossy(line);
             if let Some(data) = line.trim().strip_prefix("data: ") {
                 payloads.push(data.to_string());
             }
             consumed = line_end + 1;
+            scan_from = consumed;
         }
 
         if consumed > 0 {
             self.buffer.drain(..consumed);
         }
+        self.scanned_prefix_len = self.buffer.len();
         payloads
     }
 }
@@ -316,6 +325,41 @@ mod tests {
         let mut decoder = SseDecoder::default();
         assert!(decoder.push(b"data: {\"text\":\"caf\xC3").is_empty());
         assert_eq!(decoder.push(b"\xA9\"}\n"), vec!["{\"text\":\"café\"}"]);
+    }
+
+    #[test]
+    fn decoder_keeps_exact_payloads_across_every_two_chunk_split() {
+        let stream = concat!(
+            "event: ignored\r\n",
+            "data: {\"text\":\"café 🪐\"}\r\n",
+            "  data: second  \n",
+            "\n",
+            "data: [DONE]\n",
+            "data: not complete"
+        );
+        let expected = ["{\"text\":\"café 🪐\"}", "second", "[DONE]"];
+        for split in 0..=stream.len() {
+            let (first, second) = stream.as_bytes().split_at(split);
+            let mut decoder = SseDecoder::default();
+            let mut seen = decoder.push(first);
+            assert!(decoder.push(b"").is_empty());
+            seen.extend(decoder.push(second));
+            assert_eq!(seen, expected, "split at byte {split}");
+            assert_eq!(decoder.push(b"\r\n"), ["not complete"]);
+        }
+    }
+
+    #[test]
+    fn decoder_handles_a_multichunk_body_and_following_lines() {
+        let data = "text🪐".repeat(8_192);
+        let line = format!("data: {data}\r\n");
+        let mut decoder = SseDecoder::default();
+        let mut output = Vec::new();
+        for chunk in line.as_bytes().chunks(831) {
+            output.extend(decoder.push(chunk));
+        }
+        assert_eq!(output, [data]);
+        assert_eq!(decoder.push(b"data: last\n"), ["last"]);
     }
 
     #[test]

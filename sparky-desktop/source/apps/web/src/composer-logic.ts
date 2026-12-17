@@ -135,6 +135,34 @@ function clampCollapsedComposerCursorForSegments(
   return Math.max(0, Math.min(collapsedLength, Math.floor(cursorInput)));
 }
 
+/**
+ * Read several cursor properties from one exact prompt snapshot, without
+ * repeating its tokenization. This object never outlives the snapshot read.
+ */
+export function prepareCollapsedComposerCursor(text: string) {
+  const segments = splitPromptIntoComposerSegments(text);
+  const tokenStarts: number[] = [];
+  let length = 0;
+  for (const segment of segments) {
+    if (isInlineTokenSegment(segment)) tokenStarts.push(length);
+    length += collapsedSegmentLength(segment);
+  }
+  const clamp = (cursor: number) =>
+    Number.isFinite(cursor) ? Math.max(0, Math.min(length, Math.floor(cursor))) : length;
+
+  return {
+    clamp,
+    isAdjacentToInlineToken(cursorInput: number): boolean {
+      const cursor = clamp(cursorInput);
+      for (const start of tokenStarts) {
+        if (cursor === start || cursor === start + 1) return true;
+        if (start > cursor) break;
+      }
+      return false;
+    },
+  };
+}
+
 export function clampCollapsedComposerCursor(text: string, cursorInput: number): number {
   return clampCollapsedComposerCursorForSegments(
     splitPromptIntoComposerSegments(text),

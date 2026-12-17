@@ -186,6 +186,38 @@ function insertBoundedSlowestSpan(
   }
 }
 
+function insertLatest<T>(items: T[], item: T, time: (item: T) => DateTime.Utc): void {
+  const millis = DateTime.toEpochMillis(time(item));
+  if (
+    items.length === RECENT_LIMIT &&
+    millis <= DateTime.toEpochMillis(time(items[RECENT_LIMIT - 1]!))
+  ) {
+    return;
+  }
+
+  // Insert after equal timestamps to match the previous stable sort, even
+  // when appending spans from rotated logs with overlapping time ranges.
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (millis > DateTime.toEpochMillis(time(items[mid]!))) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  items.splice(low, 0, item);
+  if (items.length > RECENT_LIMIT) items.pop();
+}
+
+const failureTime = (item: ServerTraceDiagnosticsRecentFailure) => item.endedAt;
+const warningTime = (item: ServerTraceDiagnosticsLogEvent) => item.seenAt;
+
+type MutableFailureSummary = {
+  -readonly [K in keyof ServerTraceDiagnosticsFailureSummary]: ServerTraceDiagnosticsFailureSummary[K];
+};
+
 export function aggregateTraceDiagnostics(
   input: TraceDiagnosticsInput,
 ): ServerTraceDiagnosticsResult {
@@ -218,15 +250,21 @@ export function aggregateTraceDiagnostics(
     string,
     { count: number; failureCount: number; totalDurationMs: number; maxDurationMs: number }
   >();
-  const failuresByKey = new Map<string, ServerTraceDiagnosticsFailureSummary>();
+  const failuresByKey = new Map<string, MutableFailureSummary>();
   const latestFailures: ServerTraceDiagnosticsRecentFailure[] = [];
   const slowestSpans: ServerTraceDiagnosticsSpanOccurrence[] = [];
   const latestWarningAndErrorLogs: ServerTraceDiagnosticsLogEvent[] = [];
   const logLevelCounts: Record<string, number> = {};
 
   for (const file of input.files) {
-    const lines = file.text.split(/\r?\n/);
-    for (const line of lines) {
+    // Walk the lines without retaining a second collection of the entire
+    // trace. JSON.parse and the blank-line check also accept a trailing CR.
+    const text = file.text;
+    for (let offset = 0; offset < text.length; ) {
+      const newline = text.indexOf("\n", offset);
+      const end = newline === -1 ? text.length : newline;
+      const line = text.slice(offset, end);
+      offset = end + 1;
       if (line.trim().length === 0) continue;
 
       let parsed: unknown;
@@ -288,19 +326,29 @@ export function aggregateTraceDiagnostics(
 
       if (isFailure) {
         const cause = readExitCause(parsed.exit);
-        latestFailures.push({ ...spanItem, cause });
+        insertLatest(latestFailures, { ...spanItem, cause }, failureTime);
 
         const failureKey = `${name}\0${cause}`;
         const existing = failuresByKey.get(failureKey);
-        const isLatestFailure = !existing || DateTime.isGreaterThan(endedAt, existing.lastSeenAt);
-        failuresByKey.set(failureKey, {
-          name,
-          cause,
-          count: (existing?.count ?? 0) + 1,
-          lastSeenAt: isLatestFailure ? endedAt : existing!.lastSeenAt,
-          traceId: isLatestFailure ? traceId : existing!.traceId,
-          spanId: isLatestFailure ? spanId : existing!.spanId,
-        });
+        if (existing === undefined) {
+          failuresByKey.set(failureKey, {
+            name,
+            cause,
+            count: 1,
+            lastSeenAt: endedAt,
+            traceId,
+            spanId,
+          });
+        } else {
+          existing.name = name;
+          existing.cause = cause;
+          existing.count += 1;
+          if (DateTime.isGreaterThan(endedAt, existing.lastSeenAt)) {
+            existing.lastSeenAt = endedAt;
+            existing.traceId = traceId;
+            existing.spanId = spanId;
+          }
+        }
       }
 
       if (Array.isArray(parsed.events)) {
@@ -323,14 +371,11 @@ export function aggregateTraceDiagnostics(
 
           const seenAt = unixNanoToDateTime(rawEvent.timeUnixNano) ?? endedAt;
           const message = toStringValue(rawEvent.name)?.trim() ?? "Log event";
-          latestWarningAndErrorLogs.push({
-            spanName: name,
-            level,
-            message,
-            seenAt,
-            traceId,
-            spanId,
-          });
+          insertLatest(
+            latestWarningAndErrorLogs,
+            { spanName: name, level, message, seenAt, traceId, spanId },
+            warningTime,
+          );
         }
       }
     }
@@ -370,17 +415,8 @@ export function aggregateTraceDiagnostics(
           DateTime.toEpochMillis(right.lastSeenAt) - DateTime.toEpochMillis(left.lastSeenAt),
       )
       .slice(0, TOP_LIMIT),
-    latestFailures: latestFailures
-      .toSorted(
-        (left, right) =>
-          DateTime.toEpochMillis(right.endedAt) - DateTime.toEpochMillis(left.endedAt),
-      )
-      .slice(0, RECENT_LIMIT),
-    latestWarningAndErrorLogs: latestWarningAndErrorLogs
-      .toSorted(
-        (left, right) => DateTime.toEpochMillis(right.seenAt) - DateTime.toEpochMillis(left.seenAt),
-      )
-      .slice(0, RECENT_LIMIT),
+    latestFailures,
+    latestWarningAndErrorLogs,
     partialFailure: input.partialFailure ? Option.some(true) : Option.none(),
     error: Option.fromNullishOr(input.error),
   };

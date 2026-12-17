@@ -443,6 +443,37 @@ export function orderItemsByPreferredIds<TItem, TId>(input: {
   return [...ordered, ...remaining];
 }
 
+/** First row of the preferred order, without building the rest of the ordered list. */
+export function getFirstItemByPreferredIds<TItem, TId>(input: {
+  items: readonly TItem[];
+  preferredIds: readonly TId[];
+  getId: (item: TItem) => TId;
+  getPreferenceIds?: (item: TItem) => readonly TId[];
+}): TItem | undefined {
+  const { getId, getPreferenceIds, items, preferredIds } = input;
+  if (items.length === 0 || preferredIds.length === 0) return items[0];
+
+  const orderById = new Map<TId, number>();
+  for (const [index, id] of preferredIds.entries()) {
+    if (!orderById.has(id)) orderById.set(id, index);
+  }
+
+  let bestRank = preferredIds.length;
+  let bestItem = items[0];
+  for (const item of items) {
+    const preferenceIds = getPreferenceIds?.(item) ?? [getId(item)];
+    for (const id of preferenceIds) {
+      const rank = orderById.get(id);
+      if (rank === 0) return item;
+      if (rank !== undefined && rank < bestRank) {
+        bestRank = rank;
+        bestItem = item;
+      }
+    }
+  }
+  return bestItem;
+}
+
 export function getVisibleSidebarThreadIds<TThreadId>(
   renderedProjects: readonly {
     shouldShowThreadPanel?: boolean;

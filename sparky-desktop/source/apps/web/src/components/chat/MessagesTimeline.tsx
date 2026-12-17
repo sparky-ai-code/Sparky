@@ -48,10 +48,10 @@ import { createTimelineMinimapItemDeriver, type TimelineMinimapItem } from "./ti
 import {
   applyThreadFindHighlights,
   clearThreadFindHighlights,
-  collectThreadFindRanges,
   revealThreadFindRange,
   type ThreadFindActive,
 } from "./threadFind.logic";
+import { createMountedThreadFindRangeCache } from "./mountedThreadFindRanges";
 import {
   ArchiveIcon,
   BookmarkIcon,
@@ -601,6 +601,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       clearThreadFindHighlights(findHighlightOwner);
       return;
     }
+    const rangeCache = createMountedThreadFindRangeCache(timelineViewportElement, threadFindQuery);
     let frame: number | null = null;
     const paint = () => {
       frame = null;
@@ -610,7 +611,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       for (const element of timelineViewportElement.querySelectorAll<HTMLElement>(
         "[data-message-id]",
       )) {
-        const ranges = collectThreadFindRanges(element, threadFindQuery);
+        const ranges = rangeCache.read(element);
         allRanges.push(...ranges);
         if (element.dataset.messageId === findActiveMessageId) {
           activeRange = ranges[findActiveOccurrence] ?? null;
@@ -632,8 +633,12 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       if (frame === null) frame = window.requestAnimationFrame(paint);
     };
     schedulePaint();
-    const observer = new MutationObserver(schedulePaint);
+    const observer = new MutationObserver((records) => {
+      rangeCache.invalidate(records);
+      schedulePaint();
+    });
     observer.observe(timelineViewportElement, {
+      characterData: true,
       childList: true,
       subtree: true,
       attributes: true,

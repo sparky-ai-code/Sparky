@@ -1025,6 +1025,37 @@ it.layer(
     }),
   );
 
+  it.effect("keeps large live output and persisted history in sync at the line limit", () =>
+    Effect.gen(function* () {
+      const limit = 5_000;
+      const { manager, ptyAdapter, logsDir } = yield* createManager(limit);
+      const nextPath = yield* historyLogPath(logsDir);
+      const initial = Array.from(
+        { length: limit },
+        (_, index) => "initial " + index + " " + "x".repeat(138) + "\n",
+      );
+      const original = initial.join("");
+      expect(original.length).toBeGreaterThan(524_288);
+      yield* writeFileString(nextPath, original);
+      expect((yield* manager.open(openInput())).history).toBe(original);
+      const process = ptyAdapter.processes[0]!;
+      const updates = Array.from(
+        { length: 85 },
+        (_, index) => "live " + index + " " + "y".repeat(138) + "\n",
+      );
+      for (const update of updates) process.emitData(update);
+
+      const expected = initial.slice(updates.length).join("") + updates.join("");
+      yield* waitFor(
+        manager.open(openInput()).pipe(Effect.map((snapshot) => snapshot.history === expected)),
+        "5 seconds",
+      );
+      expect((yield* manager.open(openInput())).history).toBe(expected);
+      yield* manager.close({ threadId: "thread-1" });
+      expect(yield* readFileString(nextPath)).toBe(expected);
+    }),
+  );
+
   it.effect("strips replay-unsafe terminal query and reply sequences from persisted history", () =>
     Effect.gen(function* () {
       const { manager, ptyAdapter } = yield* createManager();
@@ -1261,13 +1292,27 @@ it.layer(
     }),
   );
 
+  it.effect("trims an oversized transcript during cold terminal open", () =>
+    Effect.gen(function* () {
+      const { manager, logsDir } = yield* createManager(3);
+      const nextPath = yield* historyLogPath(logsDir);
+      const retained = "α\r\n\nfinal 📁";
+      yield* writeFileString(nextPath, "old contents\n".repeat(100_000) + retained);
+
+      const snapshot = yield* manager.open(openInput());
+
+      expect(snapshot.history).toBe(retained);
+      expect(yield* readFileString(nextPath)).toBe(retained);
+    }),
+  );
+
   it.effect("migrates legacy transcript filenames to terminal-scoped history path on open", () =>
     Effect.gen(function* () {
-      const { manager, logsDir } = yield* createManager();
+      const { manager, logsDir } = yield* createManager(1);
       const path = yield* Path.Path;
       const legacyPath = path.join(logsDir, "thread-1.log");
       const nextPath = yield* historyLogPath(logsDir);
-      yield* writeFileString(legacyPath, "legacy-line\n");
+      yield* writeFileString(legacyPath, "old legacy output\n".repeat(40_000) + "legacy-line\n");
 
       const snapshot = yield* manager.open(openInput());
 

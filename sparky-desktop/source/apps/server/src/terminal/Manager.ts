@@ -51,6 +51,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
+import { capOversizedHistory } from "./terminalHistoryCap.ts";
 import * as ServerConfig from "../config.ts";
 import {
   increment,
@@ -1496,7 +1497,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             (cause) => new TerminalHistoryError({ operation: "read", threadId, terminalId, cause }),
           ),
         );
-      const capped = capHistory(raw, historyLineLimit);
+      const capped =
+        capOversizedHistory(raw, historyLineLimit) ?? capHistory(raw, historyLineLimit);
       if (capped !== raw) {
         yield* fileSystem
           .writeFileString(nextPath, capped)
@@ -1536,7 +1538,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             new TerminalHistoryError({ operation: "migrate", threadId, terminalId, cause }),
         ),
       );
-    const capped = capHistory(raw, historyLineLimit);
+    const capped = capOversizedHistory(raw, historyLineLimit) ?? capHistory(raw, historyLineLimit);
     yield* fileSystem
       .writeFileString(nextPath, capped)
       .pipe(

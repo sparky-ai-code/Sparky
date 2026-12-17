@@ -23,11 +23,11 @@ export function parseRemoteRefWithRemoteNames(
   }
 
   for (const remoteName of remoteNames) {
-    const remotePrefix = `${remoteName}/`;
-    if (!trimmedRef.startsWith(remotePrefix)) {
+    const separator = remoteName.length;
+    if (trimmedRef.charCodeAt(separator) !== 0x2f || !trimmedRef.startsWith(remoteName)) {
       continue;
     }
-    const branchName = trimmedRef.slice(remotePrefix.length).trim();
+    const branchName = trimmedRef.slice(separator + 1).trim();
     if (branchName.length === 0) {
       return null;
     }

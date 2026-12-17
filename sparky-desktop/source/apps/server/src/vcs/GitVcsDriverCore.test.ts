@@ -654,6 +654,27 @@ it.layer(TestLayer)("GitVcsDriver core integration", (it) => {
         assert.equal(remoteOnly.refs.length, 1);
         assert.equal(remoteOnly.refs[0]?.name, `origin/${initialBranch}`);
         assert.equal(remoteOnly.refs[0]?.isRemote, true);
+
+        const hiddenOriginMatch = yield* driver.listRefs({
+          cwd,
+          query: `ORIGIN/${initialBranch.toUpperCase()}`,
+          refKind: "remote",
+        });
+        assert.deepStrictEqual(hiddenOriginMatch.refs, []);
+        assert.equal(hiddenOriginMatch.totalCount, 0);
+
+        const includedOriginMatch = yield* driver.listRefs({
+          cwd,
+          query: `ORIGIN/${initialBranch.toUpperCase()}`,
+          includeMatchingRemoteRefs: true,
+          refKind: "remote",
+        });
+        assert.deepStrictEqual(
+          includedOriginMatch.refs.map((ref) => ref.name),
+          [`origin/${initialBranch}`],
+        );
+        assert.equal(includedOriginMatch.totalCount, 1);
+        assert.equal(includedOriginMatch.nextCursor, null);
       }),
     );
 

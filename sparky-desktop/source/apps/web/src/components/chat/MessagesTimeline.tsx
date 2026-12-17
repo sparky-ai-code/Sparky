@@ -44,13 +44,14 @@ import {
   resolveFileDiffPath,
 } from "../../lib/diffRendering";
 import ChatMarkdown from "../ChatMarkdown";
+import { createTimelineMinimapItemDeriver, type TimelineMinimapItem } from "./timelineMinimapItems";
 import {
   applyThreadFindHighlights,
   clearThreadFindHighlights,
-  collectThreadFindRanges,
   revealThreadFindRange,
   type ThreadFindActive,
 } from "./threadFind.logic";
+import { createMountedThreadFindRangeCache } from "./mountedThreadFindRanges";
 import {
   ArchiveIcon,
   BookmarkIcon,
@@ -170,6 +171,7 @@ import {
   type HiddenTurnStart,
   CONTINUED_WORKING_DIVIDER_TONE_CLASS,
 } from "./MessagesTimeline.logic";
+import { syncTimelineMinimapMarkers } from "./timelineMinimapMarkers";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -524,7 +526,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     cancelFocusHighlightRef.current = scrollToMessageWhenRendered(focusRequest.messageId);
   }, [focusRequest, listRef, onManualNavigation, rows, timelineEntries]);
 
-  const minimapItems = useMemo(() => deriveTimelineMinimapItems(rows), [rows]);
+  const deriveMinimapItems = useMemo(createTimelineMinimapItemDeriver, []);
+  const minimapItems = useMemo(() => deriveMinimapItems(rows), [deriveMinimapItems, rows]);
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
@@ -599,6 +602,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       clearThreadFindHighlights(findHighlightOwner);
       return;
     }
+    const rangeCache = createMountedThreadFindRangeCache(timelineViewportElement, threadFindQuery);
     let frame: number | null = null;
     const paint = () => {
       frame = null;
@@ -608,7 +612,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       for (const element of timelineViewportElement.querySelectorAll<HTMLElement>(
         "[data-message-id]",
       )) {
-        const ranges = collectThreadFindRanges(element, threadFindQuery);
+        const ranges = rangeCache.read(element);
         allRanges.push(...ranges);
         if (element.dataset.messageId === findActiveMessageId) {
           activeRange = ranges[findActiveOccurrence] ?? null;
@@ -630,8 +634,12 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       if (frame === null) frame = window.requestAnimationFrame(paint);
     };
     schedulePaint();
-    const observer = new MutationObserver(schedulePaint);
+    const observer = new MutationObserver((records) => {
+      rangeCache.invalidate(records);
+      schedulePaint();
+    });
     observer.observe(timelineViewportElement, {
+      characterData: true,
       childList: true,
       subtree: true,
       attributes: true,
@@ -692,25 +700,13 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     const scrollTop = state.scroll ?? 0;
     const scrollBottom = scrollTop + (state.scrollLength ?? 0);
 
-    let firstInViewStrip: HTMLSpanElement | null = null;
-    for (const item of minimapItems) {
-      const strip = minimapStripMap.get(item.id);
-      if (!strip) {
-        continue;
-      }
-
-      const rowTop = resolveTimelineRowTop(state, item.rowIndex);
-      const rowHeight = resolveTimelineRowHeight(state, item.rowIndex);
-      const inView =
-        rowTop !== null &&
-        rowTop < scrollBottom &&
-        rowTop + Math.max(1, rowHeight ?? 1) > scrollTop;
-
-      strip.dataset.inView = inView ? "true" : "false";
-      if (inView && firstInViewStrip === null) {
-        firstInViewStrip = strip;
-      }
-    }
+    const firstInViewStrip = syncTimelineMinimapMarkers(minimapItems, minimapStripMap, (rowIndex) => {
+      const rowTop = resolveTimelineRowTop(state, rowIndex);
+      const rowHeight = resolveTimelineRowHeight(state, rowIndex);
+      return (
+        rowTop !== null && rowTop < scrollBottom && rowTop + Math.max(1, rowHeight ?? 1) > scrollTop
+      );
+    });
 
     // Follow the chat with the rail, but only nudge it when the highlighted tick
     // leaves the rail's visible area, and never while the pointer is on the rail.
@@ -895,6 +891,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   );
 });
 
+export { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
+
 function keyExtractor(item: MessagesTimelineRow) {
   return item.id;
 }
@@ -903,61 +901,12 @@ function getItemType(item: MessagesTimelineRow) {
   return item.kind === "message" ? `message:${item.message.role}` : item.kind;
 }
 
-export interface TimelineMinimapItem {
-  readonly id: string;
-  readonly rowIndex: number;
-  readonly userText: string | null;
-  readonly assistantText: string | null;
-}
-
 interface TimelinePositionState {
   readonly contentLength?: number;
   readonly scroll?: number;
   readonly scrollLength?: number;
   readonly positionAtIndex?: (index: number) => number | undefined;
   readonly sizeAtIndex?: (index: number) => number | undefined;
-}
-
-export function deriveTimelineMinimapItems(
-  rows: ReadonlyArray<MessagesTimelineRow>,
-): TimelineMinimapItem[] {
-  const items: TimelineMinimapItem[] = [];
-  let currentItem: TimelineMinimapItem | null = null;
-  let assistantText: string | null = null;
-
-  const pushCurrentItem = () => {
-    if (currentItem) {
-      items.push({ ...currentItem, assistantText: compactMinimapPreview(assistantText) });
-    }
-  };
-
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    if (row?.kind !== "message") {
-      continue;
-    }
-
-    if (row.message.role === "user") {
-      pushCurrentItem();
-      currentItem = {
-        id: row.id,
-        rowIndex: index,
-        userText: compactMinimapPreview(row.message.text),
-        assistantText: null,
-      };
-      assistantText = null;
-    } else if (row.message.role === "assistant" && currentItem) {
-      assistantText = row.message.text ?? null;
-    }
-  }
-
-  pushCurrentItem();
-  return items;
-}
-
-function compactMinimapPreview(text: string | null | undefined) {
-  const compact = text?.replace(/\s+/g, " ").trim() ?? "";
-  return compact.length > 0 ? compact : null;
 }
 
 function resolveTimelineRowTop(state: TimelinePositionState, rowIndex: number) {

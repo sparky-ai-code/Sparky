@@ -232,6 +232,7 @@ import {
   ThreadStatusPill,
 } from "./Sidebar.logic";
 import { useThreadLocalRunStore } from "../threadLocalRunStore";
+import { sortThreadsWithPinned } from "../lib/sidebarPinnedThreads";
 import { sortThreads } from "../lib/threadSort";
 import { SidebarArm64IntelBuildWarning, SidebarUpdatePill } from "./sidebar/SidebarUpdatePill";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -287,27 +288,6 @@ const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, string> =
 const SIDEBAR_ICON_ACTION_BUTTON_CLASS =
   "inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-[calc(--spacing(1)-1px)] text-muted-foreground/60 outline-none hover:text-foreground focus:outline-none focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0";
 const SIDEBAR_CHATS_KEY = "__sparky_chats__";
-
-function sortThreadsWithPinned(
-  threads: readonly SidebarThreadSummary[],
-  sortOrder: SidebarThreadSortOrder,
-  pinnedThreadKeys: readonly string[],
-): SidebarThreadSummary[] {
-  const sorted = sortThreads(threads, sortOrder);
-  if (pinnedThreadKeys.length === 0) return sorted;
-
-  const pinnedOrder = new Map(pinnedThreadKeys.map((key, index) => [key, index] as const));
-  return [...sorted].sort((left, right) => {
-    const leftRank = pinnedOrder.get(scopedThreadKey(scopeThreadRef(left.environmentId, left.id)));
-    const rightRank = pinnedOrder.get(
-      scopedThreadKey(scopeThreadRef(right.environmentId, right.id)),
-    );
-    if (leftRank === undefined && rightRank === undefined) return 0;
-    if (leftRank === undefined) return 1;
-    if (rightRank === undefined) return -1;
-    return leftRank - rightRank;
-  });
-}
 
 function threadPathSummary(path: string | null): { folder: string; path: string } {
   const normalized = path?.trim().replaceAll("\\", "/").replace(/\/+$/, "") ?? "";

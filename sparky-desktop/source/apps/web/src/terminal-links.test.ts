@@ -80,6 +80,26 @@ describe("extractTerminalLinks", () => {
       },
     ]);
   });
+
+  it("prefers URLs over overlapping paths after earlier URLs have been passed", () => {
+    const line =
+      "./before.ts https://a.example/src/first.ts, ./between.ts https://b.example/src/next.ts; C:/after.ts:8";
+    const expected = [
+      ["path", "./before.ts"],
+      ["url", "https://a.example/src/first.ts"],
+      ["path", "./between.ts"],
+      ["url", "https://b.example/src/next.ts"],
+      ["path", "C:/after.ts:8"],
+    ];
+    expect(extractTerminalLinks(line)).toEqual(
+      expected.map(([kind, text]) => ({
+        kind,
+        text,
+        start: line.indexOf(text!),
+        end: line.indexOf(text!) + text!.length,
+      })),
+    );
+  });
 });
 
 describe("collectWrappedTerminalLinkLine", () => {

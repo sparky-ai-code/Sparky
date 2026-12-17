@@ -87,6 +87,7 @@ export const MessageReadAloudButton = memo(function MessageReadAloudButton({
             showError(message);
           }
         },
+        { consumeWav: true },
       );
       setState("playing");
     } catch (error) {

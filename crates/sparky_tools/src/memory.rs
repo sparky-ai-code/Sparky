@@ -202,38 +202,152 @@ fn parse_scope(value: Option<&str>) -> anyhow::Result<MemoryScope> {
 }
 
 fn bounded_search_output(memories: &[sparky_memory::Memory]) -> anyhow::Result<String> {
-    let mut summaries = Vec::new();
+    use std::borrow::Cow;
+
+    let mut output = String::from("[");
     for memory in memories {
-        let mut content: String = memory
+        let content = match memory
             .content
-            .chars()
-            .take(MAX_MEMORY_SEARCH_CONTENT_CHARS)
-            .collect();
-        if memory.content.chars().count() > MAX_MEMORY_SEARCH_CONTENT_CHARS {
-            content.push_str("… [content truncated]");
-        }
-        let summary = json!({
+            .char_indices()
+            .nth(MAX_MEMORY_SEARCH_CONTENT_CHARS)
+        {
+            Some((offset, _)) => Cow::Owned(format!(
+                "{}… [content truncated]",
+                &memory.content[..offset]
+            )),
+            None => Cow::Borrowed(memory.content.as_str()),
+        };
+        let summary = serde_json::to_string_pretty(&json!({
             "id": memory.id,
             "scope": memory.scope,
             "title": memory.title,
             "content": content,
             "category": memory.category,
             "importance": memory.importance,
-        });
-        let mut candidate = summaries.clone();
-        candidate.push(summary);
-        let serialized = serde_json::to_string_pretty(&candidate)?;
-        if serialized.len() > MAX_MEMORY_SEARCH_OUTPUT_BYTES {
+        }))?;
+        let separator = if output.len() == 1 { "\n" } else { ",\n" };
+        // Pretty JSON indents each row two more spaces inside the outer array.
+        // Include the final newline and closing bracket in the same byte cap.
+        let row_len = summary.len() + 2 * summary.lines().count();
+        if output.len() + separator.len() + row_len + 2 > MAX_MEMORY_SEARCH_OUTPUT_BYTES {
             break;
         }
-        summaries = candidate;
+        output.push_str(separator);
+        for (index, line) in summary.lines().enumerate() {
+            if index != 0 {
+                output.push('\n');
+            }
+            output.push_str("  ");
+            output.push_str(line);
+        }
     }
-    serde_json::to_string_pretty(&summaries).map_err(Into::into)
+    if output.len() > 1 {
+        output.push('\n');
+    }
+    output.push(']');
+    Ok(output)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_search_rows_keep_exact_pretty_json_and_prefix_limits() {
+        let records: Vec<_> = (0..45)
+            .map(|i| sparky_memory::Memory {
+                id: format!("memory-{i}"),
+                scope: if i % 2 == 0 {
+                    MemoryScope::Global
+                } else {
+                    MemoryScope::Project
+                },
+                title: "Quoted \"label\"".into(),
+                content: "x\n🪐\t\r&".repeat(480 + i),
+                category: "α".into(),
+                importance: 3,
+                created_at: "now".into(),
+                updated_at: "now".into(),
+                source: None,
+            })
+            .collect();
+        let mut expected = Vec::new();
+        for memory in &records {
+            let mut content: String = memory
+                .content
+                .chars()
+                .take(MAX_MEMORY_SEARCH_CONTENT_CHARS)
+                .collect();
+            if memory.content.chars().count() > MAX_MEMORY_SEARCH_CONTENT_CHARS {
+                content.push_str("… [content truncated]");
+            }
+            expected.push(json!({
+                "category": memory.category,
+                "content": content,
+                "id": memory.id,
+                "importance": memory.importance,
+                "scope": memory.scope,
+                "title": memory.title,
+            }));
+            if serde_json::to_string_pretty(&expected).unwrap().len()
+                > MAX_MEMORY_SEARCH_OUTPUT_BYTES
+            {
+                expected.pop();
+                break;
+            }
+        }
+        assert!(!expected.is_empty());
+        assert!(expected.len() < records.len());
+        assert_eq!(
+            bounded_search_output(&records).unwrap(),
+            serde_json::to_string_pretty(&expected).unwrap()
+        );
+        assert_eq!(bounded_search_output(&[]).unwrap(), "[]");
+    }
+
+    #[tokio::test]
+    async fn memory_search_tool_renders_real_loaded_results() {
+        let workspace = tempfile::tempdir().unwrap();
+        let cwd = workspace.path().to_str().unwrap();
+        let global_dir = workspace.path().join("fixture-global");
+        let project_dir = workspace.path().join(".sparky");
+        tokio::fs::create_dir(&project_dir).await.unwrap();
+        let record = json!({
+            "id": "fixture-1",
+            "scope": "project",
+            "title": "fixture",
+            "content": "Known workspace α.",
+            "category": "example",
+            "importance": 4,
+            "created_at": "now",
+            "updated_at": "now",
+        });
+        tokio::fs::write(
+            project_dir.join(sparky_memory::MEMORY_FILE_NAME),
+            serde_json::to_vec(&json!({"version": 1, "memories": [record]})).unwrap(),
+        )
+        .await
+        .unwrap();
+        let store = MemoryStore::load(cwd, Some(&global_dir)).await.unwrap();
+        let tool = MemoryTool::search(Arc::new(Mutex::new(store)));
+        let result = tool
+            .execute(json!({"query": "fixture", "limit": 8}), cwd)
+            .await
+            .unwrap();
+        assert!(!result.is_error);
+        assert_eq!(
+            result.output,
+            serde_json::to_string_pretty(&json!([{
+                "id": "fixture-1",
+                "scope": "project",
+                "title": "fixture",
+                "content": "Known workspace α.",
+                "category": "example",
+                "importance": 4
+            }]))
+            .unwrap(),
+        );
+    }
 
     #[test]
     fn bounds_search_results_and_content() {

@@ -2082,3 +2082,65 @@ describe("Claude Code tool presentation", () => {
     expect(claudeCodeToolHeading(undefined)).toBeUndefined();
   });
 });
+
+describe("visual replies in the timeline", () => {
+  it("attaches tagged and untagged results to the same terminal messages in display order", () => {
+    const createdAt = "2026-01-01T00:00:00Z";
+    const message = (id: string, role: "user" | "assistant", turnId: string | null) => ({
+      id,
+      kind: "message" as const,
+      createdAt,
+      message: {
+        id: id as never,
+        role,
+        text: id,
+        turnId: turnId as never,
+        createdAt,
+        updatedAt: createdAt,
+        streaming: false,
+      },
+    });
+    const reply = (id: string, turnId: string | null) => ({
+      id,
+      kind: "work" as const,
+      createdAt,
+      entry: {
+        id,
+        turnId: turnId as never,
+        createdAt,
+        label: id,
+        tone: "tool" as const,
+        toolName: " HTML_RENDER ",
+      },
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: [
+        message("user-a", "user", "turn-a"),
+        reply("alpha-1", "turn-a"),
+        message("interim-a", "assistant", "turn-a"),
+        reply("alpha-2", "turn-a"),
+        reply("unscoped-a", null),
+        message("final-a", "assistant", "turn-a"),
+        reply("must-not-cross-user", null),
+        message("user-b", "user", "turn-b"),
+        reply("beta-1", "turn-b"),
+        reply("unmatched", "not-in-timeline"),
+        message("final-b", "assistant", "turn-b"),
+      ],
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaryByAssistantMessageId: new Map(),
+      revertTurnCountByUserMessageId: new Map(),
+    });
+    expect(
+      rows.flatMap((row) =>
+        row.kind === "message" && row.visualReplyEntries?.length
+          ? [[row.message.id, row.visualReplyEntries.map((reply) => reply.id)]]
+          : [],
+      ),
+    ).toEqual([
+      ["final-a", ["alpha-1", "alpha-2", "unscoped-a"]],
+      ["final-b", ["beta-1"]],
+    ]);
+  });
+});

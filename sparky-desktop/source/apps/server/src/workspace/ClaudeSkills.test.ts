@@ -13,6 +13,7 @@ import {
   discoverClaudeSkills,
   listWorkspaceClaudeSkills,
   parseSkillFrontmatter,
+  readSkillDirectory,
   selectSlashSkills,
   type SkillCandidate,
 } from "./ClaudeSkills.ts";
@@ -120,6 +121,58 @@ describe("discoverClaudeSkills", () => {
 
   afterEach(async () => {
     await NodeFSP.rm(root, { recursive: true, force: true });
+  });
+
+  it("keeps name order and skips unreadable files with at most four reads in flight", async () => {
+    const dir = NodePath.join(cwd, ".claude", "skills");
+    for (const entry of ["g-late", "f-five", "e-four", "c-three", "b-fast", "a-slow", ".hidden"]) {
+      await writeSkill(
+        dir,
+        entry,
+        `name: ${entry === "a-slow" || entry === "b-fast" ? "same" : entry}\ndescription: ${entry}`,
+      );
+    }
+    await NodeFSP.mkdir(NodePath.join(dir, "d-missing"));
+    let releaseFast!: () => void;
+    const fastRead = new Promise<void>((resolve) => {
+      releaseFast = resolve;
+    });
+    let inFlight = 0;
+    let peak = 0;
+    const completed: string[] = [];
+    const started: string[] = [];
+
+    const candidates = await readSkillDirectory(dir, "project", undefined, async (filename) => {
+      const name = NodePath.basename(NodePath.dirname(filename));
+      started.push(name);
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      try {
+        if (name === "a-slow") await fastRead;
+        const content = await NodeFSP.readFile(filename, "utf8");
+        completed.push(name);
+        if (name === "b-fast") releaseFast();
+        return content;
+      } finally {
+        inFlight -= 1;
+      }
+    });
+
+    expect(peak).toBe(4);
+    expect(completed.indexOf("b-fast")).toBeLessThan(completed.indexOf("a-slow"));
+    expect(started).not.toContain(".hidden");
+    expect(candidates.map((candidate) => candidate.description)).toEqual([
+      "a-slow",
+      "b-fast",
+      "c-three",
+      "e-four",
+      "f-five",
+      "g-late",
+    ]);
+    expect(selectSlashSkills(candidates).find((skill) => skill.name === "same")?.description).toBe(
+      "a-slow",
+    );
+    expect(inFlight).toBe(0);
   });
 
   it("discovers personal, project, and enabled plugin skills with the right names", async () => {

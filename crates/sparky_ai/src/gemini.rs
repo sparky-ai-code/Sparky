@@ -47,25 +47,14 @@ impl GeminiProvider {
         }
         config
     }
-}
 
-#[async_trait]
-impl LlmProvider for GeminiProvider {
-    fn provider_name(&self) -> &str {
-        "gemini"
-    }
-
-    async fn complete(
-        &self,
-        messages: &[Message],
-        options: &CompletionOptions,
-    ) -> anyhow::Result<Message> {
-        self.validate_api_key()?;
+    fn request_body(messages: &[Message], options: &CompletionOptions) -> Value {
         let (system_instruction, contents) = gemini_messages(messages);
 
         let mut body = json!({
-            "contents": contents,
+            "contents": null,
         });
+        body["contents"] = Value::Array(contents);
 
         if let Some(sys) = system_instruction {
             body["systemInstruction"] = sys;
@@ -80,6 +69,23 @@ impl LlmProvider for GeminiProvider {
         {
             body["generationConfig"] = generation_config;
         }
+        body
+    }
+}
+
+#[async_trait]
+impl LlmProvider for GeminiProvider {
+    fn provider_name(&self) -> &str {
+        "gemini"
+    }
+
+    async fn complete(
+        &self,
+        messages: &[Message],
+        options: &CompletionOptions,
+    ) -> anyhow::Result<Message> {
+        self.validate_api_key()?;
+        let body = Self::request_body(messages, options);
 
         let url = format!(
             "{}/models/{}:generateContent?key={}",
@@ -149,22 +155,7 @@ impl LlmProvider for GeminiProvider {
         options: &CompletionOptions,
     ) -> anyhow::Result<EventStream> {
         self.validate_api_key()?;
-        let (system_instruction, contents) = gemini_messages(messages);
-
-        let mut body = json!({ "contents": contents });
-        if let Some(system) = system_instruction {
-            body["systemInstruction"] = system;
-        }
-        if !options.tools.is_empty() {
-            body["tools"] = gemini_tools(&options.tools);
-        }
-        let generation_config = Self::generation_config(options);
-        if generation_config
-            .as_object()
-            .is_some_and(|config| !config.is_empty())
-        {
-            body["generationConfig"] = generation_config;
-        }
+        let body = Self::request_body(messages, options);
 
         let url = format!(
             "{}/models/{}:streamGenerateContent?alt=sse&key={}",
@@ -188,5 +179,60 @@ impl LlmProvider for GeminiProvider {
         }
 
         Ok(stream_parser::gemini(resp))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formatted_request_moves_contents_without_changing_optional_fields() {
+        let messages = [
+            Message::system("Work safely on the fixture."),
+            Message::user_with_content(vec![
+                crate::ContentPart::Text {
+                    text: "Inspect this.".into(),
+                },
+                crate::ContentPart::Image {
+                    data: "YWJj".into(),
+                    mime_type: "image/png".into(),
+                },
+            ]),
+        ];
+        let options = CompletionOptions {
+            max_tokens: Some(512),
+            reasoning_effort: Some("medium".into()),
+            tools: vec![crate::ToolParamSchema {
+                name: "inspect".into(),
+                description: "Inspect the fixture".into(),
+                parameters: json!({"type": "object"}),
+            }],
+            ..Default::default()
+        };
+        let (system_instruction, contents) = gemini_messages(&messages);
+        let expected = json!({
+            "contents": contents,
+            "systemInstruction": system_instruction.unwrap(),
+            "tools": gemini_tools(&options.tools),
+            "generationConfig": {
+                "maxOutputTokens": 512,
+                "thinkingConfig": { "thinkingLevel": "MEDIUM" }
+            }
+        });
+        assert_eq!(
+            serde_json::to_vec(&GeminiProvider::request_body(&messages, &options)).unwrap(),
+            serde_json::to_vec(&expected).unwrap(),
+        );
+        let tiny = [Message::user("Hello.")];
+        let (_, contents) = gemini_messages(&tiny);
+        let options_without_optional_fields = CompletionOptions {
+            max_tokens: None,
+            ..Default::default()
+        };
+        assert_eq!(
+            GeminiProvider::request_body(&tiny, &options_without_optional_fields),
+            json!({"contents": contents}),
+        );
     }
 }

@@ -10,7 +10,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand as useWebAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { DocsEditor, type DocsEnvironmentId, DocsStatusMessage } from "./DocsEditor";
-import { formatDocsUpdatedAt } from "./docsMarkdown";
+import { createDocsUpdatedAtFormatter } from "./docsMarkdown";
 import "./docs.css";
 
 function formatCommandFailure(cause: Cause.Cause<unknown>, fallback: string): string {
@@ -74,6 +74,7 @@ function DocsList({
   };
 
   const loadError = docsQuery.error;
+  const formatDocsUpdatedAt = createDocsUpdatedAtFormatter(new Date());
 
   return (
     <>

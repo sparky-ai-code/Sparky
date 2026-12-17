@@ -14,7 +14,7 @@ use tokio::time::{timeout, Duration};
 
 const COMMAND_START_WAIT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 struct CommandMonitorState {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
@@ -59,17 +59,9 @@ impl CommandMonitor {
         let command = command.to_string();
         let cwd = cwd.to_string();
         tokio::spawn(async move {
-            let result = run_command(
-                &command,
-                &cwd,
-                timeout_secs,
-                output_limit,
-                sender.clone(),
-            )
-            .await;
-            let mut state = sender.borrow().clone();
-            state.result = Some(result);
-            sender.send_replace(state);
+            let result =
+                run_command(&command, &cwd, timeout_secs, output_limit, sender.clone()).await;
+            sender.send_modify(|state| state.result = Some(result));
         });
         let mut receiver = receiver;
         let completed = timeout(COMMAND_START_WAIT, async {
@@ -91,8 +83,7 @@ impl CommandMonitor {
             return result;
         }
 
-        let current = receiver.borrow().clone();
-        let output = truncate_output(current.output(), self.output_limit);
+        let output = truncate_output(receiver.borrow().output(), self.output_limit);
         let output = if output.is_empty() {
             format!("Command is still running.\ncommand_id: {id}")
         } else {
@@ -108,8 +99,9 @@ impl CommandMonitor {
                 "Unknown or already completed command_id: {id}"
             ));
         };
-        let current = receiver.borrow().clone();
-        if let Some(result) = current.result {
+        let current = receiver.borrow();
+        if let Some(result) = current.result.clone() {
+            drop(current);
             jobs.remove(id);
             return result.background_completed(id.to_owned());
         }
@@ -286,7 +278,6 @@ async fn run_command(
     let mut stdout_closed = false;
     let mut stderr_closed = false;
     let mut exit_status = None;
-    let mut state = CommandMonitorState::default();
     let collect_output = async {
         let mut stdout_buffer = [0; 4096];
         let mut stderr_buffer = [0; 4096];
@@ -301,9 +292,12 @@ async fn run_command(
                     match read {
                         Ok(0) => stdout_closed = true,
                         Ok(size) => {
-                            let available = output_limit.saturating_sub(state.stdout.len() + state.stderr.len());
-                            state.stdout.extend_from_slice(&stdout_buffer[..size.min(available)]);
-                            updates.send_replace(state.clone());
+                            updates.send_if_modified(|state| {
+                                let available = output_limit.saturating_sub(state.stdout.len() + state.stderr.len());
+                                let bytes = &stdout_buffer[..size.min(available)];
+                                state.stdout.extend_from_slice(bytes);
+                                !bytes.is_empty()
+                            });
                         }
                         Err(error) => return Err(format!("Failed to read command stdout: {error}")),
                     }
@@ -312,9 +306,12 @@ async fn run_command(
                     match read {
                         Ok(0) => stderr_closed = true,
                         Ok(size) => {
-                            let available = output_limit.saturating_sub(state.stdout.len() + state.stderr.len());
-                            state.stderr.extend_from_slice(&stderr_buffer[..size.min(available)]);
-                            updates.send_replace(state.clone());
+                            updates.send_if_modified(|state| {
+                                let available = output_limit.saturating_sub(state.stdout.len() + state.stderr.len());
+                                let bytes = &stderr_buffer[..size.min(available)];
+                                state.stderr.extend_from_slice(bytes);
+                                !bytes.is_empty()
+                            });
                         }
                         Err(error) => return Err(format!("Failed to read command stderr: {error}")),
                     }
@@ -326,7 +323,7 @@ async fn run_command(
 
     match timeout(Duration::from_secs(timeout_secs), collect_output).await {
         Ok(Ok(status)) => {
-            let output = truncate_output(state.output(), output_limit);
+            let output = truncate_output(updates.borrow().output(), output_limit);
             if status.success() {
                 ToolExecutionResult::success(output)
             } else {
@@ -338,13 +335,38 @@ async fn run_command(
             }
         }
         Ok(Err(error)) => ToolExecutionResult::error(error),
-        Err(_) => ToolExecutionResult::error(format!("Command timed out after {timeout_secs} seconds")),
+        Err(_) => {
+            ToolExecutionResult::error(format!("Command timed out after {timeout_secs} seconds"))
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn monitor_keeps_the_same_output_cap_and_stream_separator() {
+        let capped = CommandMonitor::new(5);
+        let command = if cfg!(windows) {
+            "[Console]::Out.Write('abcdefghij')"
+        } else {
+            "printf 'abcdefghij'"
+        };
+        let result = capped.start(command, ".", 30).await;
+        assert!(!result.is_error);
+        assert_eq!(result.output, "abcde");
+
+        let both = CommandMonitor::new(128);
+        let command = if cfg!(windows) {
+            "[Console]::Out.Write('out'); [Console]::Error.Write('err')"
+        } else {
+            "printf out; printf err >&2"
+        };
+        let result = both.start(command, ".", 30).await;
+        assert!(!result.is_error);
+        assert_eq!(result.output, "out\n--- STDERR ---\nerr");
+    }
 
     #[tokio::test]
     async fn long_commands_return_a_monitor_id_and_can_be_collected() {

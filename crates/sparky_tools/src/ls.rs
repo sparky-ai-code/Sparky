@@ -2,6 +2,7 @@ use crate::path_guard::{canonicalize_existing, should_skip_directory};
 use crate::tool::{truncate_output, Tool, ToolExecutionMode, ToolExecutionResult};
 use async_trait::async_trait;
 use serde_json::json;
+use std::fmt::Write as _;
 use walkdir::WalkDir;
 
 pub struct LsTool;
@@ -90,17 +91,17 @@ impl Tool for LsTool {
                 } else {
                     "FILE"
                 };
-                let size_str = entry
-                    .metadata()
-                    .map(|m| format!("{} B", m.len()))
-                    .unwrap_or_else(|_| "-".to_string());
-
-                output.push_str(&format!(
-                    "[{}] {:<40} {}\n",
-                    file_type,
-                    relative.display(),
-                    size_str
-                ));
+                match entry.metadata() {
+                    Ok(metadata) => writeln!(
+                        output,
+                        "[{}] {:<40} {} B",
+                        file_type,
+                        relative.display(),
+                        metadata.len()
+                    ),
+                    Err(_) => writeln!(output, "[{}] {:<40} -", file_type, relative.display()),
+                }
+                .expect("formatting into String");
                 count += 1;
                 if count >= 1000 || output.len() >= sparky_config::DEFAULT_TOOL_OUTPUT_LIMIT_BYTES {
                     output.push_str("\n[Listing capped at 1000 entries]");

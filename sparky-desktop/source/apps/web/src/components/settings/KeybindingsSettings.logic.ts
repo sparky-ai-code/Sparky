@@ -157,7 +157,6 @@ export function buildKeybindingRows(
   keybindings: ResolvedKeybindingsConfig,
   query: string,
 ): ReadonlyArray<KeybindingRow> {
-  const normalizedQuery = query.trim().toLowerCase();
   const rows = keybindings.map((binding, index) => {
     const defaultBinding = defaultBindingForBinding(binding);
     const key = shortcutToKeybindingInput(binding.shortcut);
@@ -175,15 +174,22 @@ export function buildKeybindingRows(
     } satisfies KeybindingRow;
   });
 
+  const rowsByKey = new Map<string, KeybindingRow[]>();
+  for (const row of rows) {
+    const sameKey = rowsByKey.get(row.key);
+    if (sameKey === undefined) rowsByKey.set(row.key, [row]);
+    else sameKey.push(row);
+  }
+
   const rowsWithConflicts = rows.map((row) => {
-    const conflicts = keybindingConflictLabels(rows, {
+    const sameKey = rowsByKey.get(row.key);
+    if (sameKey === undefined || sameKey.length < 2) return row;
+    const conflicts = keybindingConflictLabels(sameKey, {
       rowId: row.id,
       key: row.key,
       when: row.when,
     });
-    return conflicts.length > 0
-      ? Object.assign({}, row, { conflicts: [...new Set(conflicts)].toSorted() })
-      : row;
+    return conflicts.length > 0 ? { ...row, conflicts } : row;
   });
 
   rowsWithConflicts.sort((left, right) => {
@@ -192,11 +198,19 @@ export function buildKeybindingRows(
     return left.key.localeCompare(right.key);
   });
 
+  return filterKeybindingRows(rowsWithConflicts, query);
+}
+
+export function filterKeybindingRows(
+  rows: ReadonlyArray<KeybindingRow>,
+  query: string,
+): ReadonlyArray<KeybindingRow> {
+  const normalizedQuery = query.trim().toLowerCase();
   if (normalizedQuery.length === 0) {
-    return rowsWithConflicts;
+    return rows;
   }
 
-  return rowsWithConflicts.filter((row) => {
+  return rows.filter((row) => {
     return (
       row.command.toLowerCase().includes(normalizedQuery) ||
       row.key.toLowerCase().includes(normalizedQuery) ||

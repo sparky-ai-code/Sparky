@@ -246,6 +246,34 @@ describe("runProcess", () => {
     }),
   );
 
+  it.effect("decodes a single byte view without including unrelated backing bytes", () =>
+    Effect.gen(function* () {
+      const expected = "\uFEFFλ 🌍";
+      const data = Buffer.from(`prefix${expected}suffix`);
+      const viewStart = Buffer.byteLength("prefix");
+      const view = new Uint8Array(
+        data.buffer,
+        data.byteOffset + viewStart,
+        Buffer.byteLength(expected),
+      );
+      const spawner = makeSpawner(() =>
+        Effect.succeed(makeHandle({ stdout: Stream.make(new Uint8Array(0), view), stderr: "" })),
+      );
+      const run = runWith(spawner)({
+        command: "fake",
+        args: ["single-view"],
+        maxOutputBytes: view.byteLength,
+      });
+
+      const first = yield* run;
+      const again = yield* run;
+      expect(first.stdout).toBe(expected);
+      expect(first.stderr).toBe("");
+      expect(first.stdoutTruncated).toBe(false);
+      expect(again).toEqual(first);
+    }),
+  );
+
   it.effect("fails fast on output limit before timeout for long-running output", () =>
     Effect.gen(function* () {
       const textChunk = "x".repeat(64);

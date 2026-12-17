@@ -8,7 +8,7 @@ import {
   type ModelPickerJumpKeybindingCommand,
   type ThreadJumpKeybindingCommand,
 } from "@sparky/contracts";
-import { isMacPlatform } from "./lib/utils";
+import { isMacPlatform } from "./lib/platform";
 
 export interface ShortcutEventLike {
   type?: string;
@@ -88,9 +88,8 @@ function resolveEventKeys(event: ShortcutEventLike): Set<string> {
 function matchesShortcutModifiers(
   event: ShortcutModifierStateLike,
   shortcut: KeybindingShortcut,
-  platform = navigator.platform,
+  useMetaForMod: boolean,
 ): boolean {
-  const useMetaForMod = isMacPlatform(platform);
   const expectedMeta = shortcut.metaKey || (shortcut.modKey && useMetaForMod);
   const expectedCtrl = shortcut.ctrlKey || (shortcut.modKey && !useMetaForMod);
   return (
@@ -99,15 +98,6 @@ function matchesShortcutModifiers(
     event.shiftKey === shortcut.shiftKey &&
     event.altKey === shortcut.altKey
   );
-}
-
-function matchesShortcut(
-  event: ShortcutEventLike,
-  shortcut: KeybindingShortcut,
-  platform = navigator.platform,
-): boolean {
-  if (!matchesShortcutModifiers(event, shortcut, platform)) return false;
-  return resolveEventKeys(event).has(shortcut.key);
 }
 
 function resolvePlatform(options: ShortcutMatchOptions | undefined): string {
@@ -203,14 +193,23 @@ export function resolveShortcutCommand(
   keybindings: ResolvedKeybindingsConfig,
   options?: ShortcutMatchOptions,
 ): KeybindingCommand | null {
-  const platform = resolvePlatform(options);
-  const context = resolveContext(options);
+  const useMetaForMod = isMacPlatform(resolvePlatform(options));
+  let keys: Set<string> | undefined;
+  let context: ShortcutMatchContext | undefined;
 
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
     const binding = keybindings[index];
     if (!binding) continue;
-    if (!matchesWhenClause(binding.whenAst, context)) continue;
-    if (!matchesShortcut(event, binding.shortcut, platform)) continue;
+    if (!matchesShortcutModifiers(event, binding.shortcut, useMetaForMod)) continue;
+    if (!(keys ??= resolveEventKeys(event)).has(binding.shortcut.key)) continue;
+    // Most key events match no shortcut. Only resolve context for a rule
+    // whose key and modifiers could actually handle this event.
+    if (
+      binding.whenAst &&
+      !matchesWhenClause(binding.whenAst, (context ??= resolveContext(options)))
+    ) {
+      continue;
+    }
     return binding.command;
   }
   return null;
@@ -295,12 +294,12 @@ export function shouldShowThreadJumpHintsForModifiers(
   keybindings: ResolvedKeybindingsConfig,
   options?: ShortcutMatchOptions,
 ): boolean {
-  const platform = resolvePlatform(options);
+  const useMetaForMod = isMacPlatform(resolvePlatform(options));
 
   for (const command of THREAD_JUMP_KEYBINDING_COMMANDS) {
     const shortcut = findEffectiveShortcutForCommand(keybindings, command, options);
     if (!shortcut) continue;
-    if (matchesShortcutModifiers(modifiers, shortcut, platform)) {
+    if (matchesShortcutModifiers(modifiers, shortcut, useMetaForMod)) {
       return true;
     }
   }
@@ -334,12 +333,12 @@ export function shouldShowModelPickerJumpHintsForModifiers(
   keybindings: ResolvedKeybindingsConfig,
   options?: ShortcutMatchOptions,
 ): boolean {
-  const platform = resolvePlatform(options);
+  const useMetaForMod = isMacPlatform(resolvePlatform(options));
 
   for (const command of MODEL_PICKER_JUMP_KEYBINDING_COMMANDS) {
     const shortcut = findEffectiveShortcutForCommand(keybindings, command, options);
     if (!shortcut) continue;
-    if (matchesShortcutModifiers(modifiers, shortcut, platform)) {
+    if (matchesShortcutModifiers(modifiers, shortcut, useMetaForMod)) {
       return true;
     }
   }

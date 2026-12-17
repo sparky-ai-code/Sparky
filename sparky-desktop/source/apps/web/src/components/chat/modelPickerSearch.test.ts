@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildModelPickerSearchText, scoreModelPickerSearch } from "./modelPickerSearch";
+import {
+  buildModelPickerSearchText,
+  prepareModelPickerSearch,
+  rankModelPickerCandidates,
+  scoreModelPickerSearch,
+  tokenizeModelPickerSearch,
+} from "./modelPickerSearch";
 
 describe("buildModelPickerSearchText", () => {
   it("builds provider-agnostic search text from generic fields", () => {
@@ -127,5 +133,33 @@ describe("scoreModelPickerSearch", () => {
         "personal",
       ),
     ).not.toBeNull();
+  });
+});
+
+describe("prepared model search", () => {
+  it("respects instance locks, changing favorites and stable catalog ties", () => {
+    const shared = {
+      driverKind: "opencode",
+      providerDisplayName: "Coding Tools",
+      name: "Claude Opus 4.7",
+      shortName: "Opus",
+      subProvider: "GitHub Copilot",
+    };
+    const items = [
+      { ...shared, id: "first" },
+      { ...shared, id: "second" },
+      { ...shared, id: "locked" },
+      { ...shared, id: "miss", name: "Other", shortName: "Other" },
+    ];
+    const entries = items.map((item) => ({ item, search: prepareModelPickerSearch(item) }));
+    const tokens = tokenizeModelPickerSearch("  OPUS\t Coplt  ");
+    const include = (item: (typeof items)[number]) => item.id !== "locked";
+    expect(tokens).toEqual(["opus", "coplt"]);
+    expect(rankModelPickerCandidates(entries, tokens, () => false, include)).toEqual(
+      items.slice(0, 2),
+    );
+    expect(
+      rankModelPickerCandidates(entries, tokens, (item) => item.id === "second", include),
+    ).toEqual([items[1], items[0]]);
   });
 });

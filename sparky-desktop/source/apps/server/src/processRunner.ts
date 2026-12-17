@@ -206,7 +206,7 @@ const collectText = Effect.fn("processRunner.collectText")(function* (input: {
     Stream.runFoldEffect<
       {
         readonly chunks: Uint8Array<ArrayBufferLike>[];
-        readonly bytes: number;
+        bytes: number;
       },
       Uint8Array<ArrayBufferLike>,
       ProcessOutputLimitError | ProcessReadError,
@@ -229,20 +229,33 @@ const collectText = Effect.fn("processRunner.collectText")(function* (input: {
           );
         }
 
-        state.chunks.push(chunk);
-        return Effect.succeed({
-          chunks: state.chunks,
-          bytes: state.bytes + chunk.byteLength,
-        });
+        if (chunk.byteLength > 0) {
+          state.chunks.push(chunk);
+          state.bytes += chunk.byteLength;
+        }
+        // The seed belongs to this invocation; do not copy its byte count
+        // and chunk references into a fresh accumulator for each read.
+        return Effect.succeed(state);
       },
     ),
-    Effect.map(
-      (state): CollectedUint8StreamText => ({
-        text: Buffer.concat(state.chunks, state.bytes).toString("utf8"),
+    Effect.map((state): CollectedUint8StreamText => {
+      if (state.bytes === 0) return { text: "", bytes: 0, truncated: false };
+
+      const single = state.chunks.length === 1 ? state.chunks[0] : undefined;
+      // Preserve UTF-8 decoding and the original byte window. A single
+      // nonempty view needs no concatenation or second payload allocation.
+      const buffer =
+        single === undefined
+          ? Buffer.concat(state.chunks, state.bytes)
+          : Buffer.isBuffer(single)
+            ? single
+            : Buffer.from(single.buffer, single.byteOffset, single.byteLength);
+      return {
+        text: Buffer.prototype.toString.call(buffer, "utf8"),
         bytes: state.bytes,
         truncated: false,
-      }),
-    ),
+      };
+    }),
   );
 });
 

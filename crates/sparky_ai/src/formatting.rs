@@ -287,21 +287,63 @@ pub fn gemini_messages(messages: &[Message]) -> (Option<Value>, Vec<Value>) {
 }
 
 pub fn gemini_tools(tools: &[ToolParamSchema]) -> Value {
-    json!([{
-        "functionDeclarations": tools
-            .iter()
-            .map(|tool| json!({
+    let declarations = tools
+        .iter()
+        .map(|tool| {
+            json!({
                 "name": tool.name,
                 "description": tool.description,
                 "parameters": tool.parameters,
-            }))
-            .collect::<Vec<_>>()
-    }])
+            })
+        })
+        .collect();
+    // Move the completed declarations instead of interpolating their JSON
+    // values through json!, which walks and copies every nested schema again.
+    let mut group = serde_json::Map::new();
+    group.insert("functionDeclarations".into(), Value::Array(declarations));
+    Value::Array(vec![Value::Object(group)])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gemini_declarations_keep_the_exact_envelope_order_and_nested_schema() {
+        let tools = [
+            ToolParamSchema {
+                name: "read_status".into(),
+                description: "Read the \"answer\" \n résumé 東京.".into(),
+                parameters: json!({
+                    "type": "object",
+                    "properties": {
+                        "status": {"enum": ["ready", "pending"], "type": "string"},
+                        "items": {"type": "array", "items": {"type": "integer"}}
+                    },
+                    "required": ["status"]
+                }),
+            },
+            ToolParamSchema {
+                name: "show_stats".into(),
+                description: "Show stats.".into(),
+                parameters: json!({"type": "object", "properties": {}}),
+            },
+        ];
+
+        for count in 0..=tools.len() {
+            let expected = json!([{
+                "functionDeclarations": tools[..count].iter().map(|tool| json!({
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                })).collect::<Vec<_>>()
+            }]);
+            assert_eq!(
+                gemini_tools(&tools[..count]).to_string(),
+                expected.to_string()
+            );
+        }
+    }
 
     #[test]
     fn multipart_payloads_preserve_order_and_provider_specific_shapes() {

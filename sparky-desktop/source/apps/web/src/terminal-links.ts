@@ -60,17 +60,14 @@ function trimClosingDelimiters(value: string): string {
   return output;
 }
 
-function overlaps(a: { start: number; end: number }, b: { start: number; end: number }): boolean {
-  return a.start < b.end && b.start < a.end;
-}
-
 function collectMatches(
   line: string,
   kind: TerminalLinkKind,
   pattern: RegExp,
-  existing: TerminalLinkMatch[],
+  existing: ReadonlyArray<TerminalLinkMatch>,
 ): TerminalLinkMatch[] {
   const matches: TerminalLinkMatch[] = [];
+  let existingIndex = 0;
   pattern.lastIndex = 0;
 
   for (const rawMatch of line.matchAll(pattern)) {
@@ -82,17 +79,18 @@ function collectMatches(
     if (trimmed.length === 0) continue;
     if (kind === "path" && /^https?:\/\//i.test(trimmed)) continue;
 
-    const candidate: TerminalLinkMatch = {
-      kind,
-      text: trimmed,
-      start,
-      end: start + trimmed.length,
-    };
+    const end = start + trimmed.length;
+    // Global regex matches are already ordered and non-overlapping; trimming
+    // only shortens them. Skip past earlier accepted URLs once, and compare
+    // the candidate with the first URL that could still overlap it.
+    let existingMatch = existing[existingIndex];
+    while (existingMatch && existingMatch.end <= start) {
+      existingIndex += 1;
+      existingMatch = existing[existingIndex];
+    }
+    if (existingMatch && existingMatch.start < end) continue;
 
-    const collides = [...existing, ...matches].some((other) => overlaps(candidate, other));
-    if (collides) continue;
-
-    matches.push(candidate);
+    matches.push({ kind, text: trimmed, start, end });
   }
 
   return matches;
@@ -169,7 +167,9 @@ export function splitPathAndPosition(value: string): {
 export function extractTerminalLinks(line: string): TerminalLinkMatch[] {
   const urlMatches = collectMatches(line, "url", URL_PATTERN, []);
   const pathMatches = collectMatches(line, "path", FILE_PATH_PATTERN, urlMatches);
-  return [...urlMatches, ...pathMatches].toSorted((a, b) => a.start - b.start);
+  if (urlMatches.length === 0) return pathMatches;
+  if (pathMatches.length === 0) return urlMatches;
+  return [...urlMatches, ...pathMatches].sort((a, b) => a.start - b.start);
 }
 
 export function collectWrappedTerminalLinkLine(

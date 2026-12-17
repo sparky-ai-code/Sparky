@@ -55,6 +55,7 @@ export function isNumericText(text: string): boolean {
 }
 
 export interface SelectionSummary {
+  readonly cellCount: number;
   readonly sum: number;
   readonly average: number | null;
   readonly numericCount: number;
@@ -62,18 +63,37 @@ export interface SelectionSummary {
 
 /** Client-side summary for the status bar. It reads the server's display values, so it matches the grid. */
 export function summarizeSelection(
-  keys: ReadonlyArray<string>,
+  selection: GridSelection,
   values: Readonly<Record<string, string>>,
 ): SelectionSummary {
+  const { rowStart, rowEnd, columnStart, columnEnd } = selectionBounds(selection);
+  const columnCount = columnEnd - columnStart + 1;
+  const cellCount = (rowEnd - rowStart + 1) * columnCount;
+  if (cellCount === 1) {
+    const text = values[columnLabel(columnStart) + rowStart];
+    if (text === undefined || !isNumericText(text)) {
+      return { cellCount, sum: 0, average: null, numericCount: 0 };
+    }
+    const value = 0 + Number(text);
+    return { cellCount, sum: value, average: value, numericCount: 1 };
+  }
+  const labels = Array.from({ length: columnCount }, (_, index) =>
+    columnLabel(columnStart + index),
+  );
   let sum = 0;
   let numericCount = 0;
-  for (const key of keys) {
-    const text = values[key];
-    if (text === undefined || !isNumericText(text)) continue;
-    sum += Number(text);
-    numericCount += 1;
+  // Keep row-first addition order so rounding stays identical. Don't allocate
+  // a key array just to traverse the selection or determine its size.
+  for (let row = rowStart; row <= rowEnd; row += 1) {
+    for (const label of labels) {
+      const text = values[label + row];
+      if (text === undefined || !isNumericText(text)) continue;
+      sum += Number(text);
+      numericCount += 1;
+    }
   }
   return {
+    cellCount,
     sum,
     average: numericCount === 0 ? null : sum / numericCount,
     numericCount,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   clampCollapsedComposerCursor,
+  prepareCollapsedComposerCursor,
   collapseExpandedComposerCursor,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
@@ -391,5 +392,25 @@ describe("parseStandaloneComposerSlashCommand", () => {
 
   it("ignores slash commands with extra message text", () => {
     expect(parseStandaloneComposerSlashCommand("/plan explain this")).toBeNull();
+  });
+});
+
+describe("prepared composer cursor snapshot", () => {
+  it("matches existing clamp and either-side adjacency with mixed mentions and plain text", () => {
+    const samples = [
+      "", "plain only", "Résumé\nこんにちは",
+      "Use @src/settings.ts and $format-test now",
+      `@plugin:local-review ${INLINE_TERMINAL_CONTEXT_PLACEHOLDER} @[notes and report.md]`,
+    ];
+    for (const prompt of samples) {
+      const lookup = prepareCollapsedComposerCursor(prompt);
+      for (const cursor of [-3, 0, 1.9, 6, prompt.length, Infinity, Number.NaN]) {
+        expect(lookup.clamp(cursor)).toBe(clampCollapsedComposerCursor(prompt, cursor));
+        expect(lookup.isAdjacentToInlineToken(cursor)).toBe(
+          isCollapsedCursorAdjacentToInlineToken(prompt, cursor, "left") ||
+            isCollapsedCursorAdjacentToInlineToken(prompt, cursor, "right"),
+        );
+      }
+    }
   });
 });

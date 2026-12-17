@@ -776,6 +776,8 @@ export function deriveMessagesTimelineRows(input: {
   );
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(input.timelineEntries);
   const visualRepliesByAssistantMessageId = new Map<string, WorkLogEntry[]>();
+  let lookedUpTaggedVisualReply = false;
+  let terminalAssistantByTurn: Map<TurnId, MessageId> | undefined;
   for (let index = 0; index < input.timelineEntries.length; index += 1) {
     const entry = input.timelineEntries[index];
     if (
@@ -786,15 +788,37 @@ export function deriveMessagesTimelineRows(input: {
       continue;
     }
 
-    let targetAssistant: Extract<TimelineEntry, { kind: "message" }> | undefined;
-    if (entry.entry.turnId) {
-      targetAssistant = input.timelineEntries.find(
-        (candidate): candidate is Extract<TimelineEntry, { kind: "message" }> =>
-          candidate.kind === "message" &&
-          candidate.message.role === "assistant" &&
-          candidate.message.turnId === entry.entry.turnId &&
-          terminalAssistantMessageIds.has(candidate.message.id),
-      );
+    let targetAssistantId: MessageId | undefined;
+    const turnId = entry.entry.turnId;
+    if (turnId) {
+      if (!lookedUpTaggedVisualReply) {
+        // Avoid an index allocation for timelines with only one tagged visual reply.
+        lookedUpTaggedVisualReply = true;
+        const target = input.timelineEntries.find(
+          (candidate): candidate is Extract<TimelineEntry, { kind: "message" }> =>
+            candidate.kind === "message" &&
+            candidate.message.role === "assistant" &&
+            candidate.message.turnId === turnId &&
+            terminalAssistantMessageIds.has(candidate.message.id),
+        );
+        targetAssistantId = target?.message.id;
+      } else {
+        if (!terminalAssistantByTurn) {
+          terminalAssistantByTurn = new Map();
+          for (const candidate of input.timelineEntries) {
+            if (
+              candidate.kind === "message" &&
+              candidate.message.role === "assistant" &&
+              candidate.message.turnId &&
+              terminalAssistantMessageIds.has(candidate.message.id) &&
+              !terminalAssistantByTurn.has(candidate.message.turnId)
+            ) {
+              terminalAssistantByTurn.set(candidate.message.turnId, candidate.message.id);
+            }
+          }
+        }
+        targetAssistantId = terminalAssistantByTurn.get(turnId);
+      }
     } else {
       for (let nextIndex = index + 1; nextIndex < input.timelineEntries.length; nextIndex += 1) {
         const candidate = input.timelineEntries[nextIndex];
@@ -805,16 +829,16 @@ export function deriveMessagesTimelineRows(input: {
           candidate.message.role === "assistant" &&
           terminalAssistantMessageIds.has(candidate.message.id)
         ) {
-          targetAssistant = candidate;
+          targetAssistantId = candidate.message.id;
           break;
         }
       }
     }
 
-    if (targetAssistant) {
-      const replies = visualRepliesByAssistantMessageId.get(targetAssistant.message.id) ?? [];
+    if (targetAssistantId !== undefined) {
+      const replies = visualRepliesByAssistantMessageId.get(targetAssistantId) ?? [];
       replies.push(entry.entry);
-      visualRepliesByAssistantMessageId.set(targetAssistant.message.id, replies);
+      visualRepliesByAssistantMessageId.set(targetAssistantId, replies);
     }
   }
   const unsettledTurnId = deriveUnsettledTurnId(

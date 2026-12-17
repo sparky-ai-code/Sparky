@@ -2,7 +2,7 @@ import { scopedThreadKey } from "@sparky/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@sparky/client-runtime/state/shell";
 import type { ScopedThreadRef, TurnId } from "@sparky/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
 
 import { useClientSettings, useClientSettingsPreferencesKnown } from "../hooks/useSettings";
 import { renderNotificationBadgeDataUrl, isWindowsUserAgent } from "../notificationBadgeIcon";
@@ -110,7 +110,9 @@ function CompletedReplyNotifier(props: {
   return null;
 }
 
-function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
+const ThreadTurnWatcher = memo(function ThreadTurnWatcher(props: {
+  readonly shell: EnvironmentThreadShell;
+}) {
   const { shell } = props;
   const threadRef = useMemo<ScopedThreadRef>(
     () => ({ environmentId: shell.environmentId, threadId: shell.id }),
@@ -216,6 +218,25 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
       ))}
     </>
   );
+});
+
+// Badge changes should not wake the shell watcher tree.
+function ThreadAppBadge() {
+  const pendingCount = useThreadNotificationStore((state) => state.pendingThreadKeys.size);
+
+  useEffect(() => {
+    const setAppBadge = window.desktopBridge?.setAppBadge;
+    if (typeof setAppBadge !== "function") return;
+    const overlayDataUrl =
+      pendingCount > 0 && isWindowsUserAgent(navigator.userAgent)
+        ? renderNotificationBadgeDataUrl(pendingCount)
+        : null;
+    void setAppBadge({ count: pendingCount, overlayDataUrl }).catch((error: unknown) => {
+      console.error("Failed to update the app badge.", error);
+    });
+  }, [pendingCount]);
+
+  return null;
 }
 
 /**
@@ -226,7 +247,6 @@ function ThreadTurnWatcher(props: { readonly shell: EnvironmentThreadShell }) {
 export function ThreadNotificationCenter() {
   const navigate = useNavigate();
   const shells = useThreadShells();
-  const pendingCount = useThreadNotificationStore((state) => state.pendingThreadKeys.size);
 
   useEffect(() => {
     const bridge = window.desktopBridge;
@@ -264,20 +284,9 @@ export function ThreadNotificationCenter() {
     return () => window.removeEventListener("focus", onWindowFocus);
   }, []);
 
-  useEffect(() => {
-    const setAppBadge = window.desktopBridge?.setAppBadge;
-    if (typeof setAppBadge !== "function") return;
-    const overlayDataUrl =
-      pendingCount > 0 && isWindowsUserAgent(navigator.userAgent)
-        ? renderNotificationBadgeDataUrl(pendingCount)
-        : null;
-    void setAppBadge({ count: pendingCount, overlayDataUrl }).catch((error: unknown) => {
-      console.error("Failed to update the app badge.", error);
-    });
-  }, [pendingCount]);
-
   return (
     <>
+      <ThreadAppBadge />
       {shells.map((shell) => (
         <ThreadTurnWatcher
           key={scopedThreadKey({ environmentId: shell.environmentId, threadId: shell.id })}

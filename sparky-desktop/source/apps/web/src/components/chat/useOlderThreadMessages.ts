@@ -6,6 +6,15 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 const EMPTY_MESSAGES: ReadonlyArray<OrchestrationMessage> = [];
 
+// An older-page snapshot stays immutable while the live window streams.
+const olderMessageProjections = new WeakMap<
+  ReadonlyArray<OrchestrationMessage>,
+  {
+    readonly windowIds: ReadonlyArray<OrchestrationMessage["id"]>;
+    readonly fresh: ReadonlyArray<OrchestrationMessage>;
+  }
+>();
+
 interface OlderMessagesState {
   readonly threadKey: string;
   /** Messages older than the live window, oldest first. */
@@ -24,9 +33,25 @@ export function prependOlderMessages(
   if (older.length === 0) {
     return window;
   }
-  const known = new Set(window.map((message) => message.id));
+  // A stream can replace live message objects many times without changing IDs.
+  // The filtered older rows are reusable, but the live objects must stay fresh.
+  const cacheable = older.length >= 512 && older.length >= window.length * 4;
+  const previous = cacheable ? olderMessageProjections.get(older) : undefined;
+  if (
+    previous !== undefined &&
+    previous.windowIds.length === window.length &&
+    window.every((message, index) => message.id === previous.windowIds[index])
+  ) {
+    return previous.fresh.length === 0 ? window : previous.fresh.concat(window);
+  }
+  const windowIds = window.map((message) => message.id);
+  const known = new Set(windowIds);
   const fresh = older.filter((message) => !known.has(message.id));
-  return fresh.length === 0 ? window : [...fresh, ...window];
+  if (cacheable) olderMessageProjections.set(older, {
+    windowIds,
+    fresh: fresh.length === older.length ? older : fresh,
+  });
+  return fresh.length === 0 ? window : fresh.concat(window);
 }
 
 /**

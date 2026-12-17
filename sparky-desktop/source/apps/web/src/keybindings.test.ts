@@ -84,6 +84,37 @@ function compile(bindings: TestBinding[]): ResolvedKeybindingsConfig {
   }));
 }
 
+describe("resolveShortcutCommand dispatch order", () => {
+  it("keeps reverse priority across logical and physical keys with context", () => {
+    const bindings = compile([
+      { shortcut: modShortcut("a"), command: "chat.new" },
+      {
+        shortcut: modShortcut("q"),
+        command: "editor.openFavorite",
+        whenAst: whenIdentifier("previewFocus"),
+      },
+      {
+        shortcut: modShortcut("a", { shiftKey: true }),
+        command: "terminal.new",
+        whenAst: whenIdentifier("previewFocus"),
+      },
+    ]);
+    const changedLayout = event({ key: "a", code: "KeyQ", ctrlKey: true });
+
+    assert.equal(
+      resolveShortcutCommand(changedLayout, bindings, { platform: "Linux" }),
+      "chat.new",
+    );
+    assert.equal(
+      resolveShortcutCommand(changedLayout, bindings, {
+        platform: "Linux",
+        context: { previewFocus: true },
+      }),
+      "editor.openFavorite",
+    );
+  });
+});
+
 const DEFAULT_BINDINGS = compile([
   { shortcut: modShortcut("b"), command: "sidebar.toggle" },
   { shortcut: modShortcut("j"), command: "terminal.toggle" },

@@ -86,10 +86,11 @@ impl Tool for WebSearchTool {
 
 #[derive(Debug, Serialize)]
 struct SearchResult {
-    title: String,
-    snippet: String,
-    url: String,
+    // Match serde_json::Value's prior key order for byte-for-byte tool output.
     favicon_url: String,
+    snippet: String,
+    title: String,
+    url: String,
 }
 
 fn search_worker_url() -> String {
@@ -162,10 +163,13 @@ fn normalize_result_url(raw_url: &str) -> Option<String> {
 }
 
 fn format_results(results: &[SearchResult]) -> String {
-    serde_json::to_string_pretty(&json!({
-        "results": results,
-    }))
-    .expect("web search result payload must serialize")
+    #[derive(Serialize)]
+    struct SearchResultPayload<'a> {
+        results: &'a [SearchResult],
+    }
+
+    serde_json::to_string_pretty(&SearchResultPayload { results })
+        .expect("web search result payload must serialize")
 }
 
 fn truncate_chars(s: &str, max: usize) -> String {
@@ -207,6 +211,31 @@ mod tests {
             "https://serde.rs/favicon.ico"
         );
     }
+    #[test]
+    fn pretty_results_remain_byte_identical_without_the_intermediate_value() {
+        for count in 0..=10 {
+            let response = json!({
+                "results": (0..count).map(|index| json!({
+                    "url": format!("https://example.test/docs/{index}"),
+                    "title": format!("Title {index}: \"quoted\" 東京 🚀"),
+                    "snippet": "résumé\tline\nnext \u{0001} and \\ end",
+                    "favicon_url": if index % 2 == 0 { "//example.test/favicon.ico" } else { "" },
+                })).collect::<Vec<_>>(),
+            });
+            let results = parse_search_worker_results(&response, 10);
+            let expected = serde_json::to_string_pretty(&json!({
+                "results": results.iter().map(|result| json!({
+                    "favicon_url": result.favicon_url,
+                    "snippet": result.snippet,
+                    "title": result.title,
+                    "url": result.url,
+                })).collect::<Vec<_>>(),
+            }))
+            .unwrap();
+            assert_eq!(format_results(&results), expected, "count {count}");
+        }
+    }
+
     #[test]
     fn treats_malformed_worker_results_as_empty() {
         let results = parse_search_worker_results(&serde_json::json!({ "results": "invalid" }), 5);

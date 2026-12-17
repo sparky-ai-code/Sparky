@@ -122,6 +122,13 @@ describe("scoreSubsequenceMatch", () => {
     expect(scoreSubsequenceMatch("ab" + "x".repeat(100), "ab")).toBe(64);
   });
 
+  it("keeps greedy scores for long gaps and individual surrogate code units", () => {
+    const input = "p" + "x".repeat(180) + "r" + "x".repeat(70) + "q";
+    expect(scoreSubsequenceMatch(input, "prq")).toBe(1064);
+    expect(scoreSubsequenceMatch(input, "prz")).toBeNull();
+    expect(scoreSubsequenceMatch("\uD800abc\uDC00", "\uD800\uDC00")).toBe(15);
+  });
+
   it("handles empty, equal, too-long and incomplete subsequences", () => {
     expect(scoreSubsequenceMatch("abc", "")).toBe(0);
     expect(scoreSubsequenceMatch("abc", "abc")).toBe(0);

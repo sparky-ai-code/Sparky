@@ -57,6 +57,28 @@ describe("normalizeDesktopUpdateReleaseNotes", () => {
     expect(notes).toEqual([{ version: "1.3.2", items: ["Older but real change"] }]);
   });
 
+  it("keeps the first six usable summaries in input order despite intervening gaps", () => {
+    const entries = [
+      { version: "1.9.0", note: "<p>Newest</p>" },
+      null,
+      { version: "1.8.0", note: "## New contributors" },
+      { version: "1.7.0", note: "- Second" },
+      { version: "1.6.0", note: "- Third" },
+      { version: "1.5.0", note: "- Fourth" },
+      { version: "1.4.0", note: "- Fifth" },
+      { version: "1.3.0", note: "- Sixth" },
+      { version: "1.2.0", note: "- Outside the displayed summary" },
+    ];
+    expect(normalizeDesktopUpdateReleaseNotes(entries, "1.9.0")).toEqual([
+      { version: "1.9.0", items: ["Newest"] },
+      { version: "1.7.0", items: ["Second"] },
+      { version: "1.6.0", items: ["Third"] },
+      { version: "1.5.0", items: ["Fourth"] },
+      { version: "1.4.0", items: ["Fifth"] },
+      { version: "1.3.0", items: ["Sixth"] },
+    ]);
+  });
+
   it("does not throw on out-of-range numeric entities and keeps the literal", () => {
     expect(() =>
       normalizeDesktopUpdateReleaseNotes("- Broken entity &#9999999999;", "1.0.0"),

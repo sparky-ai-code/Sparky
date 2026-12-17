@@ -1,8 +1,5 @@
 import type {
-  AnnotationSide,
-  CodeViewDiffItem,
   CodeViewItem,
-  DiffLineAnnotation,
   FileDiffMetadata,
   SelectedLineRange,
 } from "@pierre/diffs";
@@ -11,72 +8,27 @@ import type { ScopedThreadRef } from "@sparky/contracts";
 import { useCallback, useMemo, useState, type ReactNode, type Ref } from "react";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import { fnv1a32 } from "~/lib/diffRendering";
 import {
   buildDiffReviewComment,
-  restoreDiffReviewCommentRange,
   type ReviewCommentContext,
 } from "~/reviewCommentContext";
 
 import { LocalCommentAnnotation } from "../files/LocalCommentAnnotation";
 import { nextFileCommentId } from "../files/fileCommentAnnotations";
+import {
+  annotationSide,
+  applyCodeViewAnnotationDraft,
+  buildPersistedDiffAnnotationItems,
+  type AnnotatableDiffFile,
+  type DiffAnnotationDraft,
+  type DiffCommentAnnotationGroup,
+} from "./codeViewAnnotationItems";
 
-interface DiffCommentAnnotationEntry {
-  id: string;
-  kind: "draft" | "comment";
-  range: SelectedLineRange;
-  rangeLabel: string;
-  text: string;
-}
-
-interface DiffCommentAnnotationGroup {
-  entries: DiffCommentAnnotationEntry[];
-}
-
-type DiffCommentLineAnnotation = DiffLineAnnotation<DiffCommentAnnotationGroup>;
 export type AnnotatableCodeViewHandle = CodeViewHandle<DiffCommentAnnotationGroup>;
 const EMPTY_REVIEW_COMMENTS: ReadonlyArray<ReviewCommentContext> = [];
 
-function annotationSide(range: SelectedLineRange): AnnotationSide {
-  return (range.endSide ?? range.side) === "deletions" ? "deletions" : "additions";
-}
-
-function appendAnnotationEntry(
-  annotations: ReadonlyArray<DiffCommentLineAnnotation>,
-  range: SelectedLineRange,
-  entry: DiffCommentAnnotationEntry,
-): DiffCommentLineAnnotation[] {
-  const side = annotationSide(range);
-  const annotationIndex = annotations.findIndex(
-    (annotation) => annotation.side === side && annotation.lineNumber === range.end,
-  );
-  if (annotationIndex < 0) {
-    return [
-      ...annotations,
-      {
-        side,
-        lineNumber: range.end,
-        metadata: { entries: [entry] },
-      },
-    ];
-  }
-  return annotations.map((annotation, index) =>
-    index === annotationIndex
-      ? {
-          ...annotation,
-          metadata: { entries: [...annotation.metadata.entries, entry] },
-        }
-      : annotation,
-  );
-}
-
 interface AnnotatableCodeViewProps {
-  files: ReadonlyArray<{
-    fileDiff: FileDiffMetadata;
-    filePath: string;
-    fileKey: string;
-    collapsed: boolean;
-  }>;
+  files: ReadonlyArray<AnnotatableDiffFile>;
   sectionId: string;
   sectionTitle: string;
   composerDraftTarget: ScopedThreadRef | DraftId;
@@ -113,53 +65,16 @@ export function AnnotatableCodeView({
     id: string;
     range: SelectedLineRange;
   } | null>(null);
-  const [draft, setDraft] = useState<{
-    fileKey: string;
-    annotation: DiffCommentLineAnnotation;
-  } | null>(null);
+  const [draft, setDraft] = useState<DiffAnnotationDraft | null>(null);
 
   const filesByKey = useMemo(() => new Map(files.map((file) => [file.fileKey, file])), [files]);
-  const items = useMemo<CodeViewDiffItem<DiffCommentAnnotationGroup>[]>(
-    () =>
-      files.map(({ fileDiff, filePath, fileKey, collapsed }) => {
-        const persisted = reviewComments
-          .filter(
-            (comment) =>
-              comment.sectionId === sectionId &&
-              comment.filePath === filePath &&
-              (comment.fenceLanguage ?? "diff") === "diff",
-          )
-          .reduce<DiffCommentLineAnnotation[]>((annotations, comment) => {
-            const range = restoreDiffReviewCommentRange(fileDiff, comment);
-            if (!range) return annotations;
-            return appendAnnotationEntry(annotations, range, {
-              id: comment.id,
-              kind: "comment",
-              range,
-              rangeLabel: comment.rangeLabel,
-              text: comment.text,
-            });
-          }, []);
-        const annotations =
-          draft?.fileKey === fileKey ? [...persisted, draft.annotation] : persisted;
-        return {
-          id: fileKey,
-          type: "diff",
-          fileDiff,
-          annotations,
-          collapsed,
-          version: fnv1a32(
-            `${collapsed ? "1" : "0"}:${annotations
-              .flatMap((annotation) =>
-                annotation.metadata.entries.map(
-                  (entry) => `${entry.id}:${entry.rangeLabel}:${entry.text}`,
-                ),
-              )
-              .join(":")}`,
-          ),
-        };
-      }),
-    [draft, files, reviewComments, sectionId],
+  const persistedItems = useMemo(
+    () => buildPersistedDiffAnnotationItems(files, reviewComments, sectionId),
+    [files, reviewComments, sectionId],
+  );
+  const items = useMemo(
+    () => applyCodeViewAnnotationDraft(persistedItems, draft),
+    [draft, persistedItems],
   );
 
   const removeEntry = useCallback(

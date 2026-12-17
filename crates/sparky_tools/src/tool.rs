@@ -57,6 +57,11 @@ pub(crate) fn truncate_output(mut output: String, limit: usize) -> String {
     }
     output.truncate(boundary);
     output.push_str(&format!("...\n[Output truncated at {} bytes]", limit));
+    // Large single matches can leave a capped result holding a much larger
+    // allocation. Give that memory back without reallocating ordinary output.
+    if output.capacity() >= 128 * 1024 && output.len() <= output.capacity() / 4 {
+        output.shrink_to_fit();
+    }
     output
 }
 
@@ -80,6 +85,39 @@ pub trait Tool: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_truncated_output_drops_excess_capacity_without_changing_output() {
+        let input = "é".repeat(512 * 1024);
+        let output = truncate_output(input, 17);
+        assert_eq!(
+            output,
+            format!("{}...\n[Output truncated at 17 bytes]", "é".repeat(8))
+        );
+        assert!(output.capacity() <= 2 * output.len());
+    }
+
+    #[test]
+    fn ordinary_output_keeps_its_buffer() {
+        let mut input = String::with_capacity(4096);
+        input.push_str("short text");
+        let capacity = input.capacity();
+        let output = truncate_output(input, 20);
+        assert_eq!(output, "short text");
+        assert_eq!(output.capacity(), capacity);
+
+        let input = "a".repeat(39_000);
+        let capacity = input.capacity();
+        let output = truncate_output(input, 32_768);
+        assert_eq!(
+            output,
+            format!(
+                "{}...\n[Output truncated at 32768 bytes]",
+                "a".repeat(32_768)
+            )
+        );
+        assert_eq!(output.capacity(), capacity);
+    }
 
     #[test]
     fn truncation_respects_configured_limit_and_utf8_boundaries() {

@@ -14,6 +14,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
 
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 
@@ -41,6 +43,8 @@ const FAVICON_CANDIDATES = [
   "assets/logo.png",
   ".idea/icon.svg",
 ] as const;
+
+const INITIAL_FAVICON_CANDIDATE_COUNT = 3;
 
 // Files that may contain a <link rel="icon"> or icon metadata declaration.
 const ICON_SOURCE_FILES = [
@@ -177,11 +181,29 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
-    for (const candidate of FAVICON_CANDIDATES) {
-      const existing = yield* findExistingFile(projectCwd, [candidate]);
-      if (existing) {
-        return existing;
-      }
+    // Keep common project-root favicons free of stream setup and speculative stats.
+    const initial = yield* findExistingFile(
+      projectCwd,
+      FAVICON_CANDIDATES.slice(0, INITIAL_FAVICON_CANDIDATE_COUNT),
+    );
+    if (initial !== null) return initial;
+
+    const standard = yield* Stream.fromIterable(
+      FAVICON_CANDIDATES.slice(INITIAL_FAVICON_CANDIDATE_COUNT),
+    ).pipe(
+      // Results, including typed failures, must reach the caller in path
+      // priority order even when a lower-priority stat finishes sooner.
+      Stream.mapEffect((candidate) => Effect.result(findExistingFile(projectCwd, [candidate])), {
+        concurrency: 4,
+        unordered: false,
+      }),
+      Stream.filter((result) => Result.isFailure(result) || result.success !== null),
+      Stream.runHead,
+    );
+    if (Option.isSome(standard)) {
+      const result = standard.value;
+      if (Result.isFailure(result)) return yield* Effect.fail(result.failure);
+      return result.success;
     }
 
     for (const sourceFile of ICON_SOURCE_FILES) {

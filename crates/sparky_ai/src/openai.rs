@@ -108,8 +108,9 @@ impl OpenAiProvider {
         let formatted = openai_messages(messages);
         let mut body = json!({
             "model": options.model,
-            "messages": formatted,
+            "messages": null,
         });
+        body["messages"] = Value::Array(formatted);
 
         if stream {
             body["stream"] = json!(true);
@@ -126,7 +127,7 @@ impl OpenAiProvider {
         }
 
         if !options.tools.is_empty() {
-            body["tools"] = json!(openai_tools(&options.tools));
+            body["tools"] = Value::Array(openai_tools(&options.tools));
         }
         self.apply_prompt_cache_key(&mut body, messages, options.prompt_cache);
         body

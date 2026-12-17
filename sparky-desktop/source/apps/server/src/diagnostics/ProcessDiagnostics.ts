@@ -257,25 +257,35 @@ export function buildDescendantEntries(
 ): ReadonlyArray<ServerProcessDiagnosticsEntry> {
   const childrenByParent = new Map<number, ProcessRow[]>();
   for (const row of rows) {
-    const children = childrenByParent.get(row.ppid) ?? [];
-    children.push(row);
-    childrenByParent.set(row.ppid, children);
+    const children = childrenByParent.get(row.ppid);
+    if (children) children.push(row);
+    else childrenByParent.set(row.ppid, [row]);
   }
 
+  const getSortedChildren = (pid: number): ReadonlyArray<ProcessRow> => {
+    const children = childrenByParent.get(pid);
+    if (!children) return [];
+    // Buckets are local to this traversal; sorting them does not reorder the input rows.
+    if (children.length > 1) children.sort((left, right) => left.pid - right.pid);
+    return children;
+  };
   const entries: ServerProcessDiagnosticsEntry[] = [];
   const visited = new Set<number>();
-  const stack = [...(childrenByParent.get(serverPid) ?? [])]
-    .toSorted((left, right) => left.pid - right.pid)
-    .map((row) => ({ row, depth: 0 }));
+  const stack: Array<{ row: ProcessRow; depth: number }> = [];
+  const pushChildren = (children: ReadonlyArray<ProcessRow>, depth: number) => {
+    // Push highest PID first so a tail pop visits siblings in ascending order.
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      stack.push({ row: children[i]!, depth });
+    }
+  };
+  pushChildren(getSortedChildren(serverPid), 0);
 
   while (stack.length > 0) {
-    const item = stack.shift();
-    if (!item || visited.has(item.row.pid)) continue;
+    const item = stack.pop()!;
+    if (visited.has(item.row.pid)) continue;
     visited.add(item.row.pid);
 
-    const children = [...(childrenByParent.get(item.row.pid) ?? [])].toSorted(
-      (left, right) => left.pid - right.pid,
-    );
+    const children = getSortedChildren(item.row.pid);
     entries.push({
       pid: item.row.pid,
       ppid: item.row.ppid,
@@ -289,7 +299,7 @@ export function buildDescendantEntries(
       childPids: children.map((child) => child.pid),
     });
 
-    stack.unshift(...children.map((row) => ({ row, depth: item.depth + 1 })));
+    pushChildren(children, item.depth + 1);
   }
 
   return entries;

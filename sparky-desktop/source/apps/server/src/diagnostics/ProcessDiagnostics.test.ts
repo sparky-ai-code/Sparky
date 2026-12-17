@@ -181,6 +181,42 @@ describe("ProcessDiagnostics", () => {
     }),
   );
 
+  it("fully visits a low-PID subtree before later siblings on a wide tree", () => {
+    const row = (pid: number, ppid: number) => ({
+      pid,
+      ppid,
+      pgid: null,
+      status: "S",
+      cpuPercent: 1,
+      rssBytes: 1024,
+      elapsed: "00:10",
+      command: "worker",
+    });
+    const siblings = Array.from({ length: 512 }, (_, index) => row(1000 + index, 100));
+    const rows = [
+      ...siblings.toReversed(),
+      row(60_200, 50_000),
+      row(50_000, 1000),
+      row(20_000, 1000),
+      row(7, 1),
+    ];
+    const inputOrder = rows.map(({ pid }) => pid);
+
+    const entries = ProcessDiagnostics.buildDescendantEntries(rows, 100);
+
+    expect(entries.map(({ pid, depth }) => [pid, depth])).toEqual([
+      [1000, 0],
+      [20_000, 1],
+      [50_000, 1],
+      [60_200, 2],
+      ...siblings.slice(1).map(({ pid }) => [pid, 0]),
+    ]);
+    expect(entries[0]?.childPids).toEqual([20_000, 50_000]);
+    expect(entries[2]?.childPids).toEqual([60_200]);
+    expect(entries[3]?.childPids).toEqual([]);
+    expect(rows.map(({ pid }) => pid)).toEqual(inputOrder);
+  });
+
   it.effect("queries processes through the ChildProcessSpawner service", () =>
     Effect.gen(function* () {
       const commands: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =

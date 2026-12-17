@@ -30,6 +30,7 @@ import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observabil
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { addNumstatEntries, type FileStat } from "./gitNumstat.ts";
 import { buildGitRefPage } from "./gitRefPage.ts";
+import { readGitRefWorktrees } from "./gitRefWorktrees.ts";
 import {
   parseRemoteNames,
   parseRemoteNamesInGitOrder,
@@ -2094,24 +2095,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ? defaultRef.stdout.trim().replace(/^refs\/remotes\/origin\//, "")
           : null;
 
-      const worktreeMap = new Map<string, string>();
-      if (worktreeList.exitCode === 0) {
-        let currentPath: string | null = null;
-        for (const line of worktreeList.stdout.split("\n")) {
-          if (line.startsWith("worktree ")) {
-            const candidatePath = line.slice("worktree ".length);
-            const exists = yield* fileSystem.stat(candidatePath).pipe(
-              Effect.map(() => true),
-              Effect.orElseSucceed(() => false),
-            );
-            currentPath = exists ? candidatePath : null;
-          } else if (line.startsWith("branch refs/heads/") && currentPath) {
-            worktreeMap.set(line.slice("branch refs/heads/".length), currentPath);
-          } else if (line === "") {
-            currentPath = null;
-          }
-        }
-      }
+      const worktreeMap =
+        worktreeList.exitCode === 0
+          ? yield* readGitRefWorktrees(worktreeList.stdout, fileSystem)
+          : new Map<string, string>();
 
       const localBranches = Arr.filterMap(localBranchResult.stdout.split("\n"), (line) => {
         const refName = parseBranchLine(line);

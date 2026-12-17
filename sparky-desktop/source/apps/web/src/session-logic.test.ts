@@ -20,6 +20,7 @@ import {
   formatDuration,
   hasActionableProposedPlan,
   isLatestTurnSettled,
+  settleSessionForCompletedLatestTurn,
   workEntryIndicatesToolFailure,
   workEntryIndicatesToolNeutralStatus,
   workEntryIndicatesToolSuccess,
@@ -1958,5 +1959,38 @@ describe("deriveActiveWorkStartedAt", () => {
         "2026-02-27T21:11:00.000Z",
       ),
     ).toBe("2026-02-27T21:11:00.000Z");
+  });
+});
+
+describe("settleSessionForCompletedLatestTurn", () => {
+  const completedTurn = {
+    turnId: TurnId.make("turn-1"),
+    startedAt: "2026-02-27T21:10:00.000Z",
+    completedAt: "2026-02-27T21:10:06.000Z",
+  } as const;
+
+  it("stops reporting a completed turn as running so the working timer settles", () => {
+    // Regression: the final reply was visible and turn-1 had completed, but a lingering
+    // activeTurnId kept the phase "running" and the "Working for" timer kept counting.
+    const session = makeTestSession({ status: "running", activeTurnId: TurnId.make("turn-1") });
+    const settled = settleSessionForCompletedLatestTurn(completedTurn, session);
+    expect(derivePhase(settled)).toBe("ready");
+    expect(deriveActiveWorkStartedAt(completedTurn, settled, null)).toBeNull();
+  });
+
+  it("keeps a newer active turn running when the latest completed turn is an older one", () => {
+    const session = makeTestSession({ status: "running", activeTurnId: TurnId.make("turn-2") });
+    expect(settleSessionForCompletedLatestTurn(completedTurn, session)).toBe(session);
+    expect(derivePhase(session)).toBe("running");
+  });
+
+  it("keeps the session untouched while the latest turn has not completed", () => {
+    const openTurn = { ...completedTurn, completedAt: null } as const;
+    const session = makeTestSession({ status: "running", activeTurnId: TurnId.make("turn-1") });
+    expect(settleSessionForCompletedLatestTurn(openTurn, session)).toBe(session);
+  });
+
+  it("passes through a missing session", () => {
+    expect(settleSessionForCompletedLatestTurn(completedTurn, null)).toBeNull();
   });
 });

@@ -86,6 +86,7 @@ import {
   deriveWorkLogEntries,
   hasActionableProposedPlan,
   isLatestTurnSettled,
+  settleSessionForCompletedLatestTurn,
 } from "../session-logic";
 import { type LegendListRef } from "@legendapp/list/react";
 import { getAnchoredTurnMetrics, type TimelineScrollMode } from "./chat/timelineScrollAnchoring";
@@ -159,7 +160,6 @@ import { resolveSelectableProvider } from "../providerModels";
 import { serializePluginToken, type PluginId } from "./plugins/pluginCatalog";
 import { useEnvironmentSettings } from "../hooks/useSettings";
 import { useCommanderActions } from "../hooks/useCommanderActions";
-import { CommanderConsole } from "./CommanderConsole";
 import {
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
@@ -1743,6 +1743,11 @@ function ChatViewContent(props: ChatViewProps) {
     terminalUiState.terminalOpen,
     workspaceContextEnabled,
   ]);
+  // A completed latest turn settles its session even if the active-turn pointer lingered.
+  const activeSessionState = settleSessionForCompletedLatestTurn(
+    activeLatestTurn,
+    activeThread?.session ?? null,
+  );
   const latestTurnSettled = isLatestTurnSettled(activeLatestTurn, activeThread?.session ?? null);
   const activeProjectRef =
     activeThread && !isUnscopedChatThread
@@ -2060,7 +2065,7 @@ function ChatViewContent(props: ChatViewProps) {
     selectedProviderByThreadId ?? threadProvider ?? ProviderDriverKind.make("sparky"),
   );
   const selectedProvider: ProviderDriverKind = lockedProvider ?? unlockedSelectedProvider;
-  const phase = derivePhase(activeThread?.session ?? null);
+  const phase = derivePhase(activeSessionState);
   const threadActivities = activeThread?.activities ?? EMPTY_ACTIVITIES;
   const workLogEntries = useMemo(() => deriveWorkLogEntries(threadActivities), [threadActivities]);
   const pendingApprovals = useMemo(
@@ -2177,7 +2182,7 @@ function ChatViewContent(props: ChatViewProps) {
       ? steeringStartedAt
       : deriveActiveWorkStartedAt(
           activeLatestTurn,
-          activeThread?.session ?? null,
+          activeSessionState,
           localDispatchStartedAt,
         );
   useEffect(() => {
@@ -2536,8 +2541,8 @@ function ChatViewContent(props: ChatViewProps) {
     [activeThread?.proposedPlans, timelineMessages, workLogEntries],
   );
   const activeProviderTurnId =
-    activeThread?.session?.status === "running"
-      ? (activeThread.session.activeTurnId ?? null)
+    activeSessionState?.status === "running"
+      ? (activeSessionState.activeTurnId ?? null)
       : null;
   const timelineCompletionEvidenceTurnId =
     activeProviderTurnId ?? (!latestTurnSettled ? (activeLatestTurn?.turnId ?? null) : null);
@@ -6474,29 +6479,6 @@ function ChatViewContent(props: ChatViewProps) {
           isRetrying={isRetryingLastTurn}
         />
         {continuedFromThread ? <ContinuedFromChip continuation={continuedFromThread} /> : null}
-        {commanderIcon && activeThreadRef ? (
-          <CommanderConsole
-            key={activeThreadKey}
-            threadRef={activeThreadRef}
-            icon={commanderIcon}
-            request={activeThread.messages
-              .findLast((message) => message.role === "user" && message.text.trim())
-              ?.text.trim()
-              .slice(0, 240)}
-            decision={
-              activePendingApproval
-                ? activePendingApproval.detail || "This Commander needs your approval."
-                : activePendingUserInput?.questions[0]?.question ?? null
-            }
-            onReview={() => scrollToEnd(true)}
-            onDraft={(text) => {
-              const inserted =
-                composerRef.current?.insertTextAtEnd(text, { ensureLeadingBoundary: true }) ?? false;
-              if (inserted) scheduleComposerFocus();
-              return inserted;
-            }}
-          />
-        ) : null}
         {/* Main content area with optional plan sidebar */}
         <div className="flex min-h-0 min-w-0 flex-1">
           {/* Chat column */}
@@ -6525,8 +6507,8 @@ function ChatViewContent(props: ChatViewProps) {
                 timelineEntries={timelineEntries}
                 latestTurn={activeLatestTurn}
                 runningTurnId={
-                  activeThread.session?.status === "running"
-                    ? (activeThread.session.activeTurnId ?? null)
+                  activeSessionState?.status === "running"
+                    ? (activeSessionState.activeTurnId ?? null)
                     : null
                 }
                 turnDiffSummaryByAssistantMessageId={turnDiffSummaryByAssistantMessageId}

@@ -28,6 +28,7 @@ import { compactTraceAttributes } from "@sparky/shared/observability";
 import { decodeJsonResult } from "@sparky/shared/schemaJson";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
+import { addNumstatEntries, type FileStat } from "./gitNumstat.ts";
 import { buildGitRefPage } from "./gitRefPage.ts";
 import {
   parseRemoteNames,
@@ -111,35 +112,6 @@ function parseBranchAb(value: string): { ahead: number; behind: number } {
     ahead: Number(match[1] ?? "0"),
     behind: Number(match[2] ?? "0"),
   };
-}
-
-type FileStat = { path: string; insertions: number; deletions: number };
-
-function addNumstatEntries(stdout: string, filesByPath: Map<string, FileStat>): void {
-  for (const line of stdout.split("\n")) {
-    const firstTab = line.indexOf("\t");
-    if (firstTab < 0) continue;
-    const secondTab = line.indexOf("\t", firstTab + 1);
-    if (secondTab < 0) continue;
-
-    // Keep the last field when Git reports separate source and destination paths.
-    const rawPath = line.slice(line.lastIndexOf("\t") + 1).trim();
-    if (rawPath.length === 0) continue;
-    const renameArrowIndex = rawPath.indexOf(" => ");
-    const normalizedPath =
-      renameArrowIndex >= 0 ? rawPath.slice(renameArrowIndex + " => ".length).trim() : rawPath;
-    const path = normalizedPath || rawPath;
-    let stat = filesByPath.get(path);
-    if (!stat) {
-      stat = { path, insertions: 0, deletions: 0 };
-      filesByPath.set(path, stat);
-    }
-
-    const added = Number.parseInt(line.slice(0, firstTab), 10);
-    const deleted = Number.parseInt(line.slice(firstTab + 1, secondTab), 10);
-    if (Number.isFinite(added)) stat.insertions += added;
-    if (Number.isFinite(deleted)) stat.deletions += deleted;
-  }
 }
 
 function parsePorcelainPath(line: string): string | null {

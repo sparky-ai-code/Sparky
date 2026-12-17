@@ -63,24 +63,39 @@ export function sortProviderModelItems<T extends ProviderModelItem>(
     readonly instanceOrder?: ReadonlyArray<ProviderInstanceId>;
   },
 ): T[] {
-  const favoriteModelKeys = toSet(options?.favoriteModelKeys);
-  const instanceOrder = new Map(
-    Arr.map(options?.instanceOrder ?? [], (instanceId, index) => [instanceId, index] as const),
-  );
-  const originalOrder = rankByValue(
-    Arr.map(items, (item) => providerModelKey(item.instanceId, item.slug)),
-  );
-  const orders: Array<Order.Order<T>> = [
-    ...(options?.groupFavorites === true
-      ? [
-          byTrueFirst<T>((item) =>
-            favoriteModelKeys.has(providerModelKey(item.instanceId, item.slug)),
-          ),
-        ]
-      : []),
-    byOptionalRank((item) => instanceOrder.get(item.instanceId)),
-    byOptionalRank((item) => originalOrder.get(providerModelKey(item.instanceId, item.slug))),
-  ];
+  if (items.length < 2) return items.slice();
 
-  return Arr.sort(items, Order.combineAll(orders));
+  const favoriteModelKeys =
+    options?.groupFavorites === true ? toSet(options.favoriteModelKeys) : undefined;
+  const instanceOrder = rankByValue(options?.instanceOrder ?? []);
+  const originalOrder = new Map<string, number>();
+  let hasFavorite = false;
+  const ranked = items.map((item, index) => {
+    const key = providerModelKey(item.instanceId, item.slug);
+    originalOrder.set(key, index);
+    const favorite = favoriteModelKeys?.has(key) === true ? 1 : 0;
+    hasFavorite ||= favorite === 1;
+    return {
+      item,
+      key,
+      favorite,
+      instanceRank: instanceOrder.get(item.instanceId) ?? Infinity,
+      originalRank: index,
+    };
+  });
+
+  const hasDuplicateKeys = originalOrder.size !== items.length;
+  if (!hasFavorite && instanceOrder.size === 0 && !hasDuplicateKeys) return items.slice();
+
+  // A repeated key used the last input index before, with stable order within its ties.
+  if (hasDuplicateKeys) {
+    for (const row of ranked) row.originalRank = originalOrder.get(row.key)!;
+  }
+  ranked.sort(
+    (left, right) =>
+      right.favorite - left.favorite ||
+      (left.instanceRank === right.instanceRank ? 0 : left.instanceRank - right.instanceRank) ||
+      left.originalRank - right.originalRank,
+  );
+  return ranked.map(({ item }) => item);
 }

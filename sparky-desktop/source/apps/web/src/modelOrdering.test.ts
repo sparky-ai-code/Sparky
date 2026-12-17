@@ -49,4 +49,33 @@ describe("model ordering", () => {
       }).map((item) => item.slug),
     ).toEqual(["gpt-5.4-mini", "gpt-5.5", "crest-alpha", "claude-opus-4-6"]);
   });
+  it("returns a copy for an unprioritized unique catalog", () => {
+    const items = [
+      { instanceId: CLAUDE_ID, slug: "haiku" },
+      { instanceId: CODEX_WORK_ID, slug: "gpt" },
+    ];
+    const result = sortProviderModelItems(items, {
+      groupFavorites: true,
+      favoriteModelKeys: ["somewhere:else"],
+    });
+    expect(result).not.toBe(items);
+    expect(result[0]).toBe(items[0]);
+    expect(result[1]).toBe(items[1]);
+  });
+
+  it("uses the last position of duplicate model keys while retaining tie order", () => {
+    const items = [
+      { instanceId: CODEX_WORK_ID, slug: "repeat", serial: 1 },
+      { instanceId: CLAUDE_ID, slug: "other", serial: 2 },
+      { instanceId: CODEX_WORK_ID, slug: "repeat", serial: 3 },
+    ];
+    expect(sortProviderModelItems(items).map((row) => row.serial)).toEqual([2, 1, 3]);
+    expect(
+      sortProviderModelItems(items, {
+        groupFavorites: true,
+        favoriteModelKeys: new Set([providerModelKey(CODEX_WORK_ID, "repeat")]),
+        instanceOrder: [CLAUDE_ID, CODEX_WORK_ID],
+      }).map((row) => row.serial),
+    ).toEqual([1, 3, 2]);
+  });
 });

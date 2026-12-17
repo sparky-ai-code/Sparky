@@ -176,6 +176,10 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  isOfflineDictationAvailable: () => ipcRenderer.invoke(IpcChannels.VOICE_READY_CHANNEL),
+  transcribeOfflineDictation: (pcm16: ArrayBuffer) =>
+    ipcRenderer.invoke(IpcChannels.VOICE_TRANSCRIBE_CHANNEL, pcm16),
+  cancelOfflineDictation: () => ipcRenderer.invoke(IpcChannels.VOICE_CANCEL_CHANNEL),
   getAppBranding: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_APP_BRANDING_CHANNEL);
     if (typeof result !== "object" || result === null) {

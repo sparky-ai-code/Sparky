@@ -36,6 +36,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { appendDictationText } from "./OfflineDictation.logic";
+import { OfflineDictationButton } from "./OfflineDictationButton";
 import {
   clampCollapsedComposerCursor,
   type ComposerTrigger,
@@ -2819,6 +2821,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   getModelDisabledReason={getModelDisabledReason}
                   onInstanceModelChange={onProviderModelSelect}
                 />
+                {!isComposerApprovalState && pendingUserInputs.length === 0 && !isEditPending ? (
+                  <OfflineDictationButton
+                    key={typeof composerDraftTarget === "string"
+                      ? composerDraftTarget
+                      : `${composerDraftTarget.environmentId}:${composerDraftTarget.threadId}`}
+                    onTranscript={(text) => {
+                      const previous = getComposerDraft(composerDraftTarget)?.prompt ?? "";
+                      setPrompt(appendDictationText(previous, text));
+                      scheduleComposerFocus();
+                    }}
+                  />
+                ) : null}
                 <ComposerFooterPrimaryActions
                   compact={isComposerPrimaryActionsCompact}
                   activeContextWindow={null}

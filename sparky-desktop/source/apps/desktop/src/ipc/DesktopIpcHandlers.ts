@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
 
+import { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
+import { installVoiceIpc } from "../voice/installVoiceIpc.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
 import {
@@ -61,6 +63,8 @@ import { getWslState, setWslBackendEnabled, setWslDistro, setWslOnly } from "./m
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* PreviewIpc.installPreviewEventForwarding();
+  const environment = yield* DesktopEnvironment;
+  yield* installVoiceIpc(environment.isDevelopment);
 
   yield* ipc.handleSync(getAppBranding);
   yield* ipc.handleSync(getWindowFullscreenState);

@@ -27,6 +27,7 @@ import { parseYamlText } from "@sparky/shared/schemaYaml";
 import type * as WorkspacePathsModule from "./WorkspacePaths.ts";
 
 const SKILL_FILE_NAME = "SKILL.md";
+const SKILL_READ_CONCURRENCY = 4;
 const CACHE_TTL_MS = 10_000;
 const CACHE_MAX_ENTRIES = 50;
 
@@ -117,11 +118,14 @@ async function readJsonFile(filePath: string): Promise<unknown> {
   }
 }
 
-/** Reads `<root>/<name>/SKILL.md` for every child directory, in name order. */
-async function readSkillDirectory(
+const readSkillText = (filename: string): Promise<string> => NodeFSP.readFile(filename, "utf8");
+
+/** Reads skill metadata in directory-name order with bounded overlapping file reads. */
+export async function readSkillDirectory(
   root: string,
   source: ProjectSkillSource,
   namePrefix?: string,
+  read = readSkillText,
 ): Promise<SkillCandidate[]> {
   let entries: Array<{ name: string }>;
   try {
@@ -129,23 +133,43 @@ async function readSkillDirectory(
   } catch {
     return [];
   }
-  const candidates: SkillCandidate[] = [];
-  for (const entry of entries.toSorted((left, right) => left.name.localeCompare(right.name))) {
-    if (entry.name.startsWith(".")) continue;
+  const readCandidate = async (entry: { name: string }): Promise<SkillCandidate | null> => {
     let content: string;
     try {
-      content = await NodeFSP.readFile(NodePath.join(root, entry.name, SKILL_FILE_NAME), "utf8");
+      content = await read(NodePath.join(root, entry.name, SKILL_FILE_NAME));
     } catch {
-      continue;
+      return null;
     }
     const parsed = parseSkillFrontmatter(content);
     const baseName = parsed.name ?? entry.name;
-    candidates.push({
+    return {
       name: namePrefix ? `${namePrefix}:${baseName}` : baseName,
       description: parsed.description,
       source,
       userInvocable: parsed.userInvocable,
-    });
+    };
+  };
+
+  if (entries.length === 1) {
+    const entry = entries[0]!;
+    if (entry.name.startsWith(".")) return [];
+    const candidate = await readCandidate(entry);
+    return candidate === null ? [] : [candidate];
+  }
+
+  const ordered = entries
+    .filter((entry) => !entry.name.startsWith("."))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const candidates: SkillCandidate[] = [];
+  for (let index = 0; index < ordered.length; index += SKILL_READ_CONCURRENCY) {
+    // Promise.all returns in input order even when reads finish out of order.
+    // This preserves which same-name candidate from this source wins.
+    const batch = await Promise.all(
+      ordered.slice(index, index + SKILL_READ_CONCURRENCY).map(readCandidate),
+    );
+    for (const candidate of batch) {
+      if (candidate !== null) candidates.push(candidate);
+    }
   }
   return candidates;
 }
